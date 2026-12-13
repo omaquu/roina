@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#07141b" />
+    <link rel="icon" href="data:," />
+    <title>ROINA ENGINE · Portal Hub</title>
+  </head>
+  <body>
+    <canvas id="screen" tabindex="-1" aria-label="ROINA 3D world"></canvas>
+    <div id="interface">
+      <div id="home" class="shell">
+        <header>
+          <div class="brand">
+            <svg viewBox="0 0 52 42" fill="currentColor">
+              <path
+                d="M11 1H40L49 10 43 23 34 25 43 41H30L19 19H34L37 12H7Z M6 18H17L10 41H0Z"
+              /></svg
+            >ROINA<span>ENGINE</span>
+          </div>
+          <nav>
+            <button id="library" class="icontext">
+              <svg viewBox="0 0 24 24">
+                <path
+                  d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"
+                /></svg
+              ><span>All games</span></button
+            ><button id="sound" aria-label="Toggle sound" title="Sound (M)">
+              <svg viewBox="0 0 24 24">
+                <path d="M3 9h4l5-4v14l-5-4H3z" />
+                <path class="on" d="M15 8q4 4 0 8 M18 5q7 7 0 14" />
+                <path class="off" d="m16 9 6 6m-6 0 6-6" />
+              </svg></button
+            ><button id="full" title="Fullscreen" aria-label="Fullscreen">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
+              </svg>
+            </button>
+          </nav>
+        </header>
+        <section id="intro" aria-live="polite">
+          <div class="eyebrow"><i></i><span id="genre"></span></div>
+          <h1 id="title"></h1>
+          <p id="blurb"></p>
+          <button class="primary" id="play">
+            <svg viewBox="0 0 24 24">
+              <path d="M5 3l15 9-15 9z" fill="currentColor" /></svg
+            >Play game <kbd>↵</kbd>
+          </button>
+        </section>
+        <div id="shelf">
+          <div class="caption">
+            <span>Portals</span><strong id="count"></strong>
+            <div class="rule"></div>
+            <button id="prev" aria-label="Previous portal">←</button
+            ><button id="next" aria-label="Next portal">→</button>
+          </div>
+          <div id="strip"></div>
+        </div>
+      </div>
+      <div id="hud"></div>
+      <div id="quick" class="shell" hidden>
+        <button id="pause" aria-label="Pause" title="Pause (P)">Ⅱ</button
+        ><button id="homeBtn">← Hub</button>
+      </div>
+      <dialog id="grid" class="shell">
+        <div class="cap">
+          <h2>All games</h2>
+          <button id="close" aria-label="Close">✕</button>
+        </div>
+        <div id="tiles"></div>
+      </dialog>
+      <dialog id="menu" class="shell">
+        <div class="eyebrow" id="subtitle"></div>
+        <h2 id="status"></h2>
+        <p id="summary"></p>
+        <button id="resume" class="primary">Resume</button
+        ><button id="retry">Restart</button
+        ><button id="back">Return to hub</button>
+      </dialog>
+      <aside id="dev" class="shell" hidden>
+        <div class="cap">
+          ROINA · DEV INSPECTOR <button id="hideDev">✕</button>
+        </div>
+        <output id="metrics"></output
+        ><label>Teleport<select id="travel"></select></label
+        ><label>Pipeline<select id="pipeline"></select></label
+        ><label
+          >Time of day<input
+            id="day"
+            type="range"
+            min="0"
+            max="24"
+            step="0.25"
+            value="14" /></label
+        ><label
+          >Weather<input
+            id="weather"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value="0" /></label
+        ><label>Free camera<input type="checkbox" id="free" /></label
+        ><small>WASD · Q/E height · Drag to look</small>
+      </aside>
+    </div>
+    <div id="error" hidden></div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

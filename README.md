@@ -1,0 +1,73 @@
+# ROINA ENGINE
+
+[**Play ROINA in your browser**](https://omaquu.github.io/roina/) · [Gameplay screenshots](docs/worlds.jpg) · [Controls](#quick-start-guide)
+
+Explore 20 playable Three.js prototypes through a single 3D hub. Surf dunes, lead a lane assault, build a supply network or sing paper cranes home. Use a desktop browser with WebGL 2, a keyboard and a mouse.
+
+![ROINA portal hub showing Dune Pilgrimage](docs/hub.png)
+
+The production artifact is `dist/index.html`: open it locally or serve it under any static path, including `/roina/`. No CDN, server API, account or service worker required.
+
+## Run
+
+With Node 24 and npm:
+
+```sh
+npm ci
+npm test
+npm run build
+npx playwright install chromium
+npm run qa
+node tools/subpath.mjs
+```
+
+For live development, run `npm run dev` in a separate terminal.
+
+QA opens the actual build with networking disabled. `npm run qa -- --hub` limits the pass to the launcher, inspector, audio and render presets. Inspect the PNGs and JSON under `checks/`. The QA sweep checks module startup, rendering, basic inputs, pause/resume, restarting and switching. It does **not** establish completion times or represent full campaign playthroughs.
+
+For GitHub Pages, push the **source project** to a `roina` repository using the `main` branch and select **Settings → Pages → Source → GitHub Actions**. The included Pages workflow builds `dist/` and uploads only the static output. Do not put private keys in the project.
+
+## Controls
+
+- Left/right or A/D rotates the observatory. Click a portal or thumbnail to select, click again or press Enter to play. **All games** launches directly.
+- In a world, follow the HUD. Use a keyboard and mouse. Click the canvas to capture mouse look in supporting games. Esc releases the pointer; P pauses. The pause menu provides restart and return to hub. Switching games starts a new session.
+- M toggles audio. A click/key unlocks Web Audio. Optional spoken lines use an installed local English Web Speech voice; no downloaded narration. When speech is unavailable, use visual prompts.
+- Backquote opens the developer inspector. Its free camera suspends simulation: drag to look, WASD to move, Q/E to descend or ascend, Shift for speed. Uncheck it to resume. Pipeline selection affects rendering, not the underlying simulation. The weather slider grades atmospheric haze; game-specific weather may also run.
+- URL options: `?game=dune`, `?hud=0`, `?cam=hero`, `?qa` (exposes `window.roina` for local tests). No telemetry.
+
+## Quick-start guide
+
+| Portal | Start here |
+|---|---|
+| Dune Pilgrimage | Q faces a glyph. Shift surfs, Space flies. E chimes; repeat the song at the gate. |
+| Relic of the Sunken Temple | Light both braziers with E, then climb with Space. J opens your journal. F attacks, Q swaps. |
+| Cyber Breach | Mouse or arrows to look. Click or Space to pulse. Q disrupts, E links the relay. |
+| Aether Lanes | Escort waves east. Click to move or focus. Q burst, X mend, E nova, R recall. |
+| Iron Dominion | Drag-select and right-click to command. Put a barracks near HQ with 1; recruit with 3–5. |
+| Crypt of Ash | Move into range for automatic strikes. Q sunburst, X frost, E dash, R flask, F temper. |
+| Skybound Clockwork | WASD, double jump or wall kick with Space, Shift dash. R returns to a checkpoint. |
+| Chronicles of Vael | Visit Elder Orrin. E talks, G opens roads, I inventory, J journal. |
+| Shattered Crown | Q locks on, J/K attack, Space rolls, F heals. Watch for recovery windows. |
+| Horizon Wilds | Q faces the next echo. F gathers materials, C crafts, E binds. Hold Space to glide. |
+| Deep Core 2.5D | E chops or awakens. F mines; use S to dig down. R lifts, G opens crafting. |
+| BlockCraft Infinite | Click or F to mine, right-click or Q to build, C crafts. E raises a ward; R defends. |
+| Zero Hour Extraction | E searches and collects. I opens your pack, H heals, B shows routes. Beat the clock. |
+| Nordic Flight | Space starts, W tucks. Tap Space near the lip, use W/S to trim and A/D to balance, Space to land. |
+| Arcana Duel | Choose a card with 1–7, then a column with ASDFG. Space resolves the clash. |
+| Gridopolis Sim | Drag roads. Connect farms, mills and markets. Q/E orbit, wheel zoom, Space changes speed. |
+| Apex Striker | Skate with WASD. Space shoots, Z powers up, Shift tackles, E passes, Q switches. |
+| The Hollow Signal | Listen for movement. F toggles light, C creeps, Q lures. Use E and the tape tones. |
+| Cretaceous & Dust | Q scans, E inspects. V switches to Outlaw Dust, where H rides and Q slows time. |
+| Tide Choir | A/D shift one lane; sing with Space on the gold rings. Rescue cranes and echo the lighthouse. |
+
+## Architecture
+
+`CoreEngine` owns the timer, fixed-step accumulator, input inbox, audio and WebGL renderer. `BaseGame` owns a scene and camera for one session. Subclasses implement `setup`, `step` and `draw`; inherited lifecycle methods control initialization, fixed simulation, presentation, rendering and disposal. Each game is discovered from `src/games/<id>/index.js`. See [BaseGame](src/core/BaseGame.js) and the [Dune Pilgrimage simulation](src/games/dune/sim.js) for an example.
+
+Simulation is intended to be ported at the tick boundary. Keep game rules and RNG outside the scene graph. For a native port, replace state evolution first and feed the same input snapshots to JS and native code, then compare state assertions before replacing rendering. This project contains JavaScript, not a Rust toolchain or an existing WASM binary.
+
+`RenderPipeline` switches between ACES/PMREM, cel edges, low-resolution analog, toy glow and voxel color. Geometry-specific treatments (e.g. voxel batching) are authored at mesh creation, not automatic conversion of arbitrary worlds. `ProceduralFactory` provides terrain, texture and mesh utilities. Audio uses generated oscillators, noise, stereo pan, ambience and an adaptive pulse.
+
+## Credits
+
+Original ROINA designs. Destination art and mountain backdrop generated with GPT Image, cropped locally as WebP. The portal preview paintings are intentionally illustrative, not gameplay screenshots. No third-party game assets. The observatory reference photos were used for visual comparison only; see `refs/CREDITS.md`. Three.js (MIT), Barlow Condensed and IBM Plex Mono (SIL OFL) notices are included in the HTML. Source-only tooling: Vite, vite-plugin-singlefile, Playwright, Prettier and Sharp.

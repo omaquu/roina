@@ -1,0 +1,13 @@
+node_modules/
+dist/
+checks/
+.world-check/
+refs/*/
+refs/ref.jpg
+CONTRACT.md
+tools/package.py
+ROINA-Engine.html
+.env
+.env.*
+*.zip
+*.log
