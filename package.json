@@ -6,6 +6,7 @@
  "scripts": {
   "dev": "vite",
   "build": "vite build",
+  "build:dune": "vite build --mode dune --outDir dist-dune",
   "preview": "vite preview",
   "test": "node --test tests/*.test.js",
   "qa": "node tools/check.mjs",
@@ -20,6 +21,11 @@
   "qa:lab": "node tools/qa-lab.mjs",
   "qa:lab-layout": "node tools/qa-lab-layout.mjs",
   "qa:lab-state": "node tools/qa-lab-state.mjs",
+  "qa:dune": "node tools/qa-dune.mjs",
+  "qa:dune-layout": "node tools/qa-dune-layout.mjs",
+  "qa:descent-native": "node tools/qa-descent-native.mjs",
+  "qa:sand-native": "node tools/qa-sand-native.mjs",
+  "qa:sand-route": "node tools/qa-sand-route.mjs",
   "verify": "npm test && npm run build && npm run qa:jobs && npm run qa:stream && npm run qa:sight && npm run qa:lab -- --smoke && npm run qa:lab-state"
  },
  "dependencies": {

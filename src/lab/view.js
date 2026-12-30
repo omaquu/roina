@@ -313,7 +313,10 @@ export class LabView {
     const stats = game.jobStats;
     const hint = stats
       ? `${stats.kernel}${stats.workers ? " × " + stats.workers : ""}`
-      : (game.sight?.backend ?? style.toUpperCase());
+      : (game.sight?.backend ??
+        (game.tracks?.enabled
+          ? game.tracks.surface.backend
+          : style.toUpperCase()));
     label(
       "trialBackend",
       hint + (pace ? ` · ${Math.round(pace.fps)} FPS` : ""),

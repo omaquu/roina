@@ -1,33 +1,83 @@
-import { sand } from "../../games/dune/sim.js";
 import { track as snow } from "../../games/nordic/sim.js";
 
 export const motion = {
   dune: {
-    feature: { fi: "Maaston korkeuskenttä", en: "Terrain height field" },
+    feature: {
+      fi: "Hiekkaliuku ja jäljet",
+      en: "Sand sliding and tracks",
+    },
     how: {
-      fi: "Pidä W pohjassa ja nouse 2,5 m dyynin rinnettä lentämättä.",
-      en: "Hold W to climb 2.5 m up the dune without flying.",
+      fi: "Pidä W pohjassa, kunnes näet SHIFT. Liu’u sitten Shift pohjassa 70 m.",
+      en: "Hold W until SHIFT appears, then hold Shift to slide 70 m downhill.",
     },
     proves: {
-      fi: "Jalat pysyvät hiekan pinnalla joka askeleella, vaikka rinne loivenee.",
-      en: "Your feet stay on the sand at every step as the slope levels out.",
+      fi: "Hiekka valuu askelten alta. Alamäki kiihdyttää liukua ja saappaat jättävät kaksi uraa. C: jäljet, L: valo.",
+      en: "Sand settles underfoot. Sliding downhill builds speed and cuts twin grooves. C: tracks, L: light, V: parallax.",
     },
-    metric: { fi: "Nousu maata pitkin", en: "Grounded climb" },
-    demo: [{ ticks: 150, keys: ["KeyW"] }],
-    track(initial) {
-      let low = initial.y,
-        level = initial.level;
-      return (s) => {
-        // The sim snaps y exactly to the sampled surface on contact.
-        const floor = sand(s.x, s.z, s.level);
-        if (s.level !== level || s.y !== floor || s.vy !== 0) low = null;
-        else low = Math.min(low ?? floor, floor);
-        level = s.level;
-        const rise = low === null ? 0 : floor - low;
+    metric: { fi: "Jälki · liuku · huippu", en: "Print · slide · peak" },
+    // Same buttons as manual play. Walk slowly in close view, compare the
+    // surface under high sun, then return to dawn and bank down the slip face.
+    demo: [
+      { ticks: 24 },
+      { ticks: 60, keys: ["KeyW", "KeyX"] },
+      { ticks: 55, keys: ["KeyW", "KeyX", "KeyC"] },
+      { ticks: 46, keys: ["KeyL"] },
+      { ticks: 27, keys: ["KeyV"] },
+      { ticks: 22 },
+      { ticks: 23, keys: ["KeyV"] },
+      { ticks: 12 },
+      { ticks: 24, keys: ["KeyV"] },
+      { ticks: 47, keys: ["KeyC", "KeyL", "KeyW"] },
+      { ticks: 4, keys: ["KeyW"] },
+      { ticks: 40, keys: ["KeyC", "KeyL", "KeyW"] },
+      { ticks: 4, keys: ["KeyW"] },
+      { ticks: 45, keys: ["KeyC", "KeyW"] },
+      { ticks: 107, keys: ["ShiftLeft"] },
+      { ticks: 12, keys: ["ShiftLeft", "KeyD"] },
+      { ticks: 39, keys: ["ShiftLeft"] },
+      { ticks: 12, keys: ["ShiftLeft", "KeyA"] },
+      { ticks: 260, keys: ["ShiftLeft"] },
+    ],
+    track() {
+      return (s, _, game) => {
+        const t = game?.tracks;
+        if (!t?.enabled) return { value: "G · —", progress: 0, passed: false };
+        const v = t.reading();
+        const run = v.slide;
+        const ready = v.footfalls >= 12 && v.retainedMM >= 10 && s.index >= 1;
+        const sliding = ready && run.firstSteps >= 12 && t.carving && s.surfing;
+        const passed =
+          sliding &&
+          run.distance >= 70 &&
+          run.drop >= 16 &&
+          run.gain > 3 &&
+          run.peak > 11 &&
+          run.carved >= 120 &&
+          run.rutMM >= 5 &&
+          t.frame.grounded &&
+          s.y === t.height(s.x, s.z) &&
+          v.depthMM > 0 &&
+          v.rimMM > 0 &&
+          v.pressedL > 0 &&
+          v.downhillL > 0 &&
+          v.releasedFlowL > 0 &&
+          v.balance === 0;
         return {
-          value: `${(Math.floor(rise * 100) / 100).toFixed(2)} / 2.5 m`,
-          progress: Math.min(1, rise / 2.5),
-          passed: rise >= 2.5,
+          value: !ready
+            ? `W · ${Math.min(v.footfalls, 12)}/12 · ${v.retainedMM} mm`
+            : !sliding
+              ? "SHIFT · 0/70 m"
+              : passed
+                ? `${v.retainedMM} mm · ${Math.floor(run.distance)} m · ${Math.round(run.peak * 3.6)} km/h`
+                : `${Math.floor(run.distance)}/70 m · ${Math.round(t.frame.speed * 3.6)} km/h`,
+          progress: passed
+            ? 1
+            : !ready
+              ? Math.min(0.25, v.footfalls / 48)
+              : sliding
+                ? Math.min(0.98, 0.27 + (0.71 * run.distance) / 70)
+                : 0.27,
+          passed,
         };
       };
     },

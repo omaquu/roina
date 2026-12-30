@@ -7,6 +7,8 @@ import {
   message,
   rand,
 } from "../expedition/math.js";
+import { descentJS } from "../../../engine/descent/kernel.js";
+import { shoulderHeight } from "./shoulders.js";
 export const lands = [
   "Saffron Tide",
   "The Singing Wells",
@@ -18,11 +20,26 @@ export const lands = [
   "Mirror Sea",
   "The Last Dawn",
 ];
+// First realm only: a shallow walk to a crest and a long unbroken slip face.
+// Separable terms let the mesh sample identical rows without evaluating the
+// entire height function at each vertex. The other eight realms are unchanged.
+function shoulder(t) {
+  t = clamp(t, 0, 1);
+  return 1 - t * t * (3 - 2 * t);
+}
+export const flank = (x) => shoulder((Math.abs(x) - 35) / 55);
+export const rise = (z) =>
+  16 * shoulder((z - 15) / 70) - (0.185 * z) / (1 + (z * z) / 8);
+export const bench = (x) => (-0.235 * x) / (1 + (x * x) / 310);
+export const crown = (z) => shoulder((z - 15) / 33);
 export const sand = (x, z, k) =>
   6 * Math.sin(x * 0.036 + z * 0.051 + k) +
   3.6 * Math.cos(z * 0.077 - x * 0.022 + 1.6 * k) +
   2.1 * Math.sin(x * 0.079 + z * 0.036) -
-  0.026 * z;
+  0.026 * z +
+  (k === 0
+    ? flank(x) * rise(z) + bench(x) * crown(z) + shoulderHeight(x, z)
+    : 0);
 export const notes = [293.66, 369.99, 440, 554.37];
 function realm(s) {
   const k = s.level,
@@ -36,7 +53,8 @@ function realm(s) {
   s.gate = { x: 0, z: s.glyphs.at(-1).z + 86, alt: 0 };
   s.song = s.glyphs.slice(-(3 + (k >> 1))).map((g) => g.note);
   s.storms = Array.from({ length: 4 + k * 2 }, (_, j) => ({
-    z: 70 + (j * (s.gate.z - 100)) / (4 + k * 2),
+    // Let every start time clear the teaching slope before the first hazard.
+    z: k === 0 && j === 0 ? 153 : 70 + (j * (s.gate.z - 100)) / (4 + k * 2),
     phase: r() * 6,
     speed: r() * 0.48 + 0.26,
     x: 120,
@@ -47,6 +65,11 @@ function realm(s) {
     y: sand(0, 0, k),
     yaw: 0,
     speed: 0,
+    grade: 0,
+    steer: 0,
+    bankInput: 0,
+    glide: 0,
+    surfing: false,
     vy: 0,
     charge: s.capacity,
     index: 0,
@@ -85,7 +108,7 @@ function harm(s) {
     s.summary = `Lost in ${lands[s.level]} · ${s.total} glyphs`;
   }
 }
-export function simulate(s, dt, i) {
+export function simulate(s, dt, i, height = sand, descent = descentJS) {
   if (s.result) return;
   s.time += dt;
   s.grace -= dt;
@@ -93,7 +116,7 @@ export function simulate(s, dt, i) {
   s.pulse -= dt;
   const k = s.level,
     g = target(s),
-    ground = sand(s.x, s.z, k);
+    ground = height(s.x, s.z, k);
   if (s.echo >= 0) {
     for (let n = 0; n < 4; n++)
       if (i.tap("Digit" + (n + 1)) || i.action === "tone" + n) {
@@ -125,33 +148,63 @@ export function simulate(s, dt, i) {
     s.events.push(notes[g.note ?? 0]);
     s.charge = Math.min(s.capacity, s.charge + 1.4);
   }
-  const turn =
-    axis(i, "D", "A") + (+i.down("ArrowRight") - i.down("ArrowLeft"));
+  const turn = clamp(
+    axis(i, "D", "A") + (+i.down("ArrowRight") - i.down("ArrowLeft")),
+    -1,
+    1,
+  );
+  const brake = i.down("KeyS") || i.down("ArrowDown"),
+    surf = (i.down("ShiftLeft") || i.down("ShiftRight")) && !brake,
+    fly = i.down("Space") && s.charge > 0.05;
+  const previous = s.yaw;
+  // Keyboard inertia must not feed back into mouse or guide steering.
+  const relax = 1 - Math.exp(-12 * dt);
+  s.bankInput += (turn - s.bankInput) * relax;
   s.yaw = wrap(
     s.yaw +
-      turn * dt * (airborne ? 1.55 : 1.9) +
+      (surf && !airborne
+        ? s.bankInput * 1.34
+        : turn * (airborne ? 1.55 : 1.9)) *
+        dt +
       (i.down("Mouse0") ? i.dx * 0.004 : 0),
   );
   if (i.down("KeyQ"))
     s.yaw = wrap(s.yaw + clamp(wrap(angle(s, g) - s.yaw), -dt * 1.9, dt * 1.9));
-  let surf = i.down("ShiftLeft") || i.down("ShiftRight"),
-    fly = i.down("Space") && s.charge > 0.05;
-  let vx = Math.sin(s.yaw),
-    vz = Math.cos(s.yaw),
-    slope = sand(s.x + vx, s.z + vz, k) - ground;
-  let desired =
-    i.down("KeyW") || i.down("ArrowUp") || surf || fly
-      ? airborne
-        ? 14
-        : surf
-          ? 13
-          : 7
-      : 0;
-  if (i.down("KeyS")) desired = -4;
-  s.speed +=
-    ((desired - s.speed) * (surf ? 1 : 2.6) -
-      (airborne || !desired ? 0 : surf ? 11 : 3) * slope) *
-    dt;
+  const steer =
+    i.down("KeyQ") || i.down("Mouse0")
+      ? clamp(wrap(s.yaw - previous) / Math.max(dt * 1.34, 0.0001), -1, 1)
+      : turn;
+  s.steer += (steer - s.steer) * relax;
+  const vx = Math.sin(s.yaw),
+    vz = Math.cos(s.yaw);
+  // Measure grade in the direction of travel, across a stride so that a
+  // single boot depression doesn't act as a jump ramp or an extra motor.
+  s.grade = clamp(
+    (height(s.x + vx, s.z + vz, k) -
+      height(s.x - 0.7 * vx, s.z - 0.7 * vz, k)) /
+      1.7,
+    -2,
+    2,
+  );
+  s.surfing = surf && !airborne && !fly;
+  if (s.surfing) {
+    s.speed = descent(s.speed, s.grade, s.steer, dt);
+  } else {
+    const forward = i.down("KeyW") || i.down("ArrowUp") || surf || fly;
+    const desired = brake
+      ? -4
+      : !forward
+        ? 0
+        : airborne
+          ? 14
+          : i.down("KeyX")
+            ? 1.85
+            : 7;
+    s.speed +=
+      ((desired - s.speed) * (airborne && surf ? 1 : 2.6) -
+        (airborne || !desired ? 0 : 3) * s.grade) *
+      dt;
+  }
   if (fly) {
     s.charge = Math.max(0, s.charge - dt);
     s.vy = Math.min(6, s.vy + dt * 21);
@@ -168,12 +221,24 @@ export function simulate(s, dt, i) {
     195,
   );
   s.z = clamp(s.z + dt * s.speed * vz, -40, s.gate.z + 50);
-  const floor = sand(s.x, s.z, k);
+  const floor = height(s.x, s.z, k);
+  // Carry the rising ground's normal motion into the launch. Otherwise the
+  // first 0.35 m/s of lift hits the uphill slope and gets reset every tick.
+  if (fly && !airborne && floor > ground && s.vy > 0 && dt > 0)
+    s.vy = Math.min(6, Math.max(s.vy, (floor - ground) / dt + 21 * dt));
   s.y += s.vy * dt;
-  if (s.y <= floor) {
+  // Follow a walkable descent instead of repeatedly launching and landing
+  // when the slope recedes faster than one tick of gravity. Never pull a
+  // flying actor down to a stamp, or snap across an actual drop.
+  if (
+    s.y <= floor ||
+    (!airborne && !fly && s.vy <= 0 && ground - floor <= 0.22)
+  ) {
     s.y = floor;
     s.vy = 0;
   }
+  s.surfing = s.surfing && s.vy === 0 && s.y === floor;
+  s.glide += ((s.surfing ? 1 : 0) - s.glide) * (1 - Math.exp(-8 * dt));
   for (const a of s.storms) {
     a.x = Math.sin(a.phase + s.time * a.speed) * 100;
     if (dist(a, s) < 8 && s.y - floor < 8 && s.pulse < 1.6) harm(s);
@@ -193,6 +258,8 @@ export function simulate(s, dt, i) {
     if (g === s.gate) {
       s.echo = 0;
       s.speed = 0;
+      s.surfing = false;
+      s.steer = s.glide = 0;
       s.events.push("chime");
       s.notice = 0;
       return;

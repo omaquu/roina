@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-dune/
 checks/
 .world-check/
 refs/*/
