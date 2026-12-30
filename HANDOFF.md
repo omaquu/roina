@@ -1,22 +1,34 @@
 # Roina Engine · development handoff
 
-**Branch:** `develop` · **Checkpoint:** Generation 2 / R-001 · **Updated:** 2026-12-30
+**Branch:** `develop` · **Checkpoint:** Generation 2 / R-002 · **Updated:** 2026-12-30
 
 Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
 
-## Next task: R-002 — measure streaming in the browser
+The user wants the 20 prototypes to be **playable engine tests**, not 20 unrelated content projects. Each should explain one distinct capability, let the player try it and show the actual result. Keep the existing rules. The next steps in [the roadmap](docs/GEN2.md) pair the scheduler work with a real Blood visibility kernel and reusable game probes.
 
-Add `npm run bench:stream` using Playwright on the built, offline BlockCraft game. Start in `tools/qa-jobs.mjs`, `src/games/block/index.js` and `engine/jobs/pool.js`. Keep this task observational: do not switch defaults yet. The Node throughput test cannot tell us whether the player sees fewer hitches.
+## Next task: R-003 — test bounded refills between draws
+
+Read [the browser protocol and results](docs/STREAMING.md) first. `Block.stream()` in `src/games/block/index.js` offers new tasks when the game draws, not when a worker finishes. Test whether a freed lane can safely take the next nearest **still-needed** tile before the next draw. Keep the existing path as the control; make the experiment opt-in. Start at the game boundary, not by rewriting Blood, increasing the worker count or changing all engine consumers.
 
 ## Acceptance
 
-- Replay the same deterministic route across at least two chunk boundaries, with a border edit and a return trip. Wait for the same final visible chunk set, not just a timeout. Compare mesh content and final edits. Keep instrumentation behind `?qa`.
-- Compare `jobs=0`, `jobs=1`, `jobs=4`, and `jobs=4&kernel=js` with the same viewport and output bytes. Separate cold startup from at least three warm runs per mode. Report frame p50/p95/p99, stalls over 33 ms, time to complete the visible set, and workers actually used. Do not gate a shared runner on speed.
-- Record hardware or software adapter, browser, seed/route and HTML SHA-256. No unexpected network requests, stale overwrites or surviving workers after returning to the hub. Write machine-specific logs under ignored `checks/`; summarize results here. Run `npm run verify` and the full hub sweep. If GPU access is missing, deliver the harness and label timing conclusions pending hardware.
+- Keep one outstanding task per lane, bound outstanding mesh uploads and retain nearest-first ordering. Recheck tile membership and edit revision before dispatch and attachment. Cancel obsolete work on movement, restart and return to hub. Do not spin, block rendering, or make gameplay depend on worker completion.
+- Add a regression test for two completions before one draw, plus a border edit during refill. Preserve `jobs=0` and forced JS. Use the same `corner-return-v1` input tape on both paths. Record empty-pool wait, replacement latency, frame p95/p99, worst gap and total >33 ms stalls. Target a median four-lane span of at most two frames and at most 24 incomplete frames per route without a repeatable frame-tail regression. These are experimental targets, not CI time gates. Keep the benchmark observational; any separate stress path must be labelled.
+- Run `npm run verify`, `npm run qa -- --memory`, `node tools/subpath.mjs --memory`, `npm run bench:voxel` and isolated browser comparisons in both orders. Validate that every original tile and edited seam matches and that workers close. Require a second **physical device** before promoting any new default. If unavailable, keep the flag off, document the missing evidence and hand over the exact command. No deployment.
 
 ## Verified
 
-Local Windows x64, Node 24.14.0, Chromium on RTX 4090, starting from `main` at `12b03ef`. No deployment.
+R-002 starts at `develop` revision `d0463fb`. The [streaming lab](tools/stream/README.md) runs only in the test harness. It introduces no game dependency. A null message or missing result packet now closes the pool immediately so the existing synchronous path fills any gaps. Silence still uses the five-second timeout. No change to scheduling policy or the public site.
+
+- `npm run bench:stream` uses the real built HTML and fixed-tick controls, then checks all 61 tile keys, buffer contents, revisions, final position, and worker shutdown. [Measurements and limitations](docs/STREAMING.md). Use `npm run --silent report:stream -- <report.json>` to print the comparison; pass a second matching report to combine both orders.
+- Chromium on the RTX 4090, two orders, six warm runs per mode: median time to a complete terrain set was 75.78 ms with one Blood worker, 25.71 ms with four, 25.75 ms with four JS workers, and 35.10 ms with synchronous JS. The four-worker paths were effectively tied. Typical frame spacing did not appreciably change, and some long gaps remained. Do not equate terrain latency with FPS.
+- Firefox 162 on the same machine (masked adapter) reproduced the difference: 76.71 ms with one hybrid worker vs 26.54 ms with four. Across both browsers, 48 warm runs, 576 settled crossings and 5,184 replacement tiles. All returned to the same edited geometry. Raw timings stay in ignored `checks/stream/`, not in the distributed game.
+- `npm run qa:jobs` forced an in-flight job to become stale, rejected **that reply** and checked the regenerated disk. On hardware and software Chromium, the 1- and 4-worker Blood paths and 4-worker JS rebuilt the same initial geometry after restart. Also tested synchronous JS, no Worker support, a dispatch exception and an empty reply. Observed the original workers closing on retry and their replacements closing on hub return.
+- `npm run qa -- --memory`: all 20 hub routes, inputs, pause/retry/return and five render presets; zero page/console errors, warnings or HTTP requests. All returned to 49 geometries and 10 textures. `npm run qa:gpu` compared 10,976 WGSL outputs to the Blood mask on NVIDIA Lovelace; zero differences. WebGPU is a separate lab probe, not the renderer.
+- `node tools/subpath.mjs --memory`: a single `/roina/` request served the hub and game. The ordinary (non-QA, non-isolated) page reported four Blood workers and 52 accepted terrain tiles. `npm run bench:voxel` on the same host: 512 hybrid mesh packets took 402.80 ms with one worker vs 142.86 ms with four (3.73 summed thread CPU / wall); four JS workers took 105.10 ms. This separate Node check includes neither drawing nor browser transfers.
+- Tested single-file HTML SHA-256: `491af52f5d34b5ff276c00dfb00fce85792abcef121843b4135d6197d4bc39cd`.
+
+**Earlier baseline · R-001** (from `main` at `12b03ef`, not the R-002 release):
 
 - Blood 0.0.28: check and lint clean, native test passed. A separate 0.0.27 build of the same kernel also passed native and WASM parity and produced identical bytes. This is a two-version compatibility check, not an automatic migration service.
 - Production offline smoke: all 20 hub routes, inputs, pause/restart/return and five render presets; zero page/console errors, warnings or HTTP requests. Local `/roina/` subpath passed. Tested HTML SHA-256: `d95e4cca82142a28864e80829f653f90cbf7523ae5259bab7505e6835121f9ef`.
@@ -30,9 +42,11 @@ Only the voxel face mask is Blood. JS builds columns and greedy quads; Three.js 
 
 ## Rollback
 
-Open `dist/index.html?game=block&jobs=0` via a file URL for synchronous JS or use `?game=block&jobs=4&kernel=js` to keep workers without Blood execution. No save migration. To compare the original build use a separate checkout at `12b03ef`. Do not reset a shared branch.
+Open `dist/index.html?game=block&jobs=0` via a file URL for synchronous JS or use `?game=block&jobs=4&kernel=js` to keep workers without Blood execution. No save migration. The measurement tools are not in the game. To reproduce the prior R-001 build, use a separate checkout at `d0463fb` and rebuild; `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
 
 ## History
+
+- **2026-12-30 · R-002** — Browser comparison, replay tape, geometry oracle, worker accounting and failure handling. Next: R-003, test dispatch timing before changing defaults.
 
 - **2026-12-30 · R-001 follow-up** — First Linux CI reached the four-worker assertion but timed out on the 52-frame single-worker case. Use a smaller software-test viewport and a functional timeout, not a speed threshold. Reproduce with `node tools/qa-jobs.mjs --software`. Require all 52 worker chunks. Pin build input line endings: clean Windows checkouts previously inserted CR bytes into HTML. No change to the runtime or R-002 priority.
 

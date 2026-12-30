@@ -26,6 +26,14 @@ const p = await browser.newPage({
   offline: true,
   viewport: { width: 1366, height: 768 },
 });
+// Test inputs in an isolated browser, never request the user's OS cursor.
+await p.addInitScript(() => {
+  Object.defineProperty(Element.prototype, "requestPointerLock", {
+    value: undefined,
+    configurable: false,
+    writable: false,
+  });
+});
 let id = "hub";
 p.on("pageerror", (e) => {
   if (report.errors.length < 30)
@@ -72,6 +80,10 @@ try {
   await shot("library");
   await p.click("#close");
   await p.goto(url + "?qa");
+  assert.equal(
+    await p.evaluate(() => typeof roina.canvas.requestPointerLock),
+    "undefined",
+  );
   await wait(10);
   report.gpu = await p.evaluate(() => {
     const gl = roina.renderer.getContext();

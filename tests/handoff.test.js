@@ -17,7 +17,13 @@ test("remote handoff has a concrete next task, evidence and a fallback", () => {
   ])
     assert.ok(handoff.includes("## " + field), field);
   assert.match(handoff, /## Next task: R-\d+ /);
-  for (const doc of ["HANDOFF.md", "AGENTS.md", "docs/GEN2.md"]) {
+  for (const doc of [
+    "HANDOFF.md",
+    "AGENTS.md",
+    "docs/GEN2.md",
+    "docs/STREAMING.md",
+    "tools/stream/README.md",
+  ]) {
     const src = readFileSync(doc, "utf8");
     for (const [, link] of src.matchAll(/\]\(([^)#]+)\)/g))
       if (!link.includes("://"))

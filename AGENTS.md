@@ -14,6 +14,11 @@ Work from **develop**. The default GitHub branch is **main** and a push there de
 - Reproduce the problem or add a failing test. Keep simulation independent of Three.js and browser APIs. No renderer object crosses a worker boundary. Retain the non-worker path and single-file offline export. Use existing module boundaries; do not introduce a framework for one feature.
 - Prefer one reusable, removable feature over a game-specific core change. Document the module's inputs, lifetime, dependencies, opt-out and parity checks. Never migrate all games or update the Blood pin as a side effect.
 - Test the **built** file. For shared engine changes also run `npm run qa -- --memory` and `node tools/subpath.mjs --memory`. For GPU changes run `npm run qa:gpu` on a WebGPU device. For worker performance run `npm run bench:voxel` alone. Report the backend and workload; never present a kernel benchmark as FPS.
+- For streaming and scheduling changes, run `npm run bench:stream` in isolation on each side of the change, **after building**. Follow [the measurement protocol](docs/STREAMING.md). Keep a full report for each run outside Git. Record the SHA-256, adapter, route, stalls and settlement times, not just averages. Do not change scheduler defaults or suppress fallback errors merely to improve an isolated benchmark.
+
+## Parallel work
+
+For a multi-part task, give each contributor a name, a role and a disjoint list of files. Agree on the data format, units, ownership and tests first. The [R-002 lab contract](tools/stream/README.md) is a worked example. One integrator owns shared entry points, the build, the handoff and the PR. Run isolated unit tests in parallel; serialize GPU measurements on a shared device. Include a read-only review of the integrated diff and check any failures on the actual build. Never check out a different branch in another contributor's active worktree.
 
 ## End every session
 

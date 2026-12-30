@@ -22,7 +22,7 @@ export class JobPool {
         worker.onmessage = ({ data }) => {
           const job = lane.job;
           if (!job) return;
-          if (data.id !== job.id || data.error) {
+          if (data?.id !== job.id || data.error || data.packet == null) {
             fail();
             return;
           }
