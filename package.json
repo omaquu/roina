@@ -15,7 +15,9 @@
   "bench:stream": "node tools/bench-stream.mjs",
   "report:stream": "node tools/stream/report.mjs",
   "qa:stream": "node tools/qa-stream.mjs",
-  "verify": "npm test && npm run build && npm run qa:jobs && npm run qa:stream"
+  "qa:sight": "node tools/qa-sight.mjs",
+  "qa:sight-native": "node tools/qa-sight-native.mjs",
+  "verify": "npm test && npm run build && npm run qa:jobs && npm run qa:stream && npm run qa:sight"
  },
  "dependencies": {
   "@fontsource/barlow-condensed": "5.3.1",

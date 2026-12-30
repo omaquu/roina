@@ -61,11 +61,16 @@ See [the measurements and protocol](STREAMING.md) and [the lab module contract](
 
 Use the [bounded refill experiment](REFILL.md) with `?game=block&jobs=4&refill=1`. The **default is still draw-only**. The host can replace its distance-sorted candidate list on every draw; callbacks can use only the remaining credit and must recheck the revision and radius. A completed tile that moved into the synchronous near ring stays useful if it is still missing. Attaching a result never changes the simulation. See [the adapter](../src/games/block/jobs.js) and [the reusable controller](../engine/jobs/refill.js). There is no new Blood binary or worker protocol in this step.
 
+## R-004 · visibility grid
+
+[Sight ABI 1](../engine/sight/README.md) is a second, independent Blood module. Iron Dominion supplies living observers, a 48 × 34 grid, a 6 Hz update schedule, and an immediate refresh at sector creation, sector completion or game end. The grid changes state on the simulation clock, not the render clock. A new playthrough or sector owns fresh history. Only the compiled immutable WASM module is cached. Unlike BlockCraft's worker mask, this small grid runs synchronously. A trap retries the same input with JS; see [the consumer](../src/games/iron/vision.js). Continuous targeting is independent of fog filtering. No claim of faster whole-game performance.
+
+The [source and build record](../engine/sight/build.json) pin compiler and artifact. `npm run qa:sight` observes the built-in shader, live texture uploads and route in three backend conditions. `npm run qa:sight-native` additionally requires the pinned compiler. It compares all 357,408 cells on 219 updates from three 720-tick scout replays; see the [shared inputs](../tools/sight-replay.mjs). No compiler is needed for normal play or CI.
+
 ## Roadmap — proposed, not implemented
 
 | Order | Scope | Exit test |
 |---|---|---|
-| R-004 | Iron Dominion: port its persistent sight grid to Blood | Replay the same scouts in JS and WASM, compare all cells per tick and native fixtures; retain the JS fallback |
 | R-005 | Use all 20 games as named, interactive engine tests | Each game explains one specific feature and reports observable evidence from manual play and repeatable input, without changing game rules |
 | SDK | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
 | R-006 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |

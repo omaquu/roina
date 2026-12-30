@@ -23,6 +23,12 @@ try {
   const p = await b.newPage();
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
+  await p.addInitScript(() =>
+    Object.defineProperty(Element.prototype, "requestPointerLock", {
+      value: undefined,
+      writable: false,
+    }),
+  );
   await p.goto("http://127.0.0.1:" + server.address().port + "/roina/");
   await p.waitForSelector("#strip .card");
   assert.equal(await p.locator("#tiles button").count(), 20);
@@ -48,6 +54,17 @@ try {
   assert.ok(metrics.endsWith("52 chunks · 0 stale"));
   assert.equal(p.workers().length, width);
   console.log("BlockCraft on subpath:", metrics.split("\n").slice(-2));
+  await p.selectOption("#travel", "iron");
+  const sight = p.locator("#metrics").filter({ hasText: "Sight: Blood" });
+  await sight.waitFor({ timeout: 60000 });
+  const text = await sight.textContent();
+  const step =
+    /Sight: Blood · (\d+)\/(\d+) Blood\n(\d+) visible · (\d+) explored/.exec(
+      text,
+    );
+  assert.ok(step && Number(step[1]) > 0 && step[1] === step[2], text);
+  assert.ok(Number(step[3]) > 0 && Number(step[4]) >= Number(step[3]), text);
+  console.log("Iron on subpath:", text.split("\n").slice(-2));
   await p.selectOption("#travel", "frontier");
   await p.keyboard.press("Backquote");
   await p.keyboard.press("v");

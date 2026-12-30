@@ -2,7 +2,7 @@
 
 **Generation 2 development · `develop`** — [Continue here](HANDOFF.md) · [Agent instructions](AGENTS.md) · [Engine architecture, Blood setup and benchmarks](docs/GEN2.md)
 
-The published hub below follows `main`. This branch adds a Blood/WebAssembly voxel kernel and a bounded worker pool in BlockCraft Infinite. To try it locally, build and open `dist/index.html`, choose **BlockCraft Infinite**, then press the backquote key for worker counters.
+The published hub below follows `main`. On `develop`, build and open `dist/index.html` to try **BlockCraft Infinite** (voxel mask and bounded terrain workers) or **Iron Dominion** (visibility and map memory). Both use pinned Blood/WebAssembly kernels with JS alternatives. Press backquote for the actual backend and counters.
 
 ```sh
 git clone --branch develop https://github.com/omaquu/roina.git
@@ -15,6 +15,8 @@ npm run verify
 **Measure streaming in the browser:** after `npm run verify`, run `npm run bench:stream` with other GPU workloads closed. This replays a real BlockCraft input sequence in the built offline game. It compares synchronous JS, one and four Blood workers, and four JS workers. See [R-002: measurements and interpretation](docs/STREAMING.md). The Node-only `bench:voxel` measures a different workload.
 
 **Test the scheduler:** append `?game=block&jobs=4&refill=1` to the file URL. The experimental scheduler can reuse worker lanes between draws. It is off by default. `npm run bench:stream -- --compare-refill` measures the current policy and candidate in the same build. See [R-003: limits, results and rollback](docs/REFILL.md).
+
+**Test visibility:** use `?game=iron`, move the camera east with D and right-click ahead of the selected rovers. Compare fully lit cells with explored territory left in shadow. The inspector counts actual Blood calls and visible / explored cells. `?game=iron&kernel=js` selects JS. [R-004: reuse the grid, verify it or build a candidate](engine/sight/README.md).
 
 **Remote agent prompt:** “Use `omaquu/roina` on `develop`, not `main`. Read AGENTS.md and HANDOFF.md, implement the next task, verify it, update the English handoff and prepare a PR against develop. Do not deploy.”
 

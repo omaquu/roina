@@ -1,4 +1,4 @@
-engine/voxel/*.blood text eol=lf
+engine/**/*.blood text eol=lf
 *.wasm binary
 *.html text eol=lf
 *.js text eol=lf
