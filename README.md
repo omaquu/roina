@@ -14,6 +14,8 @@ npm run verify
 
 **Measure streaming in the browser:** after `npm run verify`, run `npm run bench:stream` with other GPU workloads closed. This replays a real BlockCraft input sequence in the built offline game. It compares synchronous JS, one and four Blood workers, and four JS workers. See [R-002: measurements and interpretation](docs/STREAMING.md). The Node-only `bench:voxel` measures a different workload.
 
+**Test the scheduler:** append `?game=block&jobs=4&refill=1` to the file URL. The experimental scheduler can reuse worker lanes between draws. It is off by default. `npm run bench:stream -- --compare-refill` measures the current policy and candidate in the same build. See [R-003: limits, results and rollback](docs/REFILL.md).
+
 **Remote agent prompt:** “Use `omaquu/roina` on `develop`, not `main`. Read AGENTS.md and HANDOFF.md, implement the next task, verify it, update the English handoff and prepare a PR against develop. Do not deploy.”
 
 If your client starts on `main`, explicitly check out `develop` before reading the handoff. No local chat history, Blood compiler or private assets are required for normal development.

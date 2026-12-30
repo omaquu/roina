@@ -3,19 +3,19 @@ import { readFileSync } from "node:fs";
 import { summarize } from "./metrics.mjs";
 import { checkLanes, checkTrace } from "./integrity.mjs";
 
-const expected = {
-  "jobs=0": { width: 0, kernel: "JS sync" },
-  "jobs=1": { width: 1, kernel: "Blood" },
-  "jobs=4": { width: 4, kernel: "Blood" },
-  "jobs=4&kernel=js": { width: 4, kernel: "JS" },
-};
-const queries = Object.keys(expected).sort();
+import { modesFor, checkSchedule, scheduleTable } from "./schedule.mjs";
+const expected = new Map(modesFor(true).map((m) => [m.query, m]));
 const ms = (value) => value.toFixed(2);
 const digest = /^[a-f0-9]{64}$/;
 
 function checkReport(report, first, seen) {
   const { created, count, modes } = report;
-  assert.equal(report.schema, 2, "Unsupported stream report schema");
+  assert.ok(
+    report.schema === 2 || report.schema === 3,
+    "Unsupported stream report schema",
+  );
+  if (report.schema === 3) assert.equal(typeof report.compareRefill, "boolean");
+  else assert.equal(report.compareRefill, undefined);
   assert.equal(report.passed, true, `${created}: failed or incomplete report`);
   assert.ok(Number.isFinite(Date.parse(created)), "Missing report timestamp");
   assert.ok(!seen.has(created), `Duplicate report: ${created}`);
@@ -26,11 +26,15 @@ function checkReport(report, first, seen) {
   );
   assert.deepEqual(
     modes.map((mode) => mode.query).sort(),
-    queries,
+    modesFor(report.compareRefill)
+      .map((m) => m.query)
+      .sort(),
     `${created}: missing, duplicate or unexpected mode`,
   );
   for (const key of [
     "browser",
+    "schema",
+    "compareRefill",
     "viewport",
     "cpu",
     "platform",
@@ -49,7 +53,7 @@ function checkReport(report, first, seen) {
 function checkMode(mode, report, reference, traces) {
   const { query, cold, warm, shutdown } = mode;
   const label = `${report.created} ${query}`;
-  const { width, kernel } = expected[query];
+  const { width, kernel } = expected.get(query);
   assert.equal(mode.width, width, `${label}: unexpected width`);
   assert.equal(mode.kernel, kernel, `${label}: unexpected kernel`);
   assert.deepEqual(
@@ -122,6 +126,7 @@ function checkMode(mode, report, reference, traces) {
       `${label}: different final mesh`,
     );
     assert.equal(run.lanes.used, width, `${label}: unexpected worker usage`);
+    if (report.schema === 3) checkSchedule(mode, run);
     assert.equal(
       run.settleMs.length,
       report.route.crossings.length,
@@ -184,6 +189,7 @@ export function formatComparison(reports) {
     );
   }
   assert.ok(viewport.width > 0 && viewport.height > 0, "Invalid viewport");
+  const queries = modesFor(reports[0].compareRefill).map((m) => m.query);
   const warm = new Map(queries.map((query) => [query, []]));
   const cold = [];
   for (const report of reports) {
@@ -197,7 +203,9 @@ export function formatComparison(reports) {
     }
   }
   return [
-    "## R-002: BlockCraft browser streaming",
+    reports[0].schema === 3
+      ? "## R-003: BlockCraft scheduling"
+      : "## R-002: BlockCraft browser streaming",
     "",
     `- ${browser} ${device.browserVersion}, ${viewport.width}×${viewport.height}; ${cpu}, ${platform}, Node ${node}`,
     `- Adapter: ${device.adapter} — ${device.renderer}`,
@@ -212,6 +220,7 @@ export function formatComparison(reports) {
     "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ...queries.map((query) => warmRow(query, warm.get(query))),
     "",
+    ...(reports[0].schema === 3 ? scheduleTable(warm) : []),
     "### Cold startup",
     "",
     "| Report (UTC) | Query | First draw (ms) | Complete spawn (ms) |",

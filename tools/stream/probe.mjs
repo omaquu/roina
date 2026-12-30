@@ -65,6 +65,40 @@ export function installReplay(spawnKeys) {
       lastDraw,
       started,
       tick;
+    // Measure only waits where *no* lane has a job, a crossing remains
+    // incomplete and the previous reply handler has actually returned.
+    // Also count real successful sends inside a reply, independently of
+    // the scheduler's own ledger. These hooks never run in a shipped game.
+    let handling = false,
+      emptySince = null,
+      initialCredits;
+    const pool = game.pool,
+      submit = pool.submit;
+    for (const { worker } of pool.lanes) {
+      const receive = worker.onmessage;
+      worker.onmessage = function (event) {
+        handling = true;
+        try {
+          receive.call(this, event);
+        } finally {
+          handling = false;
+        }
+        if (crossing && !pool.pending.size && game.tiles.size < 61)
+          emptySince = performance.now();
+      };
+    }
+    pool.submit = function (key, payload) {
+      const start = emptySince === null ? null : performance.now();
+      const sent = submit.call(this, key, payload);
+      if (sent && crossing) {
+        if (handling) runState.schedule.fromReply++;
+        if (emptySince !== null) {
+          crossing.emptyMs += start - emptySince;
+          emptySince = null;
+        }
+      }
+      return sent;
+    };
     function full(keys) {
       return (
         game.s.revision === game.rev &&
@@ -88,6 +122,8 @@ export function installReplay(spawnKeys) {
       engine.timer.reset();
       tick = 0;
       crossing = null;
+      emptySince = null;
+      initialCredits = { ...game.jobs.refill?.stats };
       runState.before = game.jobStats;
       runState.workersBefore = window.__streamWorkers?.();
       started = lastDraw = performance.now();
@@ -141,6 +177,7 @@ export function installReplay(spawnKeys) {
         incompleteFrames: 0,
         missingTileFrames: 0,
         minTerrainDraws: Infinity,
+        schedule: { issued: 0, refilled: 0, fromReply: 0, highWater: 0 },
       };
       return new Promise((resolve, reject) => {
         finish = resolve;
@@ -165,6 +202,7 @@ export function installReplay(spawnKeys) {
           tick,
           frame: runState.intervals.length,
           enteredMs: performance.now() - started,
+          emptyMs: 0,
         };
         runState.crossings.push(crossing);
       }
@@ -215,6 +253,8 @@ export function installReplay(spawnKeys) {
         r.peakMissing = Math.max(r.peakMissing, 61 - game.tiles.size);
       }
       if (crossing && full(r.centers[`${crossing.cx},${crossing.cz}`])) {
+        if (emptySince !== null)
+          throw Error("Missing dispatch after an empty pool");
         crossing.settleMs = now - started - crossing.enteredMs;
         crossing.doneFrame = r.intervals.length - 1;
         if (r.edit && !game.tiles.has("0,0")) r.evicted = true;
@@ -223,6 +263,12 @@ export function installReplay(spawnKeys) {
       }
       if (tick !== inputs.length || crossing || !full(spawnKeys)) return;
       const { x, y, z, t } = game.s;
+      if (game.jobs.refill) {
+        const stats = game.jobs.refill.stats;
+        r.schedule.issued = stats.issued - initialCredits.issued;
+        r.schedule.refilled = stats.refilled - initialCredits.refilled;
+        r.schedule.highWater = stats.highWater;
+      }
       delete r.centers;
       runState = null;
       inputs = null;

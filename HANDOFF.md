@@ -1,22 +1,31 @@
 # Roina Engine · development handoff
 
-**Branch:** `develop` · **Checkpoint:** Generation 2 / R-002 · **Updated:** 2026-12-30
+**Branch:** `develop` · **Checkpoint:** Generation 2 / R-003 · **Updated:** 2026-12-30
 
 Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
 
 The user wants the 20 prototypes to be **playable engine tests**, not 20 unrelated content projects. Each should explain one distinct capability, let the player try it and show the actual result. Keep the existing rules. The next steps in [the roadmap](docs/GEN2.md) pair the scheduler work with a real Blood visibility kernel and reusable game probes.
 
-## Next task: R-003 — test bounded refills between draws
+## Next task: R-004 — move Iron Dominion’s visibility grid to Blood
 
-Read [the browser protocol and results](docs/STREAMING.md) first. `Block.stream()` in `src/games/block/index.js` offers new tasks when the game draws, not when a worker finishes. Test whether a freed lane can safely take the next nearest **still-needed** tile before the next draw. Keep the existing path as the control; make the experiment opt-in. Start at the game boundary, not by rewriting Blood, increasing the worker count or changing all engine consumers.
+Read `src/games/iron/sim.js`, `src/games/iron/index.js` and [the compiler policy](docs/GEN2.md). Make one reusable module for an observer list, a grid and a world-to-cell transform. Keep the JS path as an independent oracle. The game still chooses the observers, rules and when to step. Never let a filtered visual texture decide whether a unit can be targeted.
 
 ## Acceptance
 
-- Keep one outstanding task per lane, bound outstanding mesh uploads and retain nearest-first ordering. Recheck tile membership and edit revision before dispatch and attachment. Cancel obsolete work on movement, restart and return to hub. Do not spin, block rendering, or make gameplay depend on worker completion.
-- Add a regression test for two completions before one draw, plus a border edit during refill. Preserve `jobs=0` and forced JS. Use the same `corner-return-v1` input tape on both paths. Record empty-pool wait, replacement latency, frame p95/p99, worst gap and total >33 ms stalls. Target a median four-lane span of at most two frames and at most 24 incomplete frames per route without a repeatable frame-tail regression. These are experimental targets, not CI time gates. Keep the benchmark observational; any separate stress path must be labelled.
-- Run `npm run verify`, `npm run qa -- --memory`, `node tools/subpath.mjs --memory`, `npm run bench:voxel` and isolated browser comparisons in both orders. Validate that every original tile and edited seam matches and that workers close. Require a second **physical device** before promoting any new default. If unavailable, keep the flag off, document the missing evidence and hand over the exact command. No deployment.
+- Preserve Iron’s radius, explored memory and visible-cell semantics. Compare every grid cell using seeded moving scouts, boundary cases and zero observers. A new playthrough must not inherit the previous map. Check the last tick of a defeat.
+- Pin Blood 0.0.28. Add native tests and run the same observer inputs through JS, native and the actual WASM. Test invalid buffers, memory lifetime and trapped instances. Embed a reviewed binary plus source and manifest. Retain forced JS and same-step fallback. No runtime network.
+- Inspect the real rendered fog and update frequency, not just the texture bytes. Include a negative control. Show actual kernel and visible/explored counts in the inspector. Run `npm run verify`, the 20-game sweep and nested-path QA. Do not promote the R-003 scheduler, deploy or change the compiler pin.
 
 ## Verified
+
+R-003 starts at `7c0b6f6`. [Bounded worker refill](docs/REFILL.md) is opt-in. Append `?game=block&jobs=4&refill=1` to the built file URL; the inspector distinguishes `draw`, `refill` and `sync`. Restore draw-only admission by removing `refill=1`. The clean tape and the separate fault probe run against both policies.
+
+- Across 84 warm runs with both mode orders, four-worker median mean settlement fell from 26.02 to 17.72 ms on Chromium and 26.29 to 18.25 ms on Firefox. The four JS workers improved similarly. Firefox had uneven stalls (31 gaps over 33 ms for four Blood workers with refill vs two without). Two candidate routes exceeded 24 incomplete frames. This is not a frame-rate improvement or an argument for changing defaults.
+- 163 Node tests; the offline worker matrix covered both policies in seven configurations, including an actual stale border reply, immediate restart, shutdown, synchronous JS and failed workers. Hiding terrain failed the negative draw probe as intended. All 20 game routes and five render presets passed offline, with no errors, warnings or HTTP. All returned to 49 geometries and 10 textures. `/roina/` loaded with a single request; four Blood workers attached 52 chunks.
+- The separate `bench:voxel` Node workload (512 packets) took 444.16 ms with one hybrid worker vs 124.53 ms with four, with 3.89 summed thread CPU / wall for four. Four JS workers took 112.35 ms. This test does not exercise browser scheduling or frame presentation.
+- Tested HTML SHA-256: `101785ab13277f2cf7dcb8ad0e06c87398ccf4dba6dfc47389724df05ef9eebe`. A second physical machine is still required before considering any default change. Run the exact paired commands in [the reproduction section](docs/REFILL.md#reproduction).
+
+**Earlier baseline · R-002**
 
 R-002 starts at `develop` revision `d0463fb`. The [streaming lab](tools/stream/README.md) runs only in the test harness. It introduces no game dependency. A null message or missing result packet now closes the pool immediately so the existing synchronous path fills any gaps. Silence still uses the five-second timeout. No change to scheduling policy or the public site.
 
@@ -45,6 +54,8 @@ Only the voxel face mask is Blood. JS builds columns and greedy quads; Three.js 
 Open `dist/index.html?game=block&jobs=0` via a file URL for synchronous JS or use `?game=block&jobs=4&kernel=js` to keep workers without Blood execution. No save migration. The measurement tools are not in the game. To reproduce the prior R-001 build, use a separate checkout at `d0463fb` and rebuild; `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
 
 ## History
+
+- **2026-12-30 · R-003** — Opt-in completion-driven refills, an unchanged draw-only control, paired reports, credit and stale-reply checks. Next: R-004, a reusable Blood grid in Iron Dominion.
 
 - **2026-12-30 · R-002** — Browser comparison, replay tape, geometry oracle, worker accounting and failure handling. Next: R-003, test dispatch timing before changing defaults.
 

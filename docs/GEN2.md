@@ -57,11 +57,14 @@ Four workers were 3.29× faster than one on the hybrid path. Four JS workers wer
 
 See [the measurements and protocol](STREAMING.md) and [the lab module contract](../tools/stream/README.md). The game does not ship the benchmark. Null worker envelopes and replies without a packet now fail closed into the existing synchronous fallback; an untimed fault probe tests the case on the built HTML. The normal worker width, scheduling and Blood pin are unchanged.
 
+## R-003 · optional completion-driven scheduling
+
+Use the [bounded refill experiment](REFILL.md) with `?game=block&jobs=4&refill=1`. The **default is still draw-only**. The host can replace its distance-sorted candidate list on every draw; callbacks can use only the remaining credit and must recheck the revision and radius. A completed tile that moved into the synchronous near ring stays useful if it is still missing. Attaching a result never changes the simulation. See [the adapter](../src/games/block/jobs.js) and [the reusable controller](../engine/jobs/refill.js). There is no new Blood binary or worker protocol in this step.
+
 ## Roadmap — proposed, not implemented
 
 | Order | Scope | Exit test |
 |---|---|---|
-| R-003 | Try opt-in, bounded refills between draws against the R-002 control | Faster terrain settlement without a frame-tail regression, identical edits and offline rollback; test a second device before changing defaults |
 | R-004 | Iron Dominion: port its persistent sight grid to Blood | Replay the same scouts in JS and WASM, compare all cells per tick and native fixtures; retain the JS fallback |
 | R-005 | Use all 20 games as named, interactive engine tests | Each game explains one specific feature and reports observable evidence from manual play and repeatable input, without changing game rules |
 | SDK | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |

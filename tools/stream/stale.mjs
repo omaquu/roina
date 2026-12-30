@@ -38,6 +38,16 @@ export function staleWitness() {
       try {
         original.call(this, event);
         const after = game.jobStats;
+        // A refill may reissue the very same key inside this callback. It
+        // must be a different job using the newer edit, never the old one.
+        const replacement = game.pool.lanes.find(
+          (l) => l.job?.key === key,
+        )?.job;
+        const renewed =
+          after.policy === "refill" &&
+          replacement?.id > id &&
+          replacement.payload.revision === revision + 1 &&
+          replacement.payload.edits[`${x},${z}`]?.[42] === 9;
         resolve({
           id,
           key,
@@ -50,7 +60,7 @@ export function staleWitness() {
             after.stale === before.stale + 1 &&
             before.accepted === after.accepted &&
             !game.tiles.has(key) &&
-            !game.pool.pending.has(key),
+            (game.pool.pending.has(key) ? renewed : !replacement),
         });
       } catch (error) {
         reject(error);

@@ -347,7 +347,7 @@ export class CoreEngine {
       const jobs = this.game.jobStats;
       if (jobs)
         el("metrics").textContent +=
-          `\n${jobs.kernel} · ${jobs.workers} workers\n${jobs.accepted} chunks · ${jobs.stale} stale${jobs.failed ? " · fallback" : ""}`;
+          `\n${jobs.kernel} · ${jobs.workers} workers · ${jobs.policy}\n${jobs.accepted} chunks · ${jobs.stale} stale${jobs.failed ? " · fallback" : ""}`;
     }
   }
   review() {
