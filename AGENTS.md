@@ -16,6 +16,8 @@ Work from **develop**. The default GitHub branch is **main** and a push there de
 - Test the **built** file. For shared engine changes also run `npm run qa -- --memory` and `node tools/subpath.mjs --memory`. For GPU changes run `npm run qa:gpu` on a WebGPU device. For worker performance run `npm run bench:voxel` alone. Report the backend and workload; never present a kernel benchmark as FPS.
 - For streaming and scheduling changes, run `npm run bench:stream` in isolation on each side of the change, **after building**. Follow [the measurement protocol](docs/STREAMING.md). Keep a full report for each run outside Git. Record the SHA-256, adapter, route, stalls and settlement times, not just averages. Do not change scheduler defaults or suppress fallback errors merely to improve an isolated benchmark.
 
+For the [R-003 scheduler](docs/REFILL.md) use `npm run bench:stream -- --compare-refill` and repeat with `--reverse`. This pairs controls and candidates in one HTML. Compare separate devices and browsers in separate tables. A single physical host is not sufficient to change the default.
+
 ## Parallel work
 
 For a multi-part task, give each contributor a name, a role and a disjoint list of files. Agree on the data format, units, ownership and tests first. The [R-002 lab contract](tools/stream/README.md) is a worked example. One integrator owns shared entry points, the build, the handoff and the PR. Run isolated unit tests in parallel; serialize GPU measurements on a shared device. Include a read-only review of the integrated diff and check any failures on the actual build. Never check out a different branch in another contributor's active worktree.

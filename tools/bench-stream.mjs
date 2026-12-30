@@ -13,11 +13,13 @@ import { makeRoute } from "./stream/route.mjs";
 import { expectedKeys, readTerrain, verifyTerrain } from "./stream/terrain.mjs";
 import { frameMetrics, summarize } from "./stream/metrics.mjs";
 import { installWorkerAudit } from "./stream/workers.mjs";
+import { modesFor, checkSchedule } from "./stream/schedule.mjs";
 
 const { values: options } = parseArgs({
   options: {
     runs: { type: "string", default: "3" },
     reverse: { type: "boolean" },
+    "compare-refill": { type: "boolean" },
     software: { type: "boolean" },
     firefox: { type: "boolean" },
     help: { type: "boolean" },
@@ -25,7 +27,7 @@ const { values: options } = parseArgs({
 });
 if (options.help) {
   console.log(
-    "Build first. npm run bench:stream -- [--runs 3] [--reverse] [--software | --firefox]\nOne cold launch + one untallied traversal + N warm runs per mode. Raw JSON under checks/stream/.",
+    "Build first. npm run bench:stream -- [--runs 3] [--compare-refill] [--reverse] [--software | --firefox]\nOne cold launch + one untallied traversal + N warm runs per mode. Raw JSON under checks/stream/.",
   );
   process.exit(0);
 }
@@ -46,12 +48,8 @@ const browserType = options.firefox ? firefox : chromium;
 const viewport = options.software
   ? { width: 720, height: 450 }
   : { width: 1280, height: 720 };
-const modes = [
-  { query: "jobs=0", width: 0, kernel: "JS sync" },
-  { query: "jobs=1", width: 1, kernel: "Blood" },
-  { query: "jobs=4", width: 4, kernel: "Blood" },
-  { query: "jobs=4&kernel=js", width: 4, kernel: "JS" },
-];
+const compareRefill = !!options["compare-refill"];
+const modes = modesFor(compareRefill);
 if (options.reverse) modes.reverse();
 const route = makeRoute();
 const plan = reference(route);
@@ -59,7 +57,8 @@ const { x, y, z, value } = plan.edit;
 const edits = { [`${x},${z}`]: { [y]: value } };
 const created = new Date().toISOString();
 const report = {
-  schema: 2,
+  schema: 3,
+  compareRefill,
   created,
   sha256,
   viewport,
@@ -245,6 +244,12 @@ async function measure(mode) {
         row.warnings.push(message.text().slice(0, 300));
     });
     await page.addInitScript(installWorkerAudit);
+    await page.addInitScript(() =>
+      Object.defineProperty(Element.prototype, "requestPointerLock", {
+        value: undefined,
+        writable: false,
+      }),
+    );
     await page.addInitScript(installReplay, plan.spawnKeys);
     await page.goto(`${pathToFileURL(html).href}?qa&game=block&${mode.query}`);
     await page.waitForFunction(
@@ -336,6 +341,7 @@ async function measure(mode) {
         "Worker tasks bypassed or replayed",
       );
       r.metrics = frameMetrics(r.intervals);
+      checkSchedule(mode, r);
       r.digest = await verifyTerrain(await page.evaluate(readTerrain), edits);
       assert.deepEqual(row.errors, []);
       console.log(

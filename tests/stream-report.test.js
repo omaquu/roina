@@ -260,6 +260,44 @@ test("reject failed and incomplete reports even alongside a complete batch", () 
   );
 });
 
+test("a scheduler report requires paired modes, actual refills and compatible schema", () => {
+  const make = (offset) => {
+    const r = report(offset),
+      extra = report(offset + 50);
+    r.schema = 3;
+    r.compareRefill = true;
+    for (const candidate of extra.modes.slice(1)) {
+      candidate.query += "&refill=1";
+      r.modes.push(candidate);
+    }
+    for (const m of r.modes)
+      for (const run of [m.prime, ...m.warm]) {
+        const refill = m.query.includes("refill=1");
+        run.before.policy = run.after.policy = refill
+          ? "refill"
+          : m.width
+            ? "draw"
+            : "sync";
+        run.schedule = refill
+          ? { issued: 4, refilled: 1, fromReply: 1, highWater: m.width * 2 }
+          : { issued: 0, refilled: 0, fromReply: 0, highWater: 0 };
+        for (const c of run.crossings) c.emptyMs = 0;
+      }
+    return r;
+  };
+  const a = make(0),
+    b = make(10);
+  b.modes.reverse();
+  const md = formatComparison([a, b]);
+  assert.match(md, /Scheduling/);
+  assert.match(md, /jobs=4&kernel=js&refill=1/);
+  assert.throws(() => formatComparison([a, report(11)]), /incompatible/);
+  b.modes[0].warm[0].schedule.fromReply = 0;
+  assert.throws(() => formatComparison([b]), /actual sends/);
+  a.modes.pop();
+  assert.throws(() => formatComparison([a]), /missing/);
+});
+
 test("CLI requires explicit files instead of discovering local reports", () => {
   const tool = fileURLToPath(
     new URL("../tools/stream/report.mjs", import.meta.url),

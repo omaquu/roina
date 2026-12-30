@@ -11,9 +11,9 @@ import {
   height,
   sea,
 } from "./sim.js";
-import { surface, mesh, size, geometry, chunkEdits } from "./terrain.js";
+import { surface, mesh, size, geometry } from "./terrain.js";
 import TerrainWorker from "./terrain.worker.js?worker&inline";
-import { JobPool } from "../../../engine/jobs/pool.js";
+import { TerrainJobs } from "./jobs.js";
 import { hash, mix, clamp, tau, price } from "../atlas/math.js";
 import { Batch, hud, audio, bar } from "../atlas/view.js";
 
@@ -32,26 +32,15 @@ export default class Block extends BaseGame {
       Math.min(4, (navigator.hardwareConcurrency || 2) - 1),
     );
     const width = /^[0-8]$/.test(request) ? Number(request) : auto;
-    this.accepted = 0;
-    this.stale = 0;
-    this.pool = new JobPool(
+    this.jobs = new TerrainJobs(
+      this,
       width,
       () => new TerrainWorker({ name: "roina-voxel" }),
-      ({ key, payload: { a, b, revision } }, packet) => {
-        const { x, z } = this.s;
-        if (
-          this.tiles.has(key) ||
-          this.s.revision !== revision ||
-          Math.hypot(a - Math.floor(x / size), b - Math.floor(z / size)) > 4.4
-        ) {
-          this.stale++;
-          return;
-        }
-        this.attach(a, b, key, geometry(packet));
-        this.accepted++;
-      },
+      options.get("refill") === "1",
+      (a, b, key, packet) => this.attach(a, b, key, geometry(packet)),
     );
-    this.cleanup(() => this.pool.close());
+    this.pool = this.jobs.pool;
+    this.cleanup(() => this.jobs.close());
     this.mat = surface();
     this.rev = 0;
     this.camera.fov = 73;
@@ -85,8 +74,13 @@ export default class Block extends BaseGame {
     return {
       kernel: this.pool.lanes.length ? this.kernel : "JS sync",
       workers: this.pool.lanes.length,
-      accepted: this.accepted,
-      stale: this.stale,
+      accepted: this.jobs.accepted,
+      stale: this.jobs.stale,
+      policy: this.pool.lanes.length
+        ? this.jobs.refill
+          ? "refill"
+          : "draw"
+        : "sync",
       failed: this.pool.failed,
     };
   }
@@ -126,29 +120,21 @@ export default class Block extends BaseGame {
       for (let b = z - 4; b <= z + 4; b++) {
         const k = a + "," + b,
           d = Math.hypot(a - x, b - z);
-        if (d <= 4.4 && !this.tiles.has(k)) pending.push({ a, b, k, d });
+        if (d <= 4.4 && !this.tiles.has(k))
+          pending.push({ a, b, key: k, d, revision: s.revision });
       }
     pending.sort((a, b) => a.d - b.d);
     // Keep spawn and edits immediately visible. No worker support: original JS path.
     let quota = this.tiles.size ? 2 : 12;
-    for (const { a, b, k, d } of pending) {
-      if (!this.pool.lanes.length || d < 1.5) {
-        if (!quota--) break;
-        this.attach(a, b, k, mesh(s, a, b));
-      } else if (!this.pool.pending.has(k)) {
-        if (this.pool.pending.size === this.pool.lanes.length) break;
-        if (
-          !this.pool.submit(k, {
-            a,
-            b,
-            kernel: this.kernel,
-            revision: s.revision,
-            edits: chunkEdits(s, a, b),
-          })
-        )
-          break;
+    for (const { a, b, key, d } of pending) {
+      if (this.pool.lanes.length && d >= 1.5) break;
+      if (!quota--) {
+        this.jobs.draw([]);
+        return;
       }
+      this.attach(a, b, key, mesh(s, a, b));
     }
+    this.jobs.draw(pending);
   }
   draw() {
     const s = this.s,

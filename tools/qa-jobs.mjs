@@ -25,12 +25,16 @@ const browser = await chromium.launch(
     : { args: ["--enable-unsafe-swiftshader"] },
 );
 try {
-  for (const mode of ["4", "1", "js", "0", "blocked", "crash", "empty"]) {
+  const cases = ["4", "1", "js", "0", "blocked", "crash", "empty"];
+  for (const [mode, refill] of cases.flatMap((mode) => [
+    [mode, false],
+    [mode, true],
+  ])) {
     // A single lane needs at least 52 render ticks. Software rasterization on
     // shared CI is not a speed test; keep all paths and all tile assertions.
     const p = await browser.newPage({
       offline: true,
-      viewport: { width: 720, height: 450 },
+      viewport: { width: 576, height: 360 },
     });
     p.setDefaultTimeout(60000);
     const errors = [];
@@ -42,6 +46,12 @@ try {
       if (m.type() === "error") errors.push(m.text());
     });
     const healthy = ["4", "1", "js"].includes(mode);
+    await p.addInitScript(() =>
+      Object.defineProperty(Element.prototype, "requestPointerLock", {
+        value: undefined,
+        writable: false,
+      }),
+    );
     if (healthy) await p.addInitScript(installWorkerAudit);
     if (mode === "blocked")
       await p.addInitScript(() => {
@@ -75,14 +85,16 @@ try {
     await p.goto(
       pathToFileURL(html).href +
         "?qa&game=block&jobs=" +
-        (mode === "js" ? "4&kernel=js" : mode),
+        (mode === "js" ? "4&kernel=js" : mode) +
+        (refill ? "&refill=1" : ""),
     );
     await p.waitForFunction(() => window.roina?.game.tiles?.size === 61, null, {
       timeout: 60000,
     });
     const info = await p.evaluate(() => roina.game.jobStats);
-    console.log(mode, info);
+    console.log(mode, refill ? "candidate" : "control", JSON.stringify(info));
     assert.ok(info, "no terrain job diagnostics");
+    assert.equal(info.policy, healthy ? (refill ? "refill" : "draw") : "sync");
     const pristine = verifyTerrain(await p.evaluate(readTerrain), {});
     if (healthy) {
       await p.keyboard.press("Backquote");
@@ -100,6 +112,13 @@ try {
       assert.equal(info.workers, mode === "js" ? 4 : +mode);
       assert.equal(info.accepted, 52);
       assert.equal(info.failed, false);
+      const credit = await p.evaluate(
+        () => roina.game.jobs.refill?.stats ?? null,
+      );
+      if (refill) {
+        assert.equal(credit.issued, 52);
+        assert.ok(credit.refilled > 0 && credit.highWater <= 2 * info.workers);
+      } else assert.equal(credit, null);
       const before = await p.evaluate(() => window.__streamWorkers());
       // Separate fault probe, never used to time the fixed-input traversal.
       const witness = await p.evaluate(staleWitness);
@@ -161,7 +180,27 @@ try {
     assert.deepEqual(await p.evaluate(() => roina.game.jobStats), info);
     assert.equal(verifyTerrain(await p.evaluate(readTerrain), {}), pristine);
     assert.equal(p.workers().length, info.workers);
-    await switchAndClose(p, "#homeBtn");
+    if (refill && healthy) {
+      // Move, pause and exit before a single worker can deliver its reply.
+      // Capture the original instances' close signals before the switch.
+      const signal = AbortSignal.timeout(60000);
+      const closed = Promise.all(
+        p.workers().map((w) => once(w, "close", { signal })),
+      );
+      const pending = await p.evaluate(() => {
+        const g = roina.game;
+        g.s.x += 36;
+        g.stream();
+        const outstanding = g.pool.pending.size;
+        roina.pause(true);
+        document.querySelector("#back").click();
+        if (g.pool.pending.size || g.pool.lanes.length)
+          throw Error("Pool survived hub return");
+        return outstanding;
+      });
+      assert.equal(pending, info.workers);
+      await closed;
+    } else await switchAndClose(p, "#homeBtn");
     await p.waitForFunction(() => roina.atHub && roina.game.meta.id === "hub");
     assert.equal(p.workers().length, 0);
     if (healthy) {
