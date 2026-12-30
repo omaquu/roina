@@ -9,6 +9,10 @@ import { chromium, firefox } from "playwright";
 import { create, simulate } from "../src/games/block/sim.js";
 import { installReplay } from "./stream/probe.mjs";
 import { checkLanes, checkTrace } from "./stream/integrity.mjs";
+import { makeRoute } from "./stream/route.mjs";
+import { expectedKeys, readTerrain, verifyTerrain } from "./stream/terrain.mjs";
+import { frameMetrics, summarize } from "./stream/metrics.mjs";
+import { installWorkerAudit } from "./stream/workers.mjs";
 
 const { values: options } = parseArgs({
   options: {
@@ -34,12 +38,6 @@ assert.ok(
   !(options.firefox && options.software),
   "--software selects Chromium SwiftShader",
 );
-const { makeRoute } = await import("./stream/route.mjs");
-const { expectedKeys, readTerrain, verifyTerrain } = await import(
-  "./stream/terrain.mjs"
-);
-const { frameMetrics, summarize } = await import("./stream/metrics.mjs");
-const { installWorkerAudit } = await import("./stream/workers.mjs");
 
 const html = "dist/index.html";
 const hash = (data) => createHash("sha256").update(data).digest("hex");
@@ -76,6 +74,7 @@ const report = {
     ticks: plan.ticks,
     edit: plan.edit,
     crossings: plan.crossings,
+    streamed: plan.streamed,
     finish: plan.finish,
   },
   count,
@@ -159,7 +158,8 @@ function reference({ tape, finish, edit }) {
   const spawnKeys = expectedKeys(s.x, s.z),
     centers = { "0,0": spawnKeys },
     crossings = [];
-  let last = "0,0";
+  let last = "0,0",
+    streamed = 0;
   for (const [index, { down, tap, dx, dy }] of tape.entries()) {
     simulate(s, 1 / 60, {
       locked: true,
@@ -174,6 +174,7 @@ function reference({ tape, finish, edit }) {
       key = `${cx},${cz}`;
     if (key !== last) {
       centers[key] ??= expectedKeys(s.x, s.z);
+      streamed += centers[key].filter((k) => !centers[last].includes(k)).length;
       crossings.push({ cx, cz, tick: index + 1 });
       last = key;
     }
@@ -183,7 +184,15 @@ function reference({ tape, finish, edit }) {
   assert.equal(s.revision, 1);
   assert.equal(s.edits[`${edit.x},${edit.z}`]?.[edit.y], edit.value);
   assert.deepEqual({ x: s.x, y: s.y, z: s.z }, finish);
-  return { ticks: tape.length, finish, edit, crossings, spawnKeys, centers };
+  return {
+    ticks: tape.length,
+    finish,
+    edit,
+    crossings,
+    spawnKeys,
+    centers,
+    streamed,
+  };
 }
 
 async function bounded(promise, ms, label) {
@@ -235,7 +244,7 @@ async function measure(mode) {
         row.warnings.push(message.text().slice(0, 300));
     });
     await page.addInitScript(installWorkerAudit);
-    await page.addInitScript(installReplay);
+    await page.addInitScript(installReplay, plan.spawnKeys);
     await page.goto(`${pathToFileURL(html).href}?qa&game=block&${mode.query}`);
     await page.waitForFunction(
       () =>
@@ -281,13 +290,21 @@ async function measure(mode) {
     row.cold.digest = await verifyTerrain(await page.evaluate(readTerrain), {});
     assert.equal(row.cold.jobs.accepted, mode.width ? 52 : 0);
     assert.equal(row.cold.workers.live, mode.width);
-    const args = {
-      tape: route.tape,
-      centers: plan.centers,
-      spawnKeys: plan.spawnKeys,
-      edit: plan.edit,
-    };
+    const args = { tape: route.tape, centers: plan.centers };
     for (let n = 0; n <= count; n++) {
+      await page.evaluate(() => window.__roinaStream.prepare());
+      await page.waitForFunction(
+        () => window.__roinaStream.ready || window.__roinaStream.error,
+      );
+      const spawnDigest = await verifyTerrain(
+        await page.evaluate(readTerrain),
+        {},
+      );
+      assert.equal(
+        spawnDigest,
+        row.cold.digest,
+        "Previous run left edited geometry at spawn",
+      );
       const r = await bounded(
         page.evaluate((input) => window.__roinaStream.run(input), args),
         Math.max(120000, plan.ticks * 200),
@@ -295,13 +312,23 @@ async function measure(mode) {
       );
       if (n === 0) row.prime = r;
       else row.warm.push(r);
+      r.spawnDigest = spawnDigest;
       r.settleMs = checkTrace(r, plan, viewport);
+      assert.ok(
+        r.evicted && r.reloaded,
+        "Edited tile was not evicted and reloaded",
+      );
       r.lanes = checkLanes(
         mode,
         r.workersBefore,
         r.workersAfter,
         r.before,
         r.after,
+      );
+      assert.equal(
+        r.lanes.accepted,
+        mode.width ? plan.streamed : 0,
+        "Worker tasks bypassed or replayed",
       );
       r.metrics = frameMetrics(r.intervals);
       r.digest = await verifyTerrain(await page.evaluate(readTerrain), edits);

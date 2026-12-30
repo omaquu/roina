@@ -1,6 +1,6 @@
 // Playwright init script. Never imported by the game. Install before the first
 // animation frame, after CoreEngine.switch has initialized the production game.
-export function installReplay() {
+export function installReplay(spawnKeys) {
   const query = new URLSearchParams(location.search);
   if (!query.has("qa") || query.get("game") !== "block") return;
   Object.defineProperty(window, "roina", {
@@ -23,7 +23,7 @@ export function installReplay() {
     const clock = engine.clock;
     const cold = { frames: 0, firstDrawMs: null, completeMs: null };
     const gl = engine.renderer.getContext();
-    const probe = (window.__roinaStream = { cold, run, error: null });
+    const probe = (window.__roinaStream = { cold, prepare, run, error: null });
     let runState,
       finish,
       fail,
@@ -50,7 +50,7 @@ export function installReplay() {
       runState.workersBefore = window.__streamWorkers?.();
       started = lastDraw = performance.now();
     }
-    function run({ tape, spawnKeys, centers }) {
+    function prepare() {
       if (
         probe.error ||
         !cold.completeMs ||
@@ -59,14 +59,6 @@ export function installReplay() {
         engine.game !== game
       )
         throw Error(probe.error || "Stream probe not ready");
-      inputs = tape.map(({ down, tap, dx, dy }) => ({
-        locked: true,
-        wheel: 0,
-        dx,
-        dy,
-        down: (k) => down.includes(k),
-        tap: (k) => tap.includes(k),
-      }));
       // Re-arm the same warmed pool, WASM instances and renderer. Clear the
       // previous route's terrain including its edit. This is outside the clock.
       for (const { obj } of game.tiles.values()) {
@@ -78,6 +70,20 @@ export function installReplay() {
       game.rev = 0;
       game.stepColor = -1;
       game.t = 0;
+      engine.input.reset();
+      probe.ready = false;
+    }
+    function run({ tape, centers }) {
+      if (probe.error || !probe.ready || !full(spawnKeys) || runState)
+        throw Error(probe.error || "Unverified spawn");
+      inputs = tape.map(({ down, tap, dx, dy }) => ({
+        locked: true,
+        wheel: 0,
+        dx,
+        dy,
+        down: (k) => down.includes(k),
+        tap: (k) => tap.includes(k),
+      }));
       started = null;
       waiting = 0;
       runState = {
@@ -86,7 +92,8 @@ export function installReplay() {
         edit: null,
         centerX: 0,
         centerZ: 0,
-        spawnKeys,
+        evicted: false,
+        reloaded: false,
         centers,
         peakMissing: 0,
         incompleteFrames: 0,
@@ -128,7 +135,8 @@ export function installReplay() {
         engine.free ||
         game.s.result ||
         game.pool.failed ||
-        stats.frame <= lastSubmission ||
+        stats.frame - lastSubmission !== 2 ||
+        engine.renderer.getRenderTarget() !== null ||
         stats.calls < 2 ||
         stats.triangles < 10
       )
@@ -137,17 +145,20 @@ export function installReplay() {
       if (!cold.completeMs) {
         cold.frames++;
         cold.firstDrawMs ??= now;
-        if (game.tiles.size === 61 && !game.pool.pending.size) {
+        if (full(spawnKeys)) {
           cold.completeMs = now;
           cold.jobs = game.jobStats;
           cold.workers = window.__streamWorkers?.();
         }
         return;
       }
-      if (!runState) return;
+      if (!runState) {
+        if (probe.ready === false && full(spawnKeys)) probe.ready = true;
+        return;
+      }
       const r = runState;
       if (started === null) {
-        if (full(r.spawnKeys) && ++waiting === 12) start();
+        if (full(spawnKeys) && ++waiting === 12) start();
         return;
       }
       r.intervals.push(now - lastDraw);
@@ -159,11 +170,12 @@ export function installReplay() {
       if (crossing && full(r.centers[`${crossing.cx},${crossing.cz}`])) {
         crossing.settleMs = now - started - crossing.enteredMs;
         crossing.doneFrame = r.intervals.length - 1;
+        if (r.edit && !game.tiles.has("0,0")) r.evicted = true;
+        if (r.evicted && game.tiles.has("0,0")) r.reloaded = true;
         crossing = null;
       }
-      if (tick !== inputs.length || crossing || !full(r.spawnKeys)) return;
+      if (tick !== inputs.length || crossing || !full(spawnKeys)) return;
       const { x, y, z, t } = game.s;
-      delete r.spawnKeys;
       delete r.centers;
       runState = null;
       inputs = null;

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { verifyTerrain, readTerrain } from "./stream/terrain.mjs";
+import { staleWitness } from "./stream/stale.mjs";
 const html = "dist/index.html";
 const hash = () =>
   createHash("sha256").update(readFileSync(html)).digest("hex");
@@ -85,26 +87,23 @@ try {
       assert.equal(info.workers, mode === "js" ? 4 : +mode);
       assert.equal(info.accepted, 52);
       assert.equal(info.failed, false);
-      // Force a new streaming region, then change revision before the event loop can deliver a result.
-      await p.evaluate(() => {
-        const g = roina.game;
-        g.s.x += 36;
-        g.stream();
-        g.s.edits["84,0"] = { 42: 9 };
-        g.s.revision++;
-        g.s.dirty.push([84, 0]);
-        g.stream();
-      });
-      await p.waitForFunction(
-        () => roina.game.tiles.size === 61 && roina.game.jobStats.stale > 0,
+      // Separate fault probe, never used to time the fixed-input traversal.
+      const witness = await p.evaluate(staleWitness);
+      assert.equal(
+        witness.rejected,
+        true,
+        `Stale reply committed: ${JSON.stringify(witness)}`,
       );
-      assert.ok(
-        await p.evaluate(() => {
-          const g = roina.game.tiles.get("7,0").obj.geometry;
-          return (
-            g.attributes.tile.array.includes(9) && g.boundingSphere.radius > 0
-          );
-        }),
+      await p.waitForFunction(
+        () => roina.game.tiles.size === 61 && !roina.game.pool.pending.size,
+      );
+      assert.equal(await p.evaluate(() => roina.game.jobStats.failed), false);
+      verifyTerrain(await p.evaluate(readTerrain), witness.edits);
+      console.log(
+        "Rejected stale job",
+        witness.id,
+        "and verified replacement at",
+        witness.key,
       );
     } else {
       assert.equal(info.workers, 0);
