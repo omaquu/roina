@@ -13,6 +13,7 @@
   "qa:gpu": "node tools/qa-gpu.mjs",
   "bench:voxel": "node tools/bench-voxel.mjs",
   "bench:stream": "node tools/bench-stream.mjs",
+  "report:stream": "node tools/stream/report.mjs",
   "verify": "npm test && npm run build && npm run qa:jobs"
  },
  "dependencies": {
