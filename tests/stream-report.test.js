@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { formatComparison } from "../tools/stream/report.mjs";
 
 const conditions = {
-  schema: 1,
+  schema: 2,
   passed: true,
   browser: "chromium",
   platform: "linux",
@@ -17,7 +17,14 @@ const conditions = {
     id: "test-route",
     seed: "fixed world",
     tapeSha256: "b".repeat(64),
-    crossings: [{ tick: 2 }, { tick: 4 }],
+    ticks: 10,
+    streamed: 4,
+    finish: { x: 0.5, y: 19, z: 0.5 },
+    edit: { tick: 3 },
+    crossings: [
+      { tick: 2, cx: 0, cz: -1 },
+      { tick: 4, cx: 0, cz: 0 },
+    ],
   },
 };
 
@@ -25,16 +32,82 @@ function report(offset = 0, count = 3) {
   const modes = ["jobs=0", "jobs=1", "jobs=4", "jobs=4&kernel=js"].map(
     (query, i) => {
       const width = [0, 1, 4, 4][i];
+      const kernel = ["JS sync", "Blood", "Blood", "JS"][i];
+      const stats = (jobs) => ({
+        workers: width,
+        kernel,
+        failed: false,
+        accepted: width ? jobs : 0,
+        stale: 0,
+      });
+      const ledger = (jobs) => ({
+        created: width,
+        terminated: 0,
+        live: width,
+        failed: 0,
+        submitted: width ? jobs : 0,
+        replied: width ? jobs : 0,
+        kernels: {
+          Blood: kernel === "Blood" ? jobs : 0,
+          JS: kernel === "JS" ? jobs : 0,
+        },
+        lanes: Array.from({ length: width }, (_, j) => ({
+          id: j + 1,
+          submitted: jobs / width,
+          replied: jobs / width,
+          failed: 0,
+        })),
+      });
       const run = (n) => {
         const t = 5 + i + offset + n;
         const intervals = [...Array(18).fill(t), t + 1, t + 2];
         intervals[0] -= i / 10;
         if (n === 0) intervals.push(33, 50, 70 + offset);
+        const sumTo = (index) =>
+          intervals.slice(0, index + 1).reduce((a, b) => a + b, 0);
         return {
+          ticks: 10,
+          simSeconds: 10 / 60,
+          finish: { ...conditions.route.finish },
+          edit: { tick: 3, frame: 4 },
+          draw: { ...conditions.viewport, triangles: 42, calls: 6 },
+          minTerrainDraws: 1,
+          glError: 0,
+          lost: false,
+          evicted: true,
+          reloaded: true,
+          before: stats(52),
+          after: stats(56),
+          workersBefore: ledger(52),
+          workersAfter: ledger(56),
+          crossings: [
+            {
+              ...conditions.route.crossings[0],
+              frame: 1,
+              doneFrame: 1,
+              enteredMs: sumTo(0),
+              settleMs: t,
+            },
+            {
+              ...conditions.route.crossings[1],
+              frame: 6,
+              doneFrame: 7,
+              enteredMs: sumTo(7) - t - 4,
+              settleMs: t + 4,
+            },
+          ],
+          peakMissing: 2,
+          incompleteFrames: 1,
+          missingTileFrames: 2,
           intervals,
           totalMs: intervals.reduce((a, b) => a + b),
           settleMs: [t, t + 4],
-          lanes: { used: width },
+          lanes: {
+            used: width,
+            accepted: width ? 4 : 0,
+            stale: 0,
+            replies: Array(width).fill(4 / width),
+          },
           metrics: { over33: 999 },
           spawnDigest: "c".repeat(64),
           digest: "d".repeat(64),
@@ -43,7 +116,7 @@ function report(offset = 0, count = 3) {
       return {
         query,
         width,
-        kernel: ["JS sync", "Blood", "Blood", "JS"][i],
+        kernel,
         device: {
           browserVersion: "123.4",
           renderer: "Test GPU",
@@ -56,6 +129,8 @@ function report(offset = 0, count = 3) {
         },
         errors: [],
         cold: {
+          workers: ledger(52),
+          jobs: stats(52),
           firstDrawMs: 100 + i,
           completeMs: 200 + offset + i,
           digest: "c".repeat(64),
@@ -150,7 +225,7 @@ test("reject failed and incomplete reports even alongside a complete batch", () 
   assert.throws(() => formatComparison([]), /report/i);
   for (const change of [
     (r) => (r.passed = false),
-    (r) => (r.schema = 2),
+    (r) => (r.schema = 1),
     (r) => (r.count = 4),
     (r) => r.modes[1].warm.pop(),
     (r) => r.modes[0].errors.push("Network"),
@@ -161,6 +236,12 @@ test("reject failed and incomplete reports even alongside a complete batch", () 
     (r) => (r.modes[2].warm[2].digest = "e".repeat(64)),
     (r) => r.modes[1].warm[0].settleMs.pop(),
     (r) => (r.modes[0].warm[0].intervals[0] = 0),
+    (r) => (r.modes[3].warm[0].workersAfter.kernels = { Blood: 56, JS: 0 }),
+    (r) => (r.modes[2].warm[2].minTerrainDraws = 0),
+    (r) => (r.modes[2].prime.reloaded = false),
+    (r) => (r.modes[0].warm[2].settleMs[0] += 5),
+    (r) => (r.modes[1].warm[0].totalMs += 1),
+    (r) => (r.modes[1].warm[0].crossings[1].frame = 1),
   ]) {
     const b = report(10);
     change(b);

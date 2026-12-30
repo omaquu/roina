@@ -53,6 +53,7 @@ const empty = {
   submitted: 0,
   replied: 0,
   failed: 0,
+  kernels: { Blood: 0, JS: 0 },
   lanes: [],
 };
 
@@ -67,6 +68,25 @@ test("only Block QA pages opt in; jobs=0 starts with an empty audit", () => {
   const blocked = page("?qa&game=block", null);
   assert.equal(blocked.Worker, null);
   assert.deepEqual(structuredClone(blocked.__streamWorkers()), empty);
+});
+
+test("kernel snapshots track the posted payload, not the configured mode", () => {
+  const p = page("?qa&game=block&kernel=Blood", WorkerPort);
+  const w = new p.Worker("blob:terrain", named);
+  const message = job(1, "JS");
+  w.postMessage(message);
+  const first = p.__streamWorkers();
+  message.payload.kernel = "Blood";
+  w.emit({ id: 1, packet: {} });
+  w.postMessage(job(2, "Blood"));
+  assert.deepEqual(structuredClone(first.kernels), { Blood: 0, JS: 1 });
+  const current = p.__streamWorkers();
+  assert.deepEqual(structuredClone(current.kernels), { Blood: 1, JS: 1 });
+  current.kernels.JS = -1;
+  assert.deepEqual(structuredClone(p.__streamWorkers().kernels), {
+    Blood: 1,
+    JS: 1,
+  });
 });
 
 test("identify named and unnamed terrain lanes, not unrelated traffic", () => {
@@ -88,6 +108,9 @@ test("identify named and unnamed terrain lanes, not unrelated traffic", () => {
   const before = p.__streamWorkers();
   assert.deepEqual(structuredClone(before.lanes), [lane(1)]);
   a.postMessage({ id: 1, payload: { debug: true } });
+  a.postMessage(job(1, "js"));
+  a.postMessage(job(0, "JS"));
+  a.postMessage({ id: 1, payload: { kernel: "Blood" } });
   a.postMessage(job(1));
   b.postMessage(job(2, "JS"));
   a.emit({ id: 2, packet: {} });
@@ -100,6 +123,7 @@ test("identify named and unnamed terrain lanes, not unrelated traffic", () => {
     live: 2,
     submitted: 2,
     replied: 1,
+    kernels: { Blood: 1, JS: 1 },
     lanes: [lane(1, 1), lane(2, 1, 1)],
   });
   a.emit({ id: 1, packet: {} });
@@ -132,6 +156,7 @@ test("termination counts once, late deliveries stay observable but cannot credit
     terminated: 1,
     live: 1,
     submitted: 2,
+    kernels: { Blood: 2, JS: 0 },
     lanes: [lane(1, 1), lane(2, 1)],
   });
   next.emit({ id: 1, packet: {} });
@@ -164,6 +189,7 @@ test("worker failures remain visible to the pool even when it closes immediately
     terminated: 3,
     submitted: 2,
     failed: 3,
+    kernels: { Blood: 2, JS: 0 },
     lanes: [lane(1, 0, 0, 1), lane(2, 1, 0, 1), lane(3, 1, 0, 1)],
   });
 });
@@ -183,10 +209,14 @@ test("forwards both transfer overloads; only successful dispatch counts", () => 
     w.emit({ id, packet: {} });
   }
   const buffer = new ArrayBuffer(8);
-  assert.throws(() => w.postMessage(job(3), [buffer, buffer]), {
+  assert.throws(() => w.postMessage(job(3, "JS"), [buffer, buffer]), {
     name: "DataCloneError",
   });
   w.emit({ id: 3, packet: {} });
+  assert.deepEqual(structuredClone(p.__streamWorkers().kernels), {
+    Blood: 2,
+    JS: 0,
+  });
   assert.deepEqual(structuredClone(p.__streamWorkers().lanes), [
     lane(1, 2, 2, 1),
   ]);
@@ -218,6 +248,14 @@ test("inspection does not rerun accessors or replace native errors", () => {
       return {};
     },
   });
-  assert.equal(reads, 2);
+  const message = job(1);
+  Object.defineProperty(message.payload, "kernel", {
+    get() {
+      reads++;
+      return "JS";
+    },
+  });
+  assert.equal(w.postMessage(message).payload.kernel, "JS");
+  assert.equal(reads, 3);
   assert.deepEqual(structuredClone(p.__streamWorkers()), empty);
 });

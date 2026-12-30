@@ -1,14 +1,24 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { verifyTerrain, readTerrain } from "./stream/terrain.mjs";
 import { staleWitness } from "./stream/stale.mjs";
+import { installWorkerAudit } from "./stream/workers.mjs";
+import { checkLanes } from "./stream/integrity.mjs";
 const html = "dist/index.html";
 const hash = () =>
   createHash("sha256").update(readFileSync(html)).digest("hex");
 const sha = hash();
+// Listen before switching. A replacement pool can have the same size without
+// being the same workers; a fixed sleep can't prove which ones went away.
+async function switchAndClose(page, button) {
+  const signal = AbortSignal.timeout(60000);
+  const closed = page.workers().map((w) => once(w, "close", { signal }));
+  await Promise.all([...closed, page.click(button)]);
+}
 const browser = await chromium.launch(
   process.platform === "win32" && !process.argv.includes("--software")
     ? { channel: "chromium", args: ["--enable-gpu", "--use-angle=d3d11"] }
@@ -31,6 +41,8 @@ try {
     p.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
+    const healthy = ["4", "1", "js"].includes(mode);
+    if (healthy) await p.addInitScript(installWorkerAudit);
     if (mode === "blocked")
       await p.addInitScript(() => {
         window.Worker = undefined;
@@ -71,7 +83,8 @@ try {
     const info = await p.evaluate(() => roina.game.jobStats);
     console.log(mode, info);
     assert.ok(info, "no terrain job diagnostics");
-    if (["4", "1", "js"].includes(mode)) {
+    const pristine = verifyTerrain(await p.evaluate(readTerrain), {});
+    if (healthy) {
       await p.keyboard.press("Backquote");
       await p.waitForFunction(
         () => document.querySelector("#metrics").textContent.includes("chunks"),
@@ -87,6 +100,7 @@ try {
       assert.equal(info.workers, mode === "js" ? 4 : +mode);
       assert.equal(info.accepted, 52);
       assert.equal(info.failed, false);
+      const before = await p.evaluate(() => window.__streamWorkers());
       // Separate fault probe, never used to time the fixed-input traversal.
       const witness = await p.evaluate(staleWitness);
       assert.equal(
@@ -97,8 +111,33 @@ try {
       await p.waitForFunction(
         () => roina.game.tiles.size === 61 && !roina.game.pool.pending.size,
       );
-      assert.equal(await p.evaluate(() => roina.game.jobStats.failed), false);
+      const { audit, stats } = await p.evaluate(() => ({
+        audit: window.__streamWorkers(),
+        stats: roina.game.jobStats,
+      }));
+      const lanes = checkLanes(
+        { width: info.workers, kernel: mode === "js" ? "JS" : "Blood" },
+        before,
+        audit,
+        info,
+        stats,
+      );
+      assert.ok(lanes.stale > 0);
       verifyTerrain(await p.evaluate(readTerrain), witness.edits);
+      assert.ok(
+        await p.evaluate((key) => {
+          const { obj } = roina.game.tiles.get(key);
+          const { boundingSphere, attributes } = obj.geometry;
+          return (
+            obj.parent === roina.game.scene &&
+            obj.visible &&
+            attributes.tile.array.includes(9) &&
+            Number.isFinite(boundingSphere?.radius) &&
+            boundingSphere.radius > 0
+          );
+        }, witness.key),
+        `Replacement did not reach the scene: ${witness.key}`,
+      );
       console.log(
         "Rejected stale job",
         witness.id,
@@ -112,11 +151,26 @@ try {
       if (mode === "empty") assert.ok(await p.evaluate(() => window.sawEmpty));
     }
     await p.keyboard.press("p");
-    await p.click("#retry");
-    await p.click("#homeBtn");
-    await p.waitForFunction(() => roina.atHub);
-    await p.waitForTimeout(100);
+    await switchAndClose(p, "#retry");
+    await p.waitForFunction(
+      () =>
+        !roina.paused &&
+        roina.game.tiles.size === 61 &&
+        !roina.game.pool.pending.size,
+    );
+    assert.deepEqual(await p.evaluate(() => roina.game.jobStats), info);
+    assert.equal(verifyTerrain(await p.evaluate(readTerrain), {}), pristine);
+    assert.equal(p.workers().length, info.workers);
+    await switchAndClose(p, "#homeBtn");
+    await p.waitForFunction(() => roina.atHub && roina.game.meta.id === "hub");
     assert.equal(p.workers().length, 0);
+    if (healthy) {
+      const audit = await p.evaluate(() => window.__streamWorkers());
+      assert.equal(audit.failed, 0);
+      assert.equal(audit.live, 0);
+      assert.equal(audit.created, 2 * info.workers);
+      assert.equal(audit.terminated, audit.created);
+    }
     assert.deepEqual(errors, []);
     await p.close();
   }

@@ -21,12 +21,43 @@ export function expectedKeys(x, z) {
 // Passed directly to page.evaluate after settlement. Capture all views and state
 // before yielding so later draw calls cannot change any part of the snapshot.
 export async function readTerrain() {
-  const { s, tiles } = globalThis.roina.game;
+  const { s, tiles, mat, scene, camera } = globalThis.roina.game;
+  if (!scene?.isScene || !scene.visible)
+    throw Error("missing or hidden terrain scene");
+  if (!camera?.isCamera) throw Error("missing terrain camera");
+  if (
+    !mat?.isMaterial ||
+    !mat.visible ||
+    !mat.colorWrite ||
+    (mat.transparent && !(mat.opacity > 0))
+  )
+    throw Error("missing or hidden terrain material");
+  const children = new Set(scene.children);
   const { x, z, revision } = s;
   const edits = structuredClone(s.edits);
   const jobs = Array.from(tiles, async ([key, { a, b, obj }]) => {
     if (key !== `${a},${b}`) throw Error(`wrong terrain tile key ${key}`);
-    const { attributes, index } = obj.geometry;
+    if (!obj?.isMesh || !obj.geometry?.isBufferGeometry)
+      throw Error(`invalid terrain mesh in tile ${key}`);
+    if (obj.parent !== scene || !children.has(obj))
+      throw Error(`detached terrain mesh in tile ${key}`);
+    if (!obj.visible) throw Error(`hidden terrain tile ${key}`);
+    if (!obj.layers.test(camera.layers))
+      throw Error(`wrong camera layer in tile ${key}`);
+    if (obj.material !== mat) throw Error(`wrong material in tile ${key}`);
+    const {
+      attributes,
+      index,
+      drawRange,
+      boundingSphere: sphere,
+    } = obj.geometry;
+    if (
+      !sphere?.isSphere ||
+      !Number.isFinite(sphere.radius) ||
+      sphere.radius <= 0 ||
+      !sphere.center.toArray().every(Number.isFinite)
+    )
+      throw Error(`invalid terrain bounds in tile ${key}`);
     const layout = {
       color: 3,
       normal: 3,
@@ -45,11 +76,19 @@ export async function readTerrain() {
         !ArrayBuffer.isView(view) ||
         attr.itemSize !== size ||
         attr.normalized ||
+        !Number.isInteger(attr.count) ||
+        attr.count <= 0 ||
         attr.count !== view.length / size
       )
         throw Error(`invalid ${name} in tile ${key}`);
       parts.push(`${name}:${view.constructor.name}:${view.byteLength}\n`, view);
     }
+    if (
+      drawRange?.start !== 0 ||
+      (drawRange.count !== Infinity && !Number.isInteger(drawRange.count)) ||
+      drawRange.count < index.count
+    )
+      throw Error(`invalid terrain draw range in tile ${key}`);
     const bytes = await new Blob(parts).arrayBuffer();
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     const hex = Array.from(new Uint8Array(digest), (n) =>

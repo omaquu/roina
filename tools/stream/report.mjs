@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { summarize } from "./metrics.mjs";
+import { checkLanes, checkTrace } from "./integrity.mjs";
 
 const expected = {
   "jobs=0": { width: 0, kernel: "JS sync" },
@@ -14,7 +15,7 @@ const digest = /^[a-f0-9]{64}$/;
 
 function checkReport(report, first, seen) {
   const { created, count, modes } = report;
-  assert.equal(report.schema, 1, "Unsupported stream report schema");
+  assert.equal(report.schema, 2, "Unsupported stream report schema");
   assert.equal(report.passed, true, `${created}: failed or incomplete report`);
   assert.ok(Number.isFinite(Date.parse(created)), "Missing report timestamp");
   assert.ok(!seen.has(created), `Duplicate report: ${created}`);
@@ -81,7 +82,35 @@ function checkMode(mode, report, reference, traces) {
     `${label}: different final mesh`,
   );
   assert.equal(warm.length, report.count, `${label}: incomplete warm runs`);
-  for (const run of warm) {
+  for (const run of [mode.prime, ...warm]) {
+    // Validate the ledger independently, including priming. Do not trust a
+    // saved aggregate or a nominal mode label in a subsequently edited file.
+    assert.ok(run.evicted && run.reloaded, `${label}: incomplete return`);
+    assert.ok(
+      Number.isInteger(run.minTerrainDraws) && run.minTerrainDraws > 0,
+      `${label}: missing terrain submission`,
+    );
+    assert.deepEqual(
+      run.settleMs,
+      checkTrace(run, report.route, report.viewport),
+      `${label}: invalid settlement`,
+    );
+    assert.deepEqual(
+      run.lanes,
+      checkLanes(
+        mode,
+        run.workersBefore,
+        run.workersAfter,
+        run.before,
+        run.after,
+      ),
+      `${label}: wrong lane totals`,
+    );
+    assert.equal(
+      run.lanes.accepted,
+      width ? report.route.streamed : 0,
+      `${label}: incomplete worker jobs`,
+    );
     assert.equal(
       run.spawnDigest,
       cold.digest,

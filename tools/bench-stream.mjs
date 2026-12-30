@@ -59,7 +59,7 @@ const { x, y, z, value } = plan.edit;
 const edits = { [`${x},${z}`]: { [y]: value } };
 const created = new Date().toISOString();
 const report = {
-  schema: 1,
+  schema: 2,
   created,
   sha256,
   viewport,
@@ -138,7 +138,8 @@ try {
         p50: m.p50Ms.toFixed(2),
         p95: m.p95Ms.toFixed(2),
         p99: m.p99Ms.toFixed(2),
-        over33: m.over33,
+        over33Total: row.warm.reduce((n, r) => n + r.metrics.over33, 0),
+        over50Total: row.warm.reduce((n, r) => n + r.metrics.over50, 0),
         worst: row.summary.worstMs.toFixed(2),
         meanSettle: m.meanSettleMs.toFixed(1),
       };
@@ -250,9 +251,11 @@ async function measure(mode) {
       () =>
         window.__roinaStream?.error || window.__roinaStream?.cold.completeMs,
     );
-    const state = await page.evaluate(() => {
+    const state = await page.evaluate((isFirefox) => {
       const gl = roina.renderer.getContext(),
-        debug = gl.getExtension("WEBGL_debug_renderer_info");
+        // Firefox reports the same masked name via RENDERER and deprecates
+        // the extension. Chromium needs the extension to identify software.
+        debug = !isFirefox && gl.getExtension("WEBGL_debug_renderer_info");
       const renderer = gl.getParameter(
         debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER,
       );
@@ -269,7 +272,7 @@ async function measure(mode) {
           dpr: devicePixelRatio,
         },
       };
-    });
+    }, !!options.firefox);
     assert.equal(state.error, null);
     assert.deepEqual(row.errors, []);
     const software =
@@ -314,6 +317,8 @@ async function measure(mode) {
       else row.warm.push(r);
       r.spawnDigest = spawnDigest;
       r.settleMs = checkTrace(r, plan, viewport);
+      assert.ok(Number.isInteger(r.minTerrainDraws) && r.minTerrainDraws > 0);
+      assert.ok(r.missingTileFrames >= r.incompleteFrames);
       assert.ok(
         r.evicted && r.reloaded,
         "Edited tile was not evicted and reloaded",

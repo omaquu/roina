@@ -14,7 +14,8 @@
   "bench:voxel": "node tools/bench-voxel.mjs",
   "bench:stream": "node tools/bench-stream.mjs",
   "report:stream": "node tools/stream/report.mjs",
-  "verify": "npm test && npm run build && npm run qa:jobs"
+  "qa:stream": "node tools/qa-stream.mjs",
+  "verify": "npm test && npm run build && npm run qa:jobs && npm run qa:stream"
  },
  "dependencies": {
   "@fontsource/barlow-condensed": "5.3.1",

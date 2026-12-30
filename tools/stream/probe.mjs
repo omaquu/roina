@@ -23,6 +23,38 @@ export function installReplay(spawnKeys) {
     const clock = engine.clock;
     const cold = { frames: 0, firstDrawMs: null, completeMs: null };
     const gl = engine.renderer.getContext();
+    // Sky, grass, props and the full-screen quad can draw even when every
+    // terrain mesh is hidden. Count only real, nonempty terrain submissions.
+    const renderer = engine.renderer;
+    const renderBuffer = renderer.renderBufferDirect;
+    let terrainDraws = 0;
+    renderer.renderBufferDirect = function (
+      camera,
+      scene,
+      geometry,
+      material,
+      object,
+      group,
+    ) {
+      const tracked =
+        scene === game.scene && material === game.mat && camera === game.camera;
+      const stats = this.info.render;
+      const before = stats.triangles;
+      const result = renderBuffer.call(
+        this,
+        camera,
+        scene,
+        geometry,
+        material,
+        object,
+        group,
+      );
+      if (tracked && stats.triangles > before) terrainDraws++;
+      return result;
+    };
+    game.cleanup(() => {
+      renderer.renderBufferDirect = renderBuffer;
+    });
     const probe = (window.__roinaStream = { cold, prepare, run, error: null });
     let runState,
       finish,
@@ -35,9 +67,19 @@ export function installReplay(spawnKeys) {
       tick;
     function full(keys) {
       return (
+        game.s.revision === game.rev &&
         !game.pool.pending.size &&
+        game.pool.lanes.every((lane) => !lane.job) &&
         game.tiles.size === keys.length &&
-        keys.every((k) => game.tiles.has(k))
+        keys.every((k) => {
+          const obj = game.tiles.get(k)?.obj;
+          return (
+            obj?.visible &&
+            obj.parent === game.scene &&
+            obj.material === game.mat &&
+            obj.layers.test(game.camera.layers)
+          );
+        })
       );
     }
     function start() {
@@ -97,6 +139,8 @@ export function installReplay(spawnKeys) {
         centers,
         peakMissing: 0,
         incompleteFrames: 0,
+        missingTileFrames: 0,
+        minTerrainDraws: Infinity,
       };
       return new Promise((resolve, reject) => {
         finish = resolve;
@@ -129,6 +173,7 @@ export function installReplay(spawnKeys) {
     };
     function afterFrame(now) {
       const stats = engine.renderer.info.render;
+      if (terrainDraws === 0) throw Error("No terrain draw submitted");
       if (
         document.hidden ||
         engine.paused ||
@@ -163,8 +208,10 @@ export function installReplay(spawnKeys) {
       }
       r.intervals.push(now - lastDraw);
       lastDraw = now;
+      r.minTerrainDraws = Math.min(r.minTerrainDraws, terrainDraws);
       if (game.tiles.size < 61) {
         r.incompleteFrames++;
+        r.missingTileFrames += 61 - game.tiles.size;
         r.peakMissing = Math.max(r.peakMissing, 61 - game.tiles.size);
       }
       if (crossing && full(r.centers[`${crossing.cx},${crossing.cz}`])) {
@@ -200,6 +247,7 @@ export function installReplay(spawnKeys) {
     engine.frame = function () {
       if (engine.game !== game || probe.error) return originalFrame();
       try {
+        terrainDraws = 0;
         originalFrame();
         afterFrame(performance.now());
       } catch (error) {

@@ -4,6 +4,7 @@ export function installWorkerAudit() {
   if (!query.has("qa") || query.get("game") !== "block") return;
 
   const lanes = [];
+  const kernels = { Blood: 0, JS: 0 };
   let terminated = 0;
   window.__streamWorkers = () => ({
     created: lanes.length,
@@ -12,6 +13,7 @@ export function installWorkerAudit() {
     submitted: lanes.reduce((sum, lane) => sum + lane.submitted, 0),
     replied: lanes.reduce((sum, lane) => sum + lane.replied, 0),
     failed: lanes.reduce((sum, lane) => sum + lane.failed, 0),
+    kernels: { ...kernels },
     lanes: lanes.map((lane) => ({ ...lane })),
   });
   if (typeof window.Worker !== "function") return;
@@ -27,7 +29,7 @@ export function installWorkerAudit() {
     }
   }
 
-  function terrainId(data) {
+  function terrainDispatch(data) {
     const id = field(data, "id");
     if (!Number.isSafeInteger(id) || id < 1) return;
     const p = field(data, "payload");
@@ -41,7 +43,7 @@ export function installWorkerAudit() {
       edits &&
       typeof edits === "object"
     )
-      return id;
+      return { id, kernel };
   }
 
   window.Worker = class extends window.Worker {
@@ -97,15 +99,16 @@ export function installWorkerAudit() {
     }
 
     postMessage(...args) {
-      const id = !this.#inactive && terrainId(args[0]);
-      if (!id) return super.postMessage(...args);
+      const dispatch = !this.#inactive && terrainDispatch(args[0]);
+      if (!dispatch) return super.postMessage(...args);
       if (!this.#lane) this.#observe();
       try {
         const result = super.postMessage(...args);
         this.#lane.submitted++;
+        kernels[dispatch.kernel]++;
         // JobPool permits exactly one outstanding ID per worker. Never
         // retain requests, transferred buffers or a history of replies.
-        this.#pending = id;
+        this.#pending = dispatch.id;
         return result;
       } catch (error) {
         this.#lane.failed++;

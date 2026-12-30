@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
+import * as THREE from "three";
 import { create } from "../src/games/block/sim.js";
-import { mesh } from "../src/games/block/terrain.js";
+import { mesh, surface } from "../src/games/block/terrain.js";
 import {
   expectedKeys,
   readTerrain,
@@ -82,12 +83,18 @@ test("revision counts real voxel changes, not columns or no-ops", async (t) => {
 
 function fixture(t, keys) {
   const s = create();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(73, 16 / 9, 0.06, 900);
+  scene.add(camera);
+  const mat = surface();
   const tiles = new Map();
   for (const key of keys) {
     const [a, b] = key.split(",").map(Number);
-    tiles.set(key, { a, b, obj: { geometry: mesh(s, a, b) } });
+    const obj = new THREE.Mesh(mesh(s, a, b), mat);
+    scene.add(obj);
+    tiles.set(key, { a, b, obj });
   }
-  const game = { s, tiles };
+  const game = { s, tiles, scene, camera, mat };
   const previous = globalThis.roina;
   globalThis.roina = { game };
   t.after(() => {
@@ -106,7 +113,10 @@ test("serialized page reader hashes only the typed views, not backing storage", 
     structuredClone,
   });
   const { tiles } = await read();
-  assert.match(tiles["0,0"], /^[a-f0-9]{64}$/);
+  assert.equal(
+    tiles["0,0"],
+    "c7bb046e3debdd73ec74c769ddf7e0e07c515aa68cc9d2cfa23116ffeb5da797",
+  );
   const g = game.tiles.get("0,0").obj.geometry;
   for (const attr of [...Object.values(g.attributes), g.index]) {
     const original = attr.array;
@@ -121,6 +131,112 @@ test("serialized page reader hashes only the typed views, not backing storage", 
     assert.notEqual((await readTerrain()).tiles["0,0"], tiles["0,0"]);
     attr.array = original;
   }
+});
+
+test("terrain must use the visible shared material", async (t) => {
+  const { mat, tiles } = fixture(t, ["0,0", "1,0"]);
+  mat.visible = false;
+  await assert.rejects(readTerrain(), /material/);
+  mat.visible = true;
+  tiles.get("1,0").obj.material = mat.clone();
+  await assert.rejects(readTerrain(), /material.*1,0/);
+});
+
+test("the shared terrain material must contribute color", async (t) => {
+  const { mat } = fixture(t, ["0,0"]);
+  mat.colorWrite = false;
+  await assert.rejects(readTerrain(), /material/);
+  mat.colorWrite = true;
+  mat.transparent = true;
+  mat.opacity = 0;
+  await assert.rejects(readTerrain(), /material/);
+});
+
+test("a hidden tile or scene cannot pass with intact geometry", async (t) => {
+  const { scene, tiles } = fixture(t, ["0,0"]);
+  const { obj } = tiles.get("0,0");
+  obj.visible = false;
+  await assert.rejects(readTerrain(), /hidden.*0,0/);
+  obj.visible = true;
+  scene.visible = false;
+  await assert.rejects(readTerrain(), /hidden.*scene/);
+});
+
+test("terrain layers must overlap the game camera's layers", async (t) => {
+  const { camera, tiles } = fixture(t, ["0,0"]);
+  const { obj } = tiles.get("0,0");
+  obj.layers.set(3);
+  await assert.rejects(readTerrain(), /layer.*0,0/);
+  camera.layers.enable(3);
+  await readTerrain();
+  camera.layers.disableAll();
+  await assert.rejects(readTerrain(), /layer.*0,0/);
+});
+
+test("a terrain mesh must be a direct child of the game scene", async (t) => {
+  const { scene, tiles } = fixture(t, ["0,0"]);
+  const { obj } = tiles.get("0,0");
+  obj.removeFromParent();
+  await assert.rejects(readTerrain(), /detached.*0,0/);
+  obj.parent = scene; // A stale parent pointer does not put it back in traversal.
+  await assert.rejects(readTerrain(), /detached.*0,0/);
+  const group = new THREE.Group();
+  scene.add(group);
+  group.add(obj);
+  await assert.rejects(readTerrain(), /detached.*0,0/);
+});
+
+test("a non-mesh carrying the same terrain geometry cannot pass", async (t) => {
+  const { scene, tiles, mat } = fixture(t, ["0,0"]);
+  const tile = tiles.get("0,0");
+  tile.obj.removeFromParent();
+  tile.obj = new THREE.Points(tile.obj.geometry, mat);
+  scene.add(tile.obj);
+  await assert.rejects(readTerrain(), /mesh.*0,0/);
+});
+
+test("terrain must have finite, nonempty culling bounds", async (t) => {
+  const { tiles } = fixture(t, ["0,0"]);
+  const g = tiles.get("0,0").obj.geometry;
+  const sphere = g.boundingSphere;
+  for (const radius of [0, -1, Infinity, NaN]) {
+    g.boundingSphere = sphere.clone();
+    g.boundingSphere.radius = radius;
+    await assert.rejects(readTerrain(), /bounds.*0,0/);
+  }
+  g.boundingSphere = sphere;
+  sphere.center.z = NaN;
+  await assert.rejects(readTerrain(), /bounds.*0,0/);
+  g.boundingSphere = null;
+  await assert.rejects(readTerrain(), /bounds.*0,0/);
+});
+
+test("the draw range must cover every terrain index", async (t) => {
+  const { tiles } = fixture(t, ["0,0"]);
+  const g = tiles.get("0,0").obj.geometry;
+  const full = await readTerrain();
+  g.setDrawRange(0, g.index.count);
+  assert.deepEqual(await readTerrain(), full);
+  for (const [start, count] of [
+    [0, 0],
+    [0, g.index.count - 3],
+    [3, Infinity],
+    [0, NaN],
+  ]) {
+    g.setDrawRange(start, count);
+    await assert.rejects(readTerrain(), /draw range.*0,0/);
+  }
+});
+
+test("terrain cannot have empty index or position buffers", async (t) => {
+  const { tiles } = fixture(t, ["0,0"]);
+  const g = tiles.get("0,0").obj.geometry;
+  const index = g.index;
+  g.setIndex([]);
+  await assert.rejects(readTerrain(), /indices.*0,0/);
+  g.setIndex(index);
+  g.setAttribute("position", new THREE.Float32BufferAttribute([], 3));
+  await assert.rejects(readTerrain(), /position.*0,0/);
 });
 
 test("invalid vertex layout or missing indices cannot pass with identical bytes", async (t) => {
