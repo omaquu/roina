@@ -69,6 +69,7 @@ export function createCourier(raw, open = null) {
   return {
     root,
     recipe: current,
+    portrait: face.portrait,
     loft,
     vertices,
     triangles,

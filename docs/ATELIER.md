@@ -18,6 +18,10 @@ Open `dist-atelier/atelier.html` directly, or serve this file alone on a static 
 
 The controls are in Finnish. Pick **Aila**, **Otso** or **Säde**. Drag the actor or turn the wheel; camera buttons show the body, portrait, side and back. **Kierto** toggles automatic rotation. Edit height, build, head and eye scale, three cuts, hair and coat length and five colours. Try **Kävely** (walk) and **Juoksu** (run), pause on a pose with **Pysäytä**. The actor is always dressed. **Tallenna JSON** is the editable source of truth; load it with **Avaa JSON**. JSON input is limited to 8 KiB and validated before replacement. **PNG** saves a transparent view. **Vie GLB** captures a static mesh pose with standard materials, not the live animator or the cel shader. Keep the JSON too.
 
+## GLB appearance
+
+`src/atelier/bake.js` rasterizes the active portrait shader in the head's UV coordinates into a 1,024 × 1,024 embedded texture at export time. It omits the inverted ink shell so a front-face-only viewer cannot draw a black mask. The saved pose includes the current eyelid opening. Pause with eyes open for a neutral model. The QA script reads back the GLB and compares the embedded ink and eye-white regions. Export is static. Retain the recipe to change colours, pose or hair.
+
 ## API
 
 ```js

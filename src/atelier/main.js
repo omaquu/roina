@@ -1,4 +1,5 @@
 import "./style.css";
+import { bakeFace } from "./bake.js";
 import * as T from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { embeddedModule } from "../../engine/blood/embedded.js";
@@ -281,12 +282,18 @@ $("glb").onclick = async () => {
     draw();
     const copy = actor.root.clone(true);
     copy.userData.recipe = { ...actor.recipe };
+    const head = copy.getObjectByName("Jaw · cheeks · bridge");
+    const texture = bakeFace(renderer, head, actor.portrait);
+    temps.push(texture);
+    // The inflated back-face ink shell would become a black mask in viewers
+    // that do not support Three.js BackSide. Preserve the actual painted head.
+    copy.getObjectByName("Portrait contour")?.removeFromParent();
     copy.traverse((obj) => {
       if (!obj.isMesh) return;
       const adapt = (m) => {
         const mat = new T.MeshStandardMaterial({
-          color: m.color ?? 0xffffff,
-          map: m.map ?? null,
+          color: obj === head ? 0xffffff : (m.color ?? 0xffffff),
+          map: obj === head ? texture : (m.map ?? null),
           roughness: 0.85,
           opacity: m.opacity,
           transparent: m.transparent,

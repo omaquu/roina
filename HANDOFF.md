@@ -4,7 +4,7 @@
 
 Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
 
-For remote continuation, check out `feature/r-007-anime-atelier`, read [Atelier](docs/ATELIER.md) and run `npm ci && npm run build:atelier`. Open `dist-atelier/atelier.html`. This branch includes [Dune Pilgrimage](docs/DUNE.md), checkpoint `dd22b2d` ([PR #5](https://github.com/omaquu/roina/pull/5)). Do not merge the character branch ahead of that PR. Never deploy from `main`. If #5 lands via squash, port just the Atelier commits after `dd22b2d` into a fresh branch based on `origin/develop` before opening its independent PR. Do not duplicate the Dune patch or force-push.
+For remote continuation, check out `feature/r-007-anime-atelier`, read [Atelier](docs/ATELIER.md) and run `npm ci && npm run build:atelier`. Open `dist-atelier/atelier.html`. Run `npx playwright install chromium`, `npm run qa:atelier` and `npm run verify`. [Dune Pilgrimage](docs/DUNE.md) passed [CI](https://github.com/omaquu/roina/actions/runs/52778579021) and landed on `develop` as `8a3376b` ([PR #5](https://github.com/omaquu/roina/pull/5)). Its tree is identical to `dd22b2d`. Check the Atelier PR against develop before merging. After it lands, branch the next task from updated `origin/develop`. No force pushes, no `main` or Pages changes.
 
 ## Next task: R-007 — finish a reusable character module and second consumer
 
@@ -16,6 +16,8 @@ Keep the editor independent. Add a version-pinned Forge manifest and one opt-in 
 - Keep `npm run verify`, the 20-game tour, memory, subpath and GPU checks green. Before merging, review PR checks and rerun any verification not completed before the workstation was shut down. No deployment.
 
 ## Verified
+
+Atelier export update: `src/atelier/bake.js` saves facial ink inside the GLB, not only in the live renderer. Offline browser QA checked both painted eye regions in the embedded 1024² map, the PNG signature, JSON round trip and blocked WASM. A normal hub rebuild produced the same `470dbf7556fc824581a91fa7f236678d2f1cef2b534a9fd08855545f6a85fc0b` HTML as R-006. Final Atelier HTML SHA-256: `833a06e5717aee8a931ccd58ccf15b4a4ee37b51b289d65c979d9c2a1579b99c`.
 
 R-007A: 465 Node tests passed on Node 24.14.0. Blood 0.0.28 section lofting matched the JS control on 30 input size combinations. Initial offline Chromium run: Aila used 50/50 Blood loft calls, 62,798 triangles. All three profiles and camera controls, valid and invalid JSON, PNG, static GLB, reduced motion, narrow viewport, JS and blocked WASM tested. The editor is a separate build, not a 21st game. The R-006 hardware sweep passed all 20 games, all five styles and 10,976 compute comparisons. No HTTP, warnings or errors in the 20-game sweep.
 

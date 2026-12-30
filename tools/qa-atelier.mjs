@@ -128,6 +128,37 @@ try {
   assert.equal(glb.readUInt32LE(8), glb.length);
   const doc = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
   assert.ok(doc.meshes.length > 4 && doc.nodes.length > 5);
+  const face = doc.nodes.find((node) => node.name?.startsWith("Jaw"));
+  const mat = doc.materials[doc.meshes[face.mesh].primitives[0].material];
+  const tex = doc.textures[mat.pbrMetallicRoughness.baseColorTexture.index];
+  const img = doc.bufferViews[doc.images[tex.source].bufferView];
+  const start = 28 + glb.readUInt32LE(12) + (img.byteOffset ?? 0);
+  const image = glb.subarray(start, start + img.byteLength);
+  const { default: sharp } = await import("sharp");
+  const { data: rgba, info } = await sharp(image)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.equal(info.width, 1024);
+  assert.equal(info.height, 1024);
+  const eyes = [];
+  for (const x0 of [445, 579]) {
+    let ink = 0,
+      paper = 0;
+    for (let y = 410; y < 510; y++)
+      for (let x = x0 - 51; x < x0 + 51; x++) {
+        const n = (x + y * info.width) * 4;
+        if (rgba[n] < 80 && rgba[n + 1] < 65 && rgba[n + 2] < 85) ink++;
+        if (rgba[n] > 228 && rgba[n + 1] > 228 && rgba[n + 2] > 210) paper++;
+      }
+    eyes.push({ ink, paper });
+    assert.ok(
+      ink > 35 && paper > 12,
+      `No painted eye at ${x0}: ${ink} / ${paper}`,
+    );
+  }
+  console.log("GLB baked ink / paper", eyes);
+  assert.ok(!doc.nodes.some((n) => n.name === "Portrait contour"));
   console.log(
     "Export",
     glb.length,

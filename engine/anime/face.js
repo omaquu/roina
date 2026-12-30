@@ -293,5 +293,5 @@ export function makeFace({ loft, recipe, paint }) {
     uniform.glance.value = 1.1 * Math.sin(t * 1.08) + 0.37 * Math.sin(t * 2.7);
     uniform.intent.value = pace * (1.55 + 0.18 * Math.sin(t * (4 + 7 * pace)));
   }
-  return { root, pose };
+  return { root, pose, portrait: { drawing, uniforms: uniform } };
 }
