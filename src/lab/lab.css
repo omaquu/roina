@@ -1,0 +1,1021 @@
+/* Engine Lab is a separate instrument strip, never a floating layer over the game's own HUD. */
+.lab {
+  --mint: #8ae6ce;
+  --dim: #b3c9ce;
+  --line: #bed7da33;
+  --panel: #0a1a22;
+  --bar: 0px;
+}
+.lab .brand::after {
+  content: "LAB";
+  font: 500 11px var(--mono);
+  letter-spacing: 0.1em;
+  color: var(--mint);
+  border: 1px solid #8ae6ce66;
+  margin-left: 12px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  line-height: 1;
+}
+.lab #results,
+.lab #language {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+}
+.lab #results {
+  color: var(--mint);
+  gap: 0;
+  white-space: nowrap;
+}
+.lab #results:hover {
+  color: white;
+}
+.lab #language {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  height: 30px;
+  padding: 0 6px;
+}
+.lab #intro {
+  top: 43%;
+  width: 43vw;
+  max-width: 680px;
+}
+.lab #intro .eyebrow {
+  letter-spacing: 0.105em;
+  font-size: clamp(12px, 1.12vw, 18px);
+  text-wrap: balance;
+  line-height: 1.35;
+  text-shadow: 0 1px 5px #05131e;
+}
+.lab #intro .eyebrow i {
+  width: 24px;
+  flex-shrink: 0;
+}
+.lab #title {
+  font-size: min(7.7vw, 12vh, 140px);
+  margin: 0.14em 0 0.2em;
+  text-wrap: balance;
+  line-height: 0.91;
+}
+.lab #title.long {
+  font-size: min(6.6vw, 10.6vh, 114px);
+}
+.lab #title.small {
+  font-size: min(5.5vw, 9vh, 95px);
+}
+.lab #intro p {
+  max-width: min(38vw, 26em);
+  margin-bottom: clamp(14px, 2.7vh, 32px);
+  font-size: clamp(15px, 1.24vw, 22px);
+  line-height: 1.43;
+  color: #edf6f5;
+  text-shadow: 0 2px 6px #05121d;
+}
+.lab .launch {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+.lab #play,
+.lab #example {
+  height: clamp(48px, 6.6vh, 72px);
+  min-width: 0;
+  padding: 0 clamp(16px, 1.6vw, 30px);
+  font: 700 clamp(18px, 1.6vw, 28px) var(--display);
+  letter-spacing: 0.035em;
+  white-space: nowrap;
+}
+.lab #example {
+  color: #f3fbf9;
+  border: 1px solid #e8fafa82;
+  border-radius: 4px;
+  background: #051a23a3;
+  gap: 9px;
+}
+.lab #example:before {
+  content: "▷";
+  font: normal 0.8em Arial;
+  color: var(--mint);
+}
+.lab #example:hover {
+  background: #15444a;
+  border-color: var(--mint);
+}
+.lab #play kbd {
+  margin-left: 4px;
+}
+.lab #how {
+  font:
+    400 clamp(13px, 1.02vw, 17px) / 1.4 Arial,
+    sans-serif;
+  max-width: min(37vw, 32em);
+  margin-top: clamp(10px, 1.9vh, 20px);
+  color: var(--dim);
+  text-transform: none;
+  letter-spacing: 0;
+  text-shadow: 0 2px 6px #05121d;
+}
+.lab #runAll,
+.lab #allExamples,
+.lab #exportResults {
+  width: auto;
+  padding: 0 15px;
+  letter-spacing: 0.055em;
+  font: 500 12px var(--mono);
+  height: 34px;
+  background: #071e26cc;
+  border: 1px solid #8ae6ce7a;
+  border-radius: 4px;
+  color: var(--mint);
+  white-space: nowrap;
+}
+.lab #runAll:before,
+.lab #allExamples:before {
+  content: "▷▷";
+  letter-spacing: -0.3em;
+  padding-right: 2px;
+}
+.lab #runAll:hover,
+.lab #allExamples:hover,
+.lab #exportResults:hover:not(:disabled) {
+  background: var(--mint);
+  color: #082022;
+}
+.lab #strip .card[data-result]:not([data-result=""]):before,
+.lab #tiles .card[data-result]:not([data-result=""]):before {
+  content: "✓";
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  color: #0a2022;
+  background: var(--mint);
+  font: bold 14px/19px Arial;
+  width: 19px;
+  border-radius: 50%;
+  text-shadow: none;
+  text-align: center;
+}
+.lab #strip .card[data-result="failed"]:before,
+.lab #tiles .card[data-result="failed"]:before {
+  content: "!" !important;
+  background: #ffa784 !important;
+}
+.lab #grid {
+  width: min(94vw, 1320px);
+  padding: clamp(16px, 2vw, 34px);
+  max-height: 93vh;
+  overscroll-behavior: contain;
+}
+.lab #grid .cap {
+  gap: 15px;
+  margin-bottom: 20px;
+}
+.lab #allExamples {
+  margin-left: auto;
+}
+.lab #tiles {
+  gap: clamp(8px, 1.2vw, 16px);
+}
+.lab #tiles .card {
+  min-width: 0;
+  height: clamp(113px, 16.9vh, 175px);
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  align-items: start;
+  gap: 5px;
+  font: 700 clamp(16px, 1.32vw, 23px) / 1 var(--display);
+  padding: 10px 12px;
+}
+.lab #tiles .card:after {
+  background: linear-gradient(
+    transparent 8%,
+    #05131a44 35%,
+    #041118e6 74%,
+    #041118 100%
+  );
+}
+.lab #tiles small {
+  color: var(--mint);
+  font:
+    normal clamp(12px, 1vw, 15px) / 1.15 Arial,
+    sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.lab #tiles .card span {
+  background: #04121edb;
+  padding: 2px 5px;
+  border-radius: 2px;
+  display: block;
+}
+.lab #tiles .card[aria-current="true"] span {
+  background: var(--accent);
+}
+
+/* The display camera, pointer projection, HUD and drawing buffer all use this exact rectangle. */
+.testing {
+  --bar: clamp(88px, 9vh, 110px);
+  --dock: 313px;
+}
+.testing #screen,
+.testing #hud {
+  top: var(--bar);
+  bottom: auto;
+  height: calc(100% - var(--bar));
+}
+#bench {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--bar);
+  padding: 0 var(--dock) 0 clamp(16px, 2vw, 42px);
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.35fr) minmax(0, 2fr) minmax(0, 1.13fr)
+    minmax(0, 0.94fr);
+  align-items: center;
+  gap: clamp(10px, 1.5vw, 26px);
+  background: linear-gradient(105deg, #142c34, #0b1c25 48%, #07151e);
+  border-bottom: 1px solid #6590986b;
+  z-index: 5;
+  letter-spacing: 0.035em;
+  --signal: var(--accent);
+}
+#bench[data-state="passed"] {
+  --signal: var(--mint);
+}
+#bench[data-state="failed"],
+#bench[data-state="cancelled"] {
+  --signal: #ff997d;
+}
+#bench .label {
+  font: 500 clamp(10px, 0.72vw, 12px) / 1.23 var(--mono);
+  letter-spacing: 0.055em;
+  color: var(--dim);
+}
+#trialIndex {
+  color: var(--accent);
+  white-space: nowrap;
+}
+#trialGame {
+  margin-left: 4px;
+}
+#bench h2 {
+  margin-top: 4px;
+  font: 700 clamp(21px, 1.65vw, 32px) / 1 var(--display);
+  text-wrap: balance;
+  text-transform: none;
+  letter-spacing: 0.005em;
+  color: white;
+}
+#bench .trialGuide {
+  padding-left: clamp(10px, 1.2vw, 22px);
+  border-left: 1px solid var(--line);
+  font:
+    400 clamp(14px, 1.06vw, 19px) / 1.33 Arial,
+    sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #edf7f6;
+}
+#held:not(:empty) {
+  display: inline-block;
+  font: 500 11px/1.1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-top: 4px;
+  color: var(--mint);
+}
+#reading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#trialValue {
+  font: 500 clamp(12px, 1.02vw, 20px) / 1.2 var(--mono);
+  text-transform: none;
+  letter-spacing: 0;
+  color: white;
+  overflow-wrap: anywhere;
+}
+#trialProgress {
+  height: 4px;
+  width: 100%;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  appearance: none;
+  color: var(--signal);
+  background: #d9ebef22;
+}
+#trialProgress::-webkit-progress-bar {
+  background: transparent;
+}
+#trialProgress::-webkit-progress-value {
+  background: var(--signal);
+  border-radius: 3px;
+}
+#trialProgress::-moz-progress-bar {
+  background: var(--signal);
+}
+#bench .signal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#trialState {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--signal);
+  font: 700 clamp(16px, 1.18vw, 22px) / 1 var(--display);
+  letter-spacing: 0.05em;
+}
+#trialState:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+  flex: none;
+}
+#bench[data-state="passed"] #trialState:before {
+  content: "✓";
+  width: auto;
+  height: auto;
+  background: none;
+  font: bold 0.85em Arial;
+}
+#trialBackend {
+  font: 500 clamp(10px, 0.78vw, 14px) / 1.22 var(--mono);
+  text-transform: none;
+  color: var(--dim);
+  letter-spacing: 0;
+}
+.testing #quick {
+  top: calc(var(--bar) * 0.5);
+  transform: translateY(-50%);
+  right: 16px;
+  align-items: center;
+  gap: 6px;
+}
+.testing #quick button {
+  min-width: 35px;
+  height: 38px;
+  padding: 0 10px;
+  font: 500 11px var(--mono);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.testing #quick #rerun {
+  color: var(--mint);
+  border-color: #8ae6ce66;
+}
+.testing #quick #fold {
+  font: 21px Arial;
+  padding: 0 6px;
+}
+.testing #quick #pause {
+  font: 700 15px Arial;
+  padding: 0 7px;
+}
+.testing #dev {
+  top: calc(var(--bar) + 10px);
+  max-height: calc(100vh - var(--bar) - 25px);
+}
+#dev #pace {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  color: #ffca91;
+}
+#ghost {
+  position: absolute;
+  z-index: 4;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  box-shadow:
+    0 0 0 2px #092833b0,
+    inset 0 0 0 1px #092833c0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+#ghost.hit {
+  background: #ffac56bb;
+  border-color: #ffe8a6;
+}
+#ghost::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 0 3px #000;
+}
+#menu #pausedTrial {
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mint);
+  margin: 0 0 20px;
+}
+#menu #summary:empty {
+  margin-bottom: 14px;
+}
+
+/* Session report, one keyboard-operable row per completed test. */
+#scoreboard {
+  width: min(93vw, 1000px);
+  max-height: 90vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(15px, 2.4vw, 36px);
+}
+#scoreboard .cap {
+  margin-bottom: 14px;
+}
+#scoreSummary {
+  font: 500 15px var(--mono);
+  color: var(--mint);
+  letter-spacing: 0.02em;
+}
+#scoreNote {
+  text-transform: none;
+  letter-spacing: 0;
+  margin: 12px 0 18px;
+  font:
+    14px/1.45 Arial,
+    sans-serif;
+  max-width: 67ch;
+}
+#scoreboard .actions {
+  position: sticky;
+  bottom: -1px;
+  display: flex;
+  gap: 12px;
+  justify-content: end;
+  align-items: center;
+  padding-top: 18px;
+  background: linear-gradient(transparent, #09151d 28%);
+}
+#scoreboard .actions button {
+  height: 44px;
+  min-width: 0;
+}
+#scoreboard #exportResults:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#scoreList button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px 1.4fr 1.1fr 0.85fr 0.82fr 25px;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  border-top: 1px solid var(--line);
+  padding: 12px 6px;
+  letter-spacing: 0;
+  text-transform: none;
+  font: 500 14px/1.25 var(--mono);
+}
+#scoreList button:hover {
+  background: #12333d;
+}
+#scoreList button b {
+  font: 500 13px var(--mono);
+  color: var(--dim);
+}
+#scoreList button i {
+  font: normal 20px Arial;
+  color: var(--mint);
+}
+#scoreList button div:first-of-type {
+  font: 700 21px/1 var(--display);
+}
+#scoreList button div:nth-of-type(3) {
+  color: var(--mint);
+}
+#scoreList button[data-result="failed"] div:nth-of-type(3) {
+  color: #ff997d;
+}
+#scoreList small {
+  display: block;
+  color: var(--dim);
+  font:
+    13px/1.25 Arial,
+    sans-serif;
+  margin-top: 4px;
+}
+@media (max-width: 1230px) {
+  .testing {
+    --bar: 100px;
+    --dock: 240px;
+  }
+  .testing #quick {
+    display: grid;
+    grid-template-columns: 76px 41px 41px;
+    grid-template-rows: 36px 36px;
+    column-gap: 5px;
+    right: 20px;
+  }
+  .testing #quick #rerun {
+    grid-column: span 3;
+  }
+  .testing #quick #homeBtn {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  #bench {
+    grid-template-columns: 1.1fr 1.5fr 0.95fr 0.8fr;
+    --dock: 212px;
+    gap: 14px;
+  }
+  #bench .trialGuide {
+    font-size: 14px;
+  }
+  .lab #tiles {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .lab #intro {
+    width: 46vw;
+  }
+}
+@media (max-width: 1000px) {
+  .lab #tiles {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .testing {
+    --bar: 110px;
+  }
+  #bench {
+    grid-template-columns: 1fr 1.3fr 1fr;
+    grid-template-rows: 1fr auto;
+    row-gap: 0;
+    padding-block: 9px;
+  }
+  #bench .subject {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  #bench .trialGuide {
+    grid-row: 1/3;
+    grid-column: 2;
+  }
+  #bench #reading {
+    grid-row: 1/3;
+    grid-column: 3;
+  }
+  #bench .signal {
+    grid-column: 1;
+    grid-row: 2;
+    gap: 2px;
+  }
+  #bench #trialGame {
+    display: none;
+  }
+  #bench h2 {
+    font-size: 19px;
+  }
+  #trialState {
+    font-size: 14px;
+  }
+  #scoreList button {
+    font-size: 12px;
+    gap: 8px;
+    grid-template-columns: 28px 1.45fr 1fr 0.85fr 0.85fr 20px;
+  }
+  .lab #play kbd {
+    display: none;
+  }
+}
+@media (max-width: 820px) {
+  .lab .brand::after {
+    display: none;
+  }
+  .lab #results,
+  .lab #language,
+  .lab #library {
+    font-size: 11px;
+  }
+  .lab #home nav {
+    gap: 8px;
+  }
+  .lab #library {
+    padding-right: 7px;
+  }
+  .lab #library span {
+    display: none;
+  }
+  .lab #allTitle,
+  #scoreTitle {
+    font-size: 32px;
+  }
+  .lab #tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .testing {
+    --bar: 126px;
+  }
+  #bench {
+    --dock: 192px;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto 1fr;
+    gap: 4px 12px;
+    padding: 9px var(--dock) 9px 14px;
+  }
+  #bench .subject {
+    grid-area: 1 / 1;
+  }
+  #bench .trialGuide {
+    grid-area: 2/1/3/3;
+    border: 0;
+    padding: 0;
+    font:
+      14px/1.25 Arial,
+      sans-serif;
+  }
+  #bench #reading {
+    grid-area: 1 / 2;
+  }
+  #bench .signal {
+    position: absolute;
+    right: 12px;
+    bottom: 8px;
+    align-items: center;
+    width: 168px;
+  }
+  .testing #quick {
+    top: 10px;
+    transform: none;
+    right: 12px;
+    grid-template-rows: 32px 32px;
+  }
+  .testing #quick button {
+    height: 32px;
+  }
+  .lab #scoreList button {
+    grid-template-columns: 24px 1.15fr 1fr;
+    grid-template-rows: auto auto;
+    gap: 6px;
+  }
+  #scoreList button b {
+    grid-area: 1 / 1;
+  }
+  #scoreList button i {
+    grid-area: 2 / 1;
+  }
+  #scoreList button div:first-of-type {
+    font-size: 18px;
+  }
+  #scoreList small {
+    font-size: 12px;
+  }
+  .lab .launch {
+    gap: 8px;
+  }
+  .lab #example,
+  .lab #play {
+    padding: 0 12px;
+    gap: 8px;
+    font-size: 17px;
+  }
+}
+@media (max-aspect-ratio: 98/100) {
+  .lab #intro {
+    width: 90vw;
+    max-width: none;
+    top: auto;
+    transform: none;
+    bottom: 23%;
+  }
+  .lab #title,
+  .lab #title.long,
+  .lab #title.small {
+    font-size: min(9vw, 6.3vh);
+  }
+  .lab #intro p,
+  .lab #how {
+    font-size: clamp(13px, 1.7vh, 18px);
+    max-width: min(90vw, 480px);
+    line-height: 1.32;
+  }
+  .lab #how {
+    margin-top: 10px;
+    color: #d0e4e6;
+  }
+  .lab #intro p {
+    margin-bottom: 13px;
+  }
+  .lab #intro .eyebrow {
+    font-size: 12px;
+  }
+  .lab #home {
+    background: linear-gradient(
+      #030f19aa,
+      transparent 23%,
+      #05151c33 41%,
+      #030f17ed 61%,
+      #030d17 89%
+    );
+  }
+  .lab #strip .card {
+    height: 10vh;
+  }
+  .lab #shelf {
+    bottom: 3.5vh;
+  }
+  .lab #shelfLabel {
+    display: none;
+  }
+  .lab #runAll {
+    font-size: 11px;
+    height: 34px;
+    gap: 8px;
+    padding: 0 10px;
+  }
+}
+@media (max-width: 600px) {
+  .lab .brand span {
+    display: none;
+  }
+  .lab #home header {
+    margin-inline: 4vw;
+  }
+  .lab #home nav {
+    gap: 4px;
+  }
+  .lab #home nav button {
+    min-width: 30px;
+  }
+  .lab #home #results {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .lab #language {
+    padding: 0 4px;
+  }
+  .lab #library {
+    margin: 0;
+    padding-right: 5px;
+  }
+  .lab .brand svg {
+    width: 28px;
+    margin-right: 4px;
+  }
+  .lab #grid .cap {
+    gap: 8px;
+  }
+  .lab #allTitle,
+  #scoreTitle {
+    font-size: 25px;
+  }
+  .lab #allExamples {
+    font-size: 10px;
+    letter-spacing: 0;
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .lab #tiles .card {
+    font-size: 15px;
+    padding: 8px;
+  }
+  .lab #tiles .card small {
+    font-size: 12px;
+  }
+  .lab #scoreboard .actions button {
+    font-size: 14px;
+    padding: 0 10px;
+    letter-spacing: 0;
+  }
+  .lab #scoreboard .actions #exportResults {
+    font-size: 11px;
+  }
+  .testing {
+    --bar: 164px;
+  }
+  #bench {
+    padding: 10px 13px 8px;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 4px 8px;
+    grid-template-rows: auto 1fr 36px;
+  }
+  #bench .signal {
+    position: static;
+    width: auto;
+    grid-area: 3/1/4/3;
+    justify-self: start;
+    align-items: start;
+  }
+  #bench h2 {
+    font-size: 18px;
+  }
+  #bench #trialHow {
+    font-size: 13px;
+  }
+  #bench #trialBackend {
+    font-size: 10px;
+  }
+  #bench #trialMetric {
+    letter-spacing: 0;
+  }
+  #bench #held:not(:empty) {
+    margin-top: 3px;
+  }
+  .testing #quick {
+    display: flex;
+    right: 10px;
+    bottom: 10px;
+    top: auto;
+    position: absolute;
+    inset: auto 10px calc(100% - var(--bar) + 10px) auto;
+    gap: 4px;
+  }
+  .testing #quick button {
+    font-size: 10px;
+    min-width: 29px;
+    height: 34px;
+    padding: 0 5px;
+  }
+  .testing #quick #fold,
+  .testing #quick #pause {
+    padding: 0 5px;
+  }
+}
+@media (max-height: 650px) {
+  .lab #home header {
+    padding-top: 10px;
+  }
+  .lab #intro {
+    top: 43%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  .lab #intro #title {
+    font-size: min(6.4vw, 10vh);
+  }
+  .lab #intro p {
+    display: block;
+    font-size: 13px;
+    max-width: 100%;
+    line-height: 1.25;
+    margin: 6px 0 10px;
+  }
+  .lab #how {
+    font-size: 12px;
+    max-width: 100%;
+    margin-top: 8px;
+  }
+  .lab #example,
+  .lab #play {
+    height: 40px;
+  }
+  .lab #runAll {
+    height: 27px;
+    font-size: 10px;
+  }
+  .lab #strip .card {
+    height: 11vh;
+  }
+  .lab #shelf {
+    bottom: 3.5vh;
+  }
+  .lab #shelf .caption {
+    margin-bottom: 8px;
+  }
+}
+@media (max-height: 510px) {
+  .lab #intro #blurb {
+    display: none;
+  }
+  .lab #intro #title {
+    font-size: min(6vw, 9vh);
+    margin: 0.15em 0 0.28em;
+  }
+  .lab #intro .eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    gap: 6px;
+  }
+  .lab #intro .eyebrow i,
+  .lab #example:before {
+    display: none;
+  }
+  .lab #intro {
+    width: 54vw;
+    max-width: 64vw;
+  }
+  .lab #how {
+    display: none;
+  }
+  .lab .brand {
+    font-size: 20px;
+  }
+  .lab .brand svg {
+    width: 26px;
+    margin-right: 4px;
+  }
+  .lab #intro #play,
+  .lab #intro #example {
+    font-size: 15px;
+    height: 35px;
+  }
+  .lab #quick button {
+    height: 30px;
+  }
+}
+.testing.compactLab {
+  --bar: 46px;
+}
+.compactLab #bench {
+  display: flex;
+  gap: 18px;
+  padding: 0 300px 0 16px;
+}
+.compactLab #bench .label,
+.compactLab #bench .trialGuide,
+.compactLab #bench #trialBackend,
+.compactLab #bench progress {
+  display: none;
+}
+.compactLab #bench h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.compactLab #bench .signal {
+  position: static;
+  width: auto;
+}
+.compactLab #quick {
+  display: flex;
+  top: 23px;
+  right: 8px;
+  transform: translateY(-50%);
+  bottom: auto;
+}
+.compactLab #quick button {
+  height: 32px;
+}
+@media (max-width: 850px) {
+  .compactLab #bench #reading {
+    display: none;
+  }
+  .compactLab #bench {
+    padding-right: 272px;
+  }
+}
+@media (max-width: 620px) {
+  .compactLab #bench .subject {
+    display: none;
+  }
+  .compactLab #bench {
+    padding-right: 218px;
+  }
+  .compactLab #trialState {
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .lab #shelf .caption {
+    gap: 5px;
+  }
+  .lab #shelf .rule {
+    margin: 0;
+  }
+  .lab #home #full {
+    display: none;
+  }
+  .lab #trialBackend {
+    display: none;
+  }
+  .lab #bench #trialState {
+    font-size: 12px;
+    letter-spacing: 0;
+    gap: 4px;
+  }
+  .lab #quick #homeBtn {
+    padding-inline: 4px;
+    letter-spacing: 0;
+  }
+  .lab #quick #rerun {
+    max-width: 71px;
+    white-space: normal;
+  }
+  .lab #grid {
+    padding: 10px;
+  }
+  .lab #allTitle {
+    font-size: 19px;
+  }
+  .lab #scoreboard #scoreList button {
+    grid-template-columns: 1fr 1fr;
+  }
+  #scoreList button i,
+  #scoreList button b {
+    display: none;
+  }
+}

@@ -67,14 +67,22 @@ Use the [bounded refill experiment](REFILL.md) with `?game=block&jobs=4&refill=1
 
 The [source and build record](../engine/sight/build.json) pin compiler and artifact. `npm run qa:sight` observes the built-in shader, live texture uploads and route in three backend conditions. `npm run qa:sight-native` additionally requires the pinned compiler. It compares all 357,408 cells on 219 updates from three 720-tick scout replays; see the [shared inputs](../tools/sight-replay.mjs). No compiler is needed for normal play or CI.
 
+## R-005 · playable engine lab
+
+Each of the 20 existing game adapters now has a [measured interaction](LAB.md). [Trial API 1](../engine/lab/README.md) consumes a real input sample on the 60 Hz simulation clock, then observes the **resulting** state. [The adapter](../src/lab/lab.js) owns projection, UI, replay and the report; game rules and progression do not depend on it. Fresh trials never inherit another test's state. Changing games disposes the previous instance before starting another. Results are memory-only and local. The saved JSON identifies requested options separately from the active backends. A gameplay pass on a JS fallback is not Blood evidence.
+
+The [pacing kernel](../engine/pacing/README.md) is the third portable Blood module. It computes nearest-rank percentiles and strict stall counts on demand from the last 240 submitted-frame gaps, not simulation ticks. The JS host validates ranks, counts and totals before accepting results. The [streaming harness](../tools/stream/README.md) disables the lab with `lab=0` to keep its original viewport and timing boundary. The functional examples are not performance benchmarks.
+
+The [test bar](../src/lab/lab.css) lives outside the gameplay viewport. The WebGL canvas, HUD, input projection and camera aspect all resize together. [Hypercho HUD](https://api.hypercho.com/dictionary/games?slug=hud&format=text) recommends preserving the central play area and using the inner 90–95% safe area. The instrument strip instead reserves its own space and can be collapsed with F2. Use `npm run qa:lab-layout` to check both languages at representative sizes. This is not a touch-control implementation.
+
 ## Roadmap — proposed, not implemented
 
 | Order | Scope | Exit test |
 |---|---|---|
-| R-005 | Use all 20 games as named, interactive engine tests | Each game explains one specific feature and reports observable evidence from manual play and repeatable input, without changing game rules |
-| SDK | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
-| R-006 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
-| R-007 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |
+| R-006 | Make Dune a soft-sand and light showcase | Verify conservative Blood pressure and downslope settling, boot contact, physical tracks distinct from parallax, and lighting changes in the real renderer |
+| R-007 | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
+| R-008 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
+| R-009 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |
 | Later | Native jobs, renderer, desktop/Steam, mobile packaging | Real devices and independent build tests per target; retain portable HTML |
 
 Design references: Hypercho [fixed timestep](https://api.hypercho.com/dictionary/games?slug=fixed-timestep&format=text), [frame budget](https://api.hypercho.com/dictionary/games?slug=frame-budget&format=text) and [GPU-driven rendering](https://api.hypercho.com/dictionary/games?slug=gpu-driven-rendering&format=text). Keep the existing 1/60 s simulation step separate from rendering. At 60 fps the presentation budget is about 16.7 ms; track CPU and GPU separately, inspect spikes and leave 10–20% headroom. These are targets, not measured frame times.

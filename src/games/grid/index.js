@@ -355,6 +355,9 @@ export default class Grid extends BaseGame {
       return b;
     });
   }
+  viewportChanged() {
+    this.orbit();
+  }
   orbit() {
     let c = this.camera;
     c.fov = 31;

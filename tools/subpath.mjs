@@ -32,6 +32,7 @@ try {
   await p.goto("http://127.0.0.1:" + server.address().port + "/roina/");
   await p.waitForSelector("#strip .card");
   assert.equal(await p.locator("#tiles button").count(), 20);
+  assert.equal(await p.locator("#tiles button small").count(), 20);
   assert.equal(await p.locator("#third-party-notices").count(), 1);
   await p.click("#play");
   await p.waitForSelector("#hud[data-world=dune]");
@@ -53,6 +54,9 @@ try {
   assert.ok(metrics.includes(`Blood · ${width} workers`));
   assert.ok(metrics.endsWith("52 chunks · 0 stale"));
   assert.equal(p.workers().length, width);
+  const pace = p.locator("#pace").filter({ hasText: "Pacing: Blood" });
+  await pace.waitFor({ timeout: 60000 });
+  assert.match(await pace.textContent(), /Pacing: Blood · n=[1-9]\d*/);
   console.log("BlockCraft on subpath:", metrics.split("\n").slice(-2));
   await p.selectOption("#travel", "iron");
   const sight = p.locator("#metrics").filter({ hasText: "Sight: Blood" });

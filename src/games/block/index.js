@@ -24,7 +24,7 @@ export default class Block extends BaseGame {
     this.b = new Batch(this.scene);
     this.hand = new Batch(this.camera);
     this.tiles = new Map();
-    const options = new URLSearchParams(location.search);
+    const options = this.engine.options;
     const request = options.get("jobs");
     this.kernel = options.get("kernel") === "js" ? "JS" : "Blood";
     const auto = Math.max(

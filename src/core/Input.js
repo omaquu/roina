@@ -29,12 +29,21 @@ export class Input {
     });
     bind(window, "keyup", (e) => release(e.code));
     bind(window, "blur", () => this.reset());
+    // A docked instrument strip changes the playable rectangle. Avoid a DOM
+    // measurement on every mousemove; resize and pointer-down refresh it.
+    let rect;
+    this.resize = () => {
+      rect = canvas.getBoundingClientRect();
+    };
     const point = (e) => {
       if (this.locked) return;
-      this.x = (2 * e.clientX) / innerWidth - 1;
-      this.y = 1 - (2 * e.clientY) / innerHeight;
+      if (!rect) this.resize();
+      if (!rect.width || !rect.height) return;
+      this.x = (2 * (e.clientX - rect.left)) / rect.width - 1;
+      this.y = 1 - (2 * (e.clientY - rect.top)) / rect.height;
     };
     bind(canvas, "pointerdown", (e) => {
+      this.resize();
       point(e);
       press("Mouse" + e.button);
       if (!this.locked) canvas.setPointerCapture?.(e.pointerId);

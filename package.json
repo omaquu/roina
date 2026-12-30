@@ -17,7 +17,10 @@
   "qa:stream": "node tools/qa-stream.mjs",
   "qa:sight": "node tools/qa-sight.mjs",
   "qa:sight-native": "node tools/qa-sight-native.mjs",
-  "verify": "npm test && npm run build && npm run qa:jobs && npm run qa:stream && npm run qa:sight"
+  "qa:lab": "node tools/qa-lab.mjs",
+  "qa:lab-layout": "node tools/qa-lab-layout.mjs",
+  "qa:lab-state": "node tools/qa-lab-state.mjs",
+  "verify": "npm test && npm run build && npm run qa:jobs && npm run qa:stream && npm run qa:sight && npm run qa:lab -- --smoke && npm run qa:lab-state"
  },
  "dependencies": {
   "@fontsource/barlow-condensed": "5.3.1",

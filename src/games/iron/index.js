@@ -273,7 +273,7 @@ function rover(p, a, selected) {
 }
 export default class extends BaseGame {
   setup() {
-    const js = new URLSearchParams(location.search).get("kernel") === "js";
+    const js = this.engine.options.get("kernel") === "js";
     this.sight = createVision(js ? null : () => makeSight(sightModule()));
     this.s = create(undefined, this.sight.update);
     this.world({
