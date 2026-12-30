@@ -1,0 +1,11 @@
+{
+  "blood": "0.0.28",
+  "llvm": "20.1.8",
+  "host": "Windows x64",
+  "abi": 1,
+  "sha256": {
+    "package.blood": "6c0e578f86618cc270b44033bff5274296f1f4e40a4ca241aec91b35fe76e1f6",
+    "faces.blood": "602d53292cae50775da0072105aadf1dd95b25dd6507f97c408b3324cb356419",
+    "faces.wasm": "d827d2585947162693f88dce826de7f978c5248af073831373d80fb060a212fa"
+  }
+}

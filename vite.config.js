@@ -13,6 +13,12 @@ const notices = [
       "utf8",
     ),
   )
+  .concat(
+    readFileSync(
+      new URL("./engine/voxel/LICENSE-Blood", import.meta.url),
+      "utf8",
+    ),
+  )
   .join("\n\n");
 const licensePlugin = {
   name: "roina-notices",

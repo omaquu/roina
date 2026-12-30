@@ -1,0 +1,68 @@
+# Generation 2 · architecture record
+
+[Current work](../HANDOFF.md) · [Contributor rules](../AGENTS.md)
+
+## What runs today
+
+The hub, simulation and WebGL 2 renderer are still the shared Roina application. BlockCraft streams terrain using [JobPool](../engine/jobs/pool.js). It is the first consumer, not a requirement for other games. The target architecture is a versioned game API over interchangeable modules, not a big-bang rewrite.
+
+1. `src/games/block/sim.js` owns authoritative columns and sparse edits. `src/games/block/index.js` prioritizes missing tiles by distance. Near tiles and changed resident geometry use synchronous JS; other missing tiles may run in workers. The simulation never waits for a worker or uses a rendered mesh for collision decisions.
+2. Jobs contain coordinates, revision, kernel choice and only the sparse edits inside the padded footprint. Each worker accepts one job at a time. The scheduler retries missing chunks on later frames instead of accumulating an unbounded queue. `jobs=0` disables the pool, `jobs=1` through `8` override its width. Automatic mode uses reported concurrency minus one, clamped to 1–4. This is a starting policy, not hardware detection.
+3. Each inline worker builds its own field. The default **development** path calls [Blood](../engine/voxel/faces.blood) once per chunk, then [JS greedy meshing](../src/games/block/packet.js) uses its face masks. `kernel=js` keeps the same workers but tests neighbors directly. Typed position, normal, color, UV, tile and index buffers move to the renderer via transfer lists. No shared memory, COOP/COEP, CDN or runtime compiler is required for the release HTML.
+4. On arrival, reject old revisions, duplicate tiles or tiles outside the current streaming radius. The main thread creates the Three.js geometry. The inspector reports active lanes, accepted chunks, stale replies and fallback. The game closes the pool on exit. A worker error or five-second timeout closes all lanes for that session and the JS path fills missing tiles. The timeout is a safety bound, not a frame budget.
+
+### Voxel ABI 1
+
+`roina_faces(inputPtr, inputLength, outputPtr, outputLength)` uses two disjoint 10,976-byte slices. Interior 12×54×12 with one padding cell per side; `i = x + 14*z + 196*y` in padded coordinates. Zero means air. One output byte per interior cell: bits 0–5 indicate exposed faces in −X, +X, −Y, +Y, −Z, +Z order. Padding is not written. Returns the occupied count, or zero for bad lengths (not distinguishable from empty; validate first). The host allocates one arena per instance, borrows the result until the next call and drops the instance with its worker. Do not retain views across memory growth or reuse a trapped instance.
+
+[The WGSL probe](../engine/voxel/faces.wgsl) widens each byte to a u32 for storage buffers. One compute invocation per cell, 64 per workgroup. It validates readback separately; GPU→CPU readback is not part of gameplay. Blood's [Gpu service](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/gpu/service.blood) has a simulated implementation, not a general production 3D backend. The lab talks directly to WebGPU.
+
+## Rebuild or compare Blood (optional)
+
+The checked-in binary is small and intentional. Its [manifest](../engine/voxel/build.json) records the source, compiler and output; [MIT notice](../engine/voxel/LICENSE-Blood) also ships in the HTML. Normal clones need only Node and npm. For kernel work use the official [Blood 0.0.28 release](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang and wasm-ld (LLVM 20.1.8 tested). Windows x64 additionally needs the C++ Build Tools, Windows SDK and lld-link. Extract the toolchains outside the repo, verify their release digests and put both bin directories on PATH for this shell. No global installation is required. See [Windows prerequisites](https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md) and [the export ABI](https://github.com/anomalyco/blood/blob/v0.0.28/docs/guide/ffi.md).
+
+From the repository root in Bash, build a **candidate**, never overwrite shipped bytes as a test:
+
+```sh
+mkdir -p checks
+(
+  set -e
+  cd engine/voxel
+  blood --version
+  blood check
+  blood lint
+  blood test --engine native
+  blood build voxel --target wasm32-unknown --emit cdylib --release -o ../../checks/candidate.wasm
+)
+ROINA_WASM=checks/candidate.wasm node --test tests/voxel.test.js
+sha256sum engine/voxel/*.blood engine/voxel/faces.wasm checks/candidate.wasm
+```
+
+Only proceed after success. For a toolchain trial, copy both `.blood` files to an isolated directory and change only that copy's pin. Use the matching compiler, repeat native tests and run the same Node suite against its output. Check [migration instructions](https://github.com/anomalyco/blood/blob/v0.0.28/docs/guide/upgrading.md) for breaking changes. Before promotion review source differences, replace the binary on a feature branch, update all build.json fields from actual inputs, and rerun browser parity, fallback and benchmark gates. A different hash across hosts requires investigation, not automatic acceptance. Never silently upgrade a game's engine pin.
+
+## R-001 measurements · 2026-12-30
+
+`npm run bench:voxel` on a Ryzen 7 7800X3D, Windows x64, Node 24.14.0. Each sample builds 512 complete mesh packets, coordinates x −16…15, z −8…7, no edits, 1,127,694 indices. Five runs after worker warmup. Sorted wall times in ms. CPU/wall is summed worker thread CPU divided by elapsed time for the median run; values above one indicate parallel CPU execution, not a core-affinity measurement.
+
+| Worker kernel | Workers | Five wall times (ms) | Median | CPU/wall |
+|---|---:|---|---:|---:|
+| JS | 1 | 296.37, 307.44, 311.91, 316.29, 317.89 | 311.91 | 1.00 |
+| JS | 4 | 82.78, 83.85, 86.94, 89.11, 96.01 | 86.94 | 3.58 |
+| JS + Blood WASM | 1 | 303.47, 306.08, 306.80, 310.37, 354.77 | 306.80 | 1.02 |
+| JS + Blood WASM | 4 | 84.37, 93.02, 93.23, 93.98, 94.19 | 93.23 | 4.02 |
+
+Four workers were 3.29× faster than one on the hybrid path. Four JS workers were faster still. The benchmark excludes browser transfer, worker launch, geometry upload and drawing. Matching index counts are a sanity check; separate byte comparisons in `tests/voxel.test.js` verify reference meshes and edited seams. Do not infer frame rate or universal Blood acceleration from these results.
+
+## Roadmap — proposed, not implemented
+
+| Order | Scope | Exit test |
+|---|---|---|
+| R-002 | Browser streaming comparison | Reproducible route and stall distribution; see handoff |
+| R-003 | Tune scheduling, batch size and backend policy using R-002 | Lower stalls on a second device with identical edits and offline rollback |
+| R-004 | Iron Dominion: port one isolated simulation step | Replay the same seeded inputs in JS, Blood native and WASM, compare state per tick |
+| R-005 | Extract game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
+| R-006 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
+| R-007 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |
+| Later | Native jobs, renderer, desktop/Steam, mobile packaging | Real devices and independent build tests per target; retain portable HTML |
+
+Design references: Hypercho [fixed timestep](https://api.hypercho.com/dictionary/games?slug=fixed-timestep&format=text), [frame budget](https://api.hypercho.com/dictionary/games?slug=frame-budget&format=text) and [GPU-driven rendering](https://api.hypercho.com/dictionary/games?slug=gpu-driven-rendering&format=text). Keep the existing 1/60 s simulation step separate from rendering. At 60 fps the presentation budget is about 16.7 ms; track CPU and GPU separately, inspect spikes and leave 10–20% headroom. These are targets, not measured frame times.

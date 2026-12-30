@@ -1,0 +1,41 @@
+namespace voxel
+
+@export("roina_faces")
+pub fn faces(field: [u8], mut mask: [u8]) -> u32 {
+    // ABI 1: padded 14 x 56 x 14 field, x contiguous, then z, then y.
+    // Only the interior is written. Bit order: -X +X -Y +Y -Z +Z.
+    if field.len() != 10976 || mask.len() != 10976 { return 0 }
+    let count: u32 = 0
+    for y in 1u64..55 {
+        for z in 1u64..13 {
+            for x in 1u64..13 {
+                let i = y * 196 + z * 14 + x
+                let bits: u8 = 0
+                if field[i] != 0 {
+                    count += 1
+                    if field[i - 1] == 0 { bits |= 1 }
+                    if field[i + 1] == 0 { bits |= 2 }
+                    if field[i - 196] == 0 { bits |= 4 }
+                    if field[i + 196] == 0 { bits |= 8 }
+                    if field[i - 14] == 0 { bits |= 16 }
+                    if field[i + 14] == 0 { bits |= 32 }
+                }
+                mask[i] = bits
+            }
+        }
+    }
+    count
+}
+
+test "isolated cell, shared face, and invalid input" {
+    let input: Vec<u8> = Vec.filled(10976, 0)
+    let output: Vec<u8> = Vec.filled(10976, 0)
+    input[211] = 4
+    assert faces(input, mut output) == 1
+    assert output[211] == 63
+    input[212] = 12
+    assert faces(input, mut output) == 2
+    assert output[211] == 61
+    assert output[212] == 62
+    assert faces([], mut output) == 0
+}

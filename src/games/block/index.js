@@ -11,7 +11,9 @@ import {
   height,
   sea,
 } from "./sim.js";
-import { surface, mesh, size } from "./terrain.js";
+import { surface, mesh, size, geometry, chunkEdits } from "./terrain.js";
+import TerrainWorker from "./terrain.worker.js?worker&inline";
+import { JobPool } from "../../../engine/jobs/pool.js";
 import { hash, mix, clamp, tau, price } from "../atlas/math.js";
 import { Batch, hud, audio, bar } from "../atlas/view.js";
 
@@ -22,6 +24,34 @@ export default class Block extends BaseGame {
     this.b = new Batch(this.scene);
     this.hand = new Batch(this.camera);
     this.tiles = new Map();
+    const options = new URLSearchParams(location.search);
+    const request = options.get("jobs");
+    this.kernel = options.get("kernel") === "js" ? "JS" : "Blood";
+    const auto = Math.max(
+      1,
+      Math.min(4, (navigator.hardwareConcurrency || 2) - 1),
+    );
+    const width = /^[0-8]$/.test(request) ? Number(request) : auto;
+    this.accepted = 0;
+    this.stale = 0;
+    this.pool = new JobPool(
+      width,
+      () => new TerrainWorker({ name: "roina-voxel" }),
+      ({ key, payload: { a, b, revision } }, packet) => {
+        const { x, z } = this.s;
+        if (
+          this.tiles.has(key) ||
+          this.s.revision !== revision ||
+          Math.hypot(a - Math.floor(x / size), b - Math.floor(z / size)) > 4.4
+        ) {
+          this.stale++;
+          return;
+        }
+        this.attach(a, b, key, geometry(packet));
+        this.accepted++;
+      },
+    );
+    this.cleanup(() => this.pool.close());
     this.mat = surface();
     this.rev = 0;
     this.camera.fov = 73;
@@ -51,12 +81,29 @@ export default class Block extends BaseGame {
     simulate(this.s, dt, i);
     audio(this);
   }
+  get jobStats() {
+    return {
+      kernel: this.pool.lanes.length ? this.kernel : "JS sync",
+      workers: this.pool.lanes.length,
+      accepted: this.accepted,
+      stale: this.stale,
+      failed: this.pool.failed,
+    };
+  }
+  attach(a, b, k, g) {
+    const obj = new T.Mesh(g, this.mat);
+    this.scene.add(obj);
+    this.tiles.set(k, { a, b, obj });
+  }
   stream() {
     const s = this.s,
       x = Math.floor(s.x / size),
       z = Math.floor(s.z / size),
       pending = [];
-    const edits = s.dirty.slice(-Math.min(s.revision - this.rev, 32));
+    const edits =
+      s.revision === this.rev
+        ? []
+        : s.dirty.slice(-Math.min(s.revision - this.rev, 32));
     this.rev = s.revision;
     for (const [key, p] of this.tiles) {
       if (Math.hypot(p.a - x, p.b - z) > 4.4) {
@@ -82,10 +129,25 @@ export default class Block extends BaseGame {
         if (d <= 4.4 && !this.tiles.has(k)) pending.push({ a, b, k, d });
       }
     pending.sort((a, b) => a.d - b.d);
-    for (const { a, b, k } of pending.slice(0, this.tiles.size ? 2 : 12)) {
-      const obj = new T.Mesh(mesh(s, a, b), this.mat);
-      this.scene.add(obj);
-      this.tiles.set(k, { a, b, obj });
+    // Keep spawn and edits immediately visible. No worker support: original JS path.
+    let quota = this.tiles.size ? 2 : 12;
+    for (const { a, b, k, d } of pending) {
+      if (!this.pool.lanes.length || d < 1.5) {
+        if (!quota--) break;
+        this.attach(a, b, k, mesh(s, a, b));
+      } else if (!this.pool.pending.has(k)) {
+        if (this.pool.pending.size === this.pool.lanes.length) break;
+        if (
+          !this.pool.submit(k, {
+            a,
+            b,
+            kernel: this.kernel,
+            revision: s.revision,
+            edits: chunkEdits(s, a, b),
+          })
+        )
+          break;
+      }
     }
   }
   draw() {

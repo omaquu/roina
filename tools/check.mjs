@@ -45,7 +45,9 @@ const wait = async (n) =>
     while (n-- > 0) await new Promise((r) => requestAnimationFrame(r));
   }, n);
 const shot = async (label) => {
-  const data = await p.screenshot({ path: `checks/${label}.png` });
+  const data = await p.screenshot(
+    process.argv.includes("--memory") ? {} : { path: `checks/${label}.png` },
+  );
   const st = await sharp(data).stats();
   assert(
     st.channels[0].stdev + st.channels[1].stdev + st.channels[2].stdev > 10,
@@ -178,12 +180,18 @@ try {
       report.games.push(state);
       console.log(id, state.calls, state.triangles, state.back);
     }
-    await sharp({
-      create: { width: 1920, height: 1350, channels: 3, background: "#102033" },
-    })
-      .composite(tiles)
-      .jpeg({ quality: 92 })
-      .toFile("checks/worlds.jpg");
+    if (!process.argv.includes("--memory"))
+      await sharp({
+        create: {
+          width: 1920,
+          height: 1350,
+          channels: 3,
+          background: "#102033",
+        },
+      })
+        .composite(tiles)
+        .jpeg({ quality: 92 })
+        .toFile("checks/worlds.jpg");
   }
   assert.equal(report.errors.length, 0);
   assert.equal(report.network.length, 0);

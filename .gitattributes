@@ -1,0 +1,2 @@
+engine/voxel/*.blood text eol=lf
+*.wasm binary

@@ -1,5 +1,21 @@
 # ROINA ENGINE
 
+**Generation 2 development · `develop`** — [Continue here](HANDOFF.md) · [Agent instructions](AGENTS.md) · [Engine architecture, Blood setup and benchmarks](docs/GEN2.md)
+
+The published hub below follows `main`. This branch adds a Blood/WebAssembly voxel kernel and a bounded worker pool in BlockCraft Infinite. To try it locally, build and open `dist/index.html`, choose **BlockCraft Infinite**, then press the backquote key for worker counters.
+
+```sh
+git clone --branch develop https://github.com/omaquu/roina.git
+cd roina
+npm ci
+npx playwright install chromium
+npm run verify
+```
+
+**Remote agent prompt:** “Use `omaquu/roina` on `develop`, not `main`. Read AGENTS.md and HANDOFF.md, implement the next task, verify it, update the English handoff and prepare a PR against develop. Do not deploy.”
+
+## Published hub
+
 [**Play ROINA in your browser**](https://omaquu.github.io/roina/) · [Gameplay screenshots](docs/worlds.jpg) · [Controls](#quick-start-guide)
 
 Explore 20 playable Three.js prototypes through a single 3D hub. Surf dunes, lead a lane assault, build a supply network or sing paper cranes home. Use a desktop browser with WebGL 2, a keyboard and a mouse.
@@ -64,10 +80,10 @@ For GitHub Pages, push the **source project** to a `roina` repository using the 
 
 `CoreEngine` owns the timer, fixed-step accumulator, input inbox, audio and WebGL renderer. `BaseGame` owns a scene and camera for one session. Subclasses implement `setup`, `step` and `draw`; inherited lifecycle methods control initialization, fixed simulation, presentation, rendering and disposal. Each game is discovered from `src/games/<id>/index.js`. See [BaseGame](src/core/BaseGame.js) and the [Dune Pilgrimage simulation](src/games/dune/sim.js) for an example.
 
-Simulation is intended to be ported at the tick boundary. Keep game rules and RNG outside the scene graph. For a native port, replace state evolution first and feed the same input snapshots to JS and native code, then compare state assertions before replacing rendering. This project contains JavaScript, not a Rust toolchain or an existing WASM binary.
+Simulation is intended to be ported at the tick boundary. Keep game rules and RNG outside the scene graph. For a native port, replace state evolution first and feed the same input snapshots to JS and native code, then compare state assertions before replacing rendering. The first Blood kernel is a separate, stateless terrain job, not a replacement for game rules. Its compiled WASM is versioned for compiler-free builds.
 
 `RenderPipeline` switches between ACES/PMREM, cel edges, low-resolution analog, toy glow and voxel color. Geometry-specific treatments (e.g. voxel batching) are authored at mesh creation, not automatic conversion of arbitrary worlds. `ProceduralFactory` provides terrain, texture and mesh utilities. Audio uses generated oscillators, noise, stereo pan, ambience and an adaptive pulse.
 
 ## Credits
 
-Original ROINA designs. Destination art and mountain backdrop generated with GPT Image, cropped locally as WebP. The portal preview paintings are intentionally illustrative, not gameplay screenshots. No third-party game assets. The observatory reference photos were used for visual comparison only; see `refs/CREDITS.md`. Three.js (MIT), Barlow Condensed and IBM Plex Mono (SIL OFL) notices are included in the HTML. Source-only tooling: Vite, vite-plugin-singlefile, Playwright, Prettier and Sharp.
+Original ROINA designs. Destination art and mountain backdrop generated with GPT Image, cropped locally as WebP. The portal preview paintings are intentionally illustrative, not gameplay screenshots. No third-party game assets. The observatory reference photos were used for visual comparison only; see `refs/CREDITS.md`. Three.js and [Blood](engine/voxel/LICENSE-Blood) (MIT), Barlow Condensed and IBM Plex Mono (SIL OFL) notices are included in the HTML. Source-only tooling: Vite, vite-plugin-singlefile, Playwright, Prettier and Sharp.

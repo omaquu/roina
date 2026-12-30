@@ -39,7 +39,8 @@ try {
     "Frontier after V:",
     (await p.locator("#hud").innerText()).slice(0, 200),
   );
-  await p.screenshot({ path: "checks/outlaw.png" });
+  if (!process.argv.includes("--memory"))
+    await p.screenshot({ path: "checks/outlaw.png" });
   assert.deepEqual(paths, ["/roina/"]);
   assert.deepEqual(errors, []);
   console.log("Pages subpath OK:", paths);

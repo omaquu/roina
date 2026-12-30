@@ -344,6 +344,10 @@ export class CoreEngine {
       const { render, memory } = this.renderer.info;
       el("metrics").textContent =
         `${this.fps.toFixed(0)} FPS   ${render.calls} calls\n${render.triangles.toLocaleString()} triangles\n${memory.geometries} meshes · ${memory.textures} textures\n${this.pipeline.style} · ${this.clock.ticks} ticks`;
+      const jobs = this.game.jobStats;
+      if (jobs)
+        el("metrics").textContent +=
+          `\n${jobs.kernel} · ${jobs.workers} workers\n${jobs.accepted} chunks · ${jobs.stale} stale${jobs.failed ? " · fallback" : ""}`;
     }
   }
   review() {

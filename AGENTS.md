@@ -1,0 +1,22 @@
+# Roina Engine — contributor contract
+
+Work from **develop**. The default GitHub branch is **main** and a push there deploys the public games. Do not push to main, dispatch the Pages workflow, change repo settings, force-push or overwrite another agent's work. A request to develop is not a request to release.
+
+## Start a session from anywhere
+
+1. Read [HANDOFF.md](HANDOFF.md) first, then [the architecture and build notes](docs/GEN2.md). Use English for repo changes. No local chat, special editor or private assets are required.
+2. Start from the latest remote `develop`, not the live site. Check `git status -sb`, `git remote -v`, `git fetch origin` and `git log -5 --oneline origin/develop`. Preserve unrelated edits. If the task is already under review, coordinate before duplicating it.
+3. Use a short-lived branch from `origin/develop` named `feature/r-<number>-<topic>`. Keep one task per PR, **base develop**. Only publish when the owner has authorized it. With no write access, give the owner a patch or fork PR against develop. Never request credentials in chat.
+4. Node 24 (24.14.0 tested), npm and Chromium are sufficient for normal work. Use `npm ci`, `npx playwright install chromium` (Linux CI: `npx playwright install --with-deps chromium`), then `npm run verify`. No Blood compiler is needed unless changing the kernel. If the environment lacks a browser, run unit tests and build, and report browser tests as unverified, not passed.
+
+## Make one change
+
+- Reproduce the problem or add a failing test. Keep simulation independent of Three.js and browser APIs. No renderer object crosses a worker boundary. Retain the non-worker path and single-file offline export. Use existing module boundaries; do not introduce a framework for one feature.
+- Prefer one reusable, removable feature over a game-specific core change. Document the module's inputs, lifetime, dependencies, opt-out and parity checks. Never migrate all games or update the Blood pin as a side effect.
+- Test the **built** file. For shared engine changes also run `npm run qa -- --memory` and `node tools/subpath.mjs --memory`. For GPU changes run `npm run qa:gpu` on a WebGPU device. For worker performance run `npm run bench:voxel` alone. Report the backend and workload; never present a kernel benchmark as FPS.
+
+## End every session
+
+- Update [HANDOFF.md](HANDOFF.md) in the same push, **including partial work**: move finished tasks to History, identify the single next task, give acceptance checks, record date, evidence, limitations, and rollback. Preserve previous history. Update [the design notes](docs/GEN2.md) when a contract changes. Do not make up a final commit hash; use the actual preceding revision, test identifiers or a PR link.
+- Run `npm run verify` and `git diff --check`. Inspect the staged diff. Never commit secrets, machine paths, generated HTML, checks, caches or compiler distributions. The small reviewed `.wasm` and its build manifest are deliberate exceptions. After committing, run `ROINA_BASE=$(git rev-parse origin/develop) node --test tests/handoff.test.js` in a POSIX shell.
+- Fetch again before publishing. If develop advanced, integrate on your branch and re-test; do not rewrite shared history. Report the branch, verified remote commit, checks and next task. Until the PR merges, tell the next agent to use the PR branch if resuming *that* work.
