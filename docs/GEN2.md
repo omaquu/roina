@@ -53,14 +53,18 @@ Only proceed after success. For a toolchain trial, copy both `.blood` files to a
 
 Four workers were 3.29× faster than one on the hybrid path. Four JS workers were faster still. The benchmark excludes browser transfer, worker launch, geometry upload and drawing. Matching index counts are a sanity check; separate byte comparisons in `tests/voxel.test.js` verify reference meshes and edited seams. Do not infer frame rate or universal Blood acceleration from these results.
 
+## R-002 · offline browser streaming
+
+See [the measurements and protocol](STREAMING.md) and [the lab module contract](../tools/stream/README.md). The game does not ship the benchmark. Null worker envelopes and replies without a packet now fail closed into the existing synchronous fallback; an untimed fault probe tests the case on the built HTML. The normal worker width, scheduling and Blood pin are unchanged.
+
 ## Roadmap — proposed, not implemented
 
 | Order | Scope | Exit test |
 |---|---|---|
-| R-002 | Browser streaming comparison | Reproducible route and stall distribution; see handoff |
-| R-003 | Tune scheduling, batch size and backend policy using R-002 | Lower stalls on a second device with identical edits and offline rollback |
-| R-004 | Iron Dominion: port one isolated simulation step | Replay the same seeded inputs in JS, Blood native and WASM, compare state per tick |
-| R-005 | Extract game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
+| R-003 | Try opt-in, bounded refills between draws against the R-002 control | Faster terrain settlement without a frame-tail regression, identical edits and offline rollback; test a second device before changing defaults |
+| R-004 | Iron Dominion: port its persistent sight grid to Blood | Replay the same scouts in JS and WASM, compare all cells per tick and native fixtures; retain the JS fallback |
+| R-005 | Use all 20 games as named, interactive engine tests | Each game explains one specific feature and reports observable evidence from manual play and repeatable input, without changing game rules |
+| SDK | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
 | R-006 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
 | R-007 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |
 | Later | Native jobs, renderer, desktop/Steam, mobile packaging | Real devices and independent build tests per target; retain portable HTML |

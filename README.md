@@ -12,11 +12,15 @@ npx playwright install chromium
 npm run verify
 ```
 
+**Measure streaming in the browser:** after `npm run verify`, run `npm run bench:stream` with other GPU workloads closed. This replays a real BlockCraft input sequence in the built offline game. It compares synchronous JS, one and four Blood workers, and four JS workers. See [R-002: measurements and interpretation](docs/STREAMING.md). The Node-only `bench:voxel` measures a different workload.
+
 **Remote agent prompt:** “Use `omaquu/roina` on `develop`, not `main`. Read AGENTS.md and HANDOFF.md, implement the next task, verify it, update the English handoff and prepare a PR against develop. Do not deploy.”
+
+If your client starts on `main`, explicitly check out `develop` before reading the handoff. No local chat history, Blood compiler or private assets are required for normal development.
 
 ## Published hub
 
-[**Play ROINA in your browser**](https://omaquu.github.io/roina/) · [Gameplay screenshots](docs/worlds.jpg) · [Controls](#quick-start-guide)
+[**Play ROINA in your browser**](https://omaquu.github.io/roina/) · [Gameplay screenshots](docs/worlds.jpg) · [Controls](#controls)
 
 Explore 20 playable Three.js prototypes through a single 3D hub. Surf dunes, lead a lane assault, build a supply network or sing paper cranes home. Use a desktop browser with WebGL 2, a keyboard and a mouse.
 
@@ -41,7 +45,7 @@ For live development, run `npm run dev` in a separate terminal.
 
 QA opens the actual build with networking disabled. `npm run qa -- --hub` limits the pass to the launcher, inspector, audio and render presets. Inspect the PNGs and JSON under `checks/`. The QA sweep checks module startup, rendering, basic inputs, pause/resume, restarting and switching. It does **not** establish completion times or represent full campaign playthroughs.
 
-For GitHub Pages, push the **source project** to a `roina` repository using the `main` branch and select **Settings → Pages → Source → GitHub Actions**. The included Pages workflow builds `dist/` and uploads only the static output. Do not put private keys in the project.
+**Release boundary:** in this repository a push to `main` triggers the Pages workflow. It builds `dist/` and uploads only the static output. Development PRs target `develop`. Test the nested path locally with `node tools/subpath.mjs --memory`; do not publish or change Pages settings as part of a development task.
 
 ## Controls
 
