@@ -1,0 +1,128 @@
+.lab #tune {
+  position: relative;
+}
+.lab #tune.changed {
+  color: var(--mint);
+}
+.lab #tune.changed::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+#settings {
+  width: min(92vw, 530px);
+  max-width: 96vw;
+  max-height: 90vh;
+  padding: clamp(18px, 3.5vw, 36px);
+  background: var(--panel);
+  overflow-y: auto;
+}
+#settings .cap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+#settings h2 {
+  font: 700 clamp(25px, 4vw, 36px) var(--display);
+  letter-spacing: 0.02em;
+  margin: 0;
+}
+#settings p {
+  text-transform: none;
+  letter-spacing: 0;
+  font:
+    400 14px/1.5 system-ui,
+    sans-serif;
+  color: var(--dim);
+  margin: 14px 0 22px;
+}
+#settings label {
+  display: flex;
+  text-transform: none;
+  letter-spacing: 0;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  font:
+    500 15px/1.35 system-ui,
+    sans-serif;
+  gap: 14px;
+  padding: 14px 0;
+  cursor: pointer;
+}
+#settings label:has(:disabled) {
+  color: var(--dim);
+  cursor: default;
+}
+#settings option {
+  color: white;
+  background: var(--panel);
+}
+#settings select {
+  font:
+    500 14px system-ui,
+    sans-serif;
+  color: white;
+  background: #132d36;
+  border: 1px solid #56737b;
+  border-radius: 4px;
+  padding: 9px 5px;
+  width: min(51%, 183px);
+  cursor: pointer;
+}
+#settings input {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  accent-color: var(--mint);
+  margin: 0;
+  cursor: inherit;
+}
+#settings :is(select, input):focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+#settings .actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+#settings .actions button {
+  padding: 0 18px;
+  font-size: 16px;
+  height: 44px;
+}
+@media (max-width: 460px) {
+  .lab #home #full {
+    display: none;
+  }
+  .lab #home .brand::after {
+    display: none;
+  }
+  .lab #home .brand {
+    font-size: 20px;
+  }
+  #settings select,
+  #settings label {
+    font-size: 13px;
+  }
+  #settings .actions button {
+    padding: 0 10px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 365px) {
+  .lab #home .brand {
+    font-size: 0;
+  }
+  .lab #home .brand svg {
+    width: 34px;
+  }
+}

@@ -19,8 +19,10 @@ async function switchAndClose(page, button) {
   const closed = page.workers().map((w) => once(w, "close", { signal }));
   await Promise.all([...closed, page.click(button)]);
 }
+const software =
+  process.platform !== "win32" || process.argv.includes("--software");
 const browser = await chromium.launch(
-  process.platform === "win32" && !process.argv.includes("--software")
+  !software
     ? { channel: "chromium", args: ["--enable-gpu", "--use-angle=d3d11"] }
     : { args: ["--enable-unsafe-swiftshader"] },
 );
@@ -30,11 +32,13 @@ try {
     [mode, false],
     [mode, true],
   ])) {
-    // A single lane needs at least 52 render ticks. Software rasterization on
-    // shared CI is not a speed test; keep all paths and all tile assertions.
+    // A single lane needs at least 52 render ticks (twice per case). Keep the
+    // client and the 14-case matrix intact; reduce only software pixel cost.
     const p = await browser.newPage({
       offline: true,
-      viewport: { width: 576, height: 360 },
+      viewport: software
+        ? { width: 320, height: 200 }
+        : { width: 576, height: 360 },
     });
     p.setDefaultTimeout(60000);
     const errors = [];
@@ -84,14 +88,24 @@ try {
       });
     await p.goto(
       pathToFileURL(html).href +
-        "?qa&game=block&jobs=" +
+        "?qa&game=block&lab=0&jobs=" +
         (mode === "js" ? "4&kernel=js" : mode) +
         (refill ? "&refill=1" : ""),
     );
     await p.waitForFunction(() => window.roina?.game.tiles?.size === 61, null, {
       timeout: 60000,
     });
-    const info = await p.evaluate(() => roina.game.jobStats);
+    const info = await p.evaluate(() => {
+      if (
+        roina.lab ||
+        roina.canvas.requestPointerLock ||
+        !roina.renderer.info.render.triangles
+      )
+        throw Error(
+          "Expected the full game viewport without instruments or cursor capture",
+        );
+      return roina.game.jobStats;
+    });
     console.log(mode, refill ? "candidate" : "control", JSON.stringify(info));
     assert.ok(info, "no terrain job diagnostics");
     assert.equal(info.policy, healthy ? (refill ? "refill" : "draw") : "sync");

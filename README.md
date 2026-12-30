@@ -2,7 +2,7 @@
 
 **Generation 2 development · `develop`** — [Continue here](HANDOFF.md) · [Agent instructions](AGENTS.md) · [Engine architecture, Blood setup and benchmarks](docs/GEN2.md)
 
-The published hub below follows `main`. On `develop`, build and open `dist/index.html` to try **BlockCraft Infinite** (voxel mask and bounded terrain workers) or **Iron Dominion** (visibility and map memory). Both use pinned Blood/WebAssembly kernels with JS alternatives. Press backquote for the actual backend and counters.
+**[Play the 20 engine tests](docs/LAB.md).** Build `develop`, then open `dist/index.html` directly in a desktop browser. Click **EN** for English. Choose **Try it yourself** to play, **Run example** to see a repeatable demonstration, or **Run all 20** for a complete offline pass and a downloadable JSON report. Each test names one feature, gives the controls and checks what actually happened in the game. The published site below follows `main`, not this development branch.
 
 ```sh
 git clone --branch develop https://github.com/omaquu/roina.git
@@ -11,6 +11,8 @@ npm ci
 npx playwright install chromium
 npm run verify
 ```
+
+**Verify the playable tests:** `npm run qa:lab` runs the full offline tour on real controls, `npm run qa:lab -- --tour-only --js` exercises the JS alternative, and `npm run qa:lab-layout` checks both languages. Read [the test catalog](docs/LAB.md) for all 20 pass conditions and [Trial API 1](engine/lab/README.md) to add another. Press backquote for the [rolling frame meter](engine/pacing/README.md) and actual backends. Append `?lab=0` to disable the test layer without changing the game rules.
 
 **Measure streaming in the browser:** after `npm run verify`, run `npm run bench:stream` with other GPU workloads closed. This replays a real BlockCraft input sequence in the built offline game. It compares synchronous JS, one and four Blood workers, and four JS workers. See [R-002: measurements and interpretation](docs/STREAMING.md). The Node-only `bench:voxel` measures a different workload.
 
@@ -53,7 +55,7 @@ QA opens the actual build with networking disabled. `npm run qa -- --hub` limits
 
 ## Controls
 
-- Left/right or A/D rotates the observatory. Click a portal or thumbnail to select, click again or press Enter to play. **All games** launches directly.
+- Left/right or A/D rotates the observatory. Click a portal or thumbnail to select, click again or press Enter to play. **All tests** (development) or **All games** (published hub) launches directly.
 - In a world, follow the HUD. Use a keyboard and mouse. Click the canvas to capture mouse look in supporting games. Esc releases the pointer; P pauses. The pause menu provides restart and return to hub. Switching games starts a new session.
 - M toggles audio. A click/key unlocks Web Audio. Optional spoken lines use an installed local English Web Speech voice; no downloaded narration. When speech is unavailable, use visual prompts.
 - Backquote opens the developer inspector. Its free camera suspends simulation: drag to look, WASD to move, Q/E to descend or ascend, Shift for speed. Uncheck it to resume. Pipeline selection affects rendering, not the underlying simulation. The weather slider grades atmospheric haze; game-specific weather may also run.

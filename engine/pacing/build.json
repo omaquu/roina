@@ -1,0 +1,23 @@
+{
+  "blood": "0.0.28",
+  "llvm": "20.1.8",
+  "host": "Windows x64",
+  "abi": 1,
+  "sha256": {
+    "package.blood": "3b1af43fadff538023da8bc021e23cd476d6f49c162483774c3e837c9d4a6f2c",
+    "pacing.blood": "623907f6e7d910272b34ae6862b699fccc2e92d4f6ba4c4a9f7f168873358690",
+    "pacing.wasm": "136977f2e42457118f177fbd39824d3074d4403a60426fb60f7e80a3fba9731b"
+  },
+  "toolchainSha256": {
+    "blood.exe": "e2a1d678905cff4d0b4b49f8431a51142958643cea372db82a0faef96617b911",
+    "clang.exe": "57e32b1ea2456f12f97bf802453171bbff12d56b2c486b4eca0c75343c0cda2c",
+    "wasm-ld.exe": "6590ac0122cd5e11fcd05cc9cd5b7ad01cb89961487b9b81c4330fb59abcb5d9",
+    "lld-link.exe": "6590ac0122cd5e11fcd05cc9cd5b7ad01cb89961487b9b81c4330fb59abcb5d9"
+  },
+  "checks": {
+    "blood check": "ok: check",
+    "blood lint": "ok: 0 lint findings",
+    "blood test --engine native": "ok listed=0 picked=6 executed=6 passed=6 failed=0 skipped=0 refused=0"
+  },
+  "build": "blood build pacing --target wasm32-unknown --emit cdylib --release -o pacing.wasm"
+}

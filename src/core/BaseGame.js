@@ -53,7 +53,7 @@ export class BaseGame {
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(
       55,
-      innerWidth / innerHeight,
+      engine.aspect ?? innerWidth / innerHeight,
       0.06,
       900,
     );
@@ -152,8 +152,8 @@ export class BaseGame {
       this.html = html;
     }
   }
-  fixedUpdate(dt) {
-    this.step(dt, this.input);
+  fixedUpdate(dt, controls = this.input) {
+    this.step(dt, controls);
   }
   update(dt) {
     this.t += dt;

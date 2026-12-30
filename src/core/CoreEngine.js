@@ -5,6 +5,7 @@ import { AudioEngine } from "./AudioEngine.js";
 import { RenderPipeline, styles } from "./RenderPipeline.js";
 import { catalog } from "../catalog.js";
 import { Hub } from "../Hub.js";
+import { GameLab } from "../lab/lab.js";
 const el = (id) => document.getElementById(id);
 const hub = { id: "hub", title: "Portal Hub", style: "pbr", index: -1 };
 const params = new URLSearchParams(location.search);
@@ -19,6 +20,7 @@ export class CoreEngine {
   controller = new AbortController();
   constructor(games) {
     this.games = games;
+    this.options = new URLSearchParams(params);
     this.reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.hud = el("hud");
     this.canvas = el("screen");
@@ -36,16 +38,21 @@ export class CoreEngine {
     this.timer = new T.Timer();
     this.timer.connect(document);
     if (params.get("hud") === "0") el("interface").hidden = true;
+    if (params.get("lab") !== "0" && params.get("hud") !== "0")
+      this.lab = new GameLab(this, catalog, params);
     this.bind();
-    this.switch(
-      this.games.has(params.get("game")) ? params.get("game") : "hub",
-    );
+    if (this.lab && params.get("demo") === "all") this.lab.runAll();
+    else
+      this.switch(
+        this.games.has(params.get("game")) ? params.get("game") : "hub",
+        params.get("demo") === "1" ? "demo" : "manual",
+      );
     if (params.has("qa")) window.roina = this;
     if (params.has("cam") || params.get("hud") === "0") this.review();
     this.renderer.setAnimationLoop(() => this.frame());
   }
   get library() {
-    return el("grid").open;
+    return el("grid").open || el("scoreboard").open || el("settings").open;
   }
   on(o, name, fn) {
     o.addEventListener(name, fn, { signal: this.controller.signal });
@@ -93,17 +100,7 @@ export class CoreEngine {
       )
         this.canvas.requestPointerLock?.()?.catch(() => {});
     });
-    this.on(window, "resize", () => {
-      const ar = innerWidth / innerHeight;
-      for (const c of [this.game.camera, this.free])
-        if (c) {
-          c.aspect = ar;
-          c.updateProjectionMatrix();
-        }
-      this.renderer.setSize(innerWidth, innerHeight, false);
-      this.pipeline.resize();
-      if (this.atHub) this.rail();
-    });
+    this.on(window, "resize", () => this.resize());
     this.on(document, "visibilitychange", () => {
       this.input.reset();
       if (document.hidden) {
@@ -122,10 +119,20 @@ export class CoreEngine {
       else await document.documentElement.requestFullscreen?.().catch(() => {});
     });
     click("pause", () => this.pause(true));
-    click("homeBtn", () => this.switch("hub"));
+    const home = () => (this.lab ? this.lab.exit() : this.switch("hub"));
+    click("homeBtn", home);
     click("resume", () => this.pause(false));
-    click("retry", () => this.switch(this.game.meta.id));
-    click("back", () => this.switch("hub"));
+    click("retry", () =>
+      this.switch(
+        this.game.meta.id,
+        this.lab?.suite
+          ? "batch"
+          : this.lab?.trial?.example
+            ? "demo"
+            : "manual",
+      ),
+    );
+    click("back", home);
     this.on(el("menu"), "cancel", (e) => {
       e.preventDefault();
       this.pause(false);
@@ -166,6 +173,28 @@ export class CoreEngine {
     this.on(window, "pagehide", (e) => {
       if (!e.persisted) this.dispose();
     });
+  }
+  resize(switching = false) {
+    const w = Math.max(1, this.canvas.clientWidth),
+      h = Math.max(1, this.canvas.clientHeight);
+    this.input.resize();
+    this.aspect = w / h;
+    if (!switching) {
+      for (const c of [this.game.camera, this.free])
+        if (c) {
+          c.aspect = this.aspect;
+          c.updateProjectionMatrix();
+        }
+      // An aspect-dependent orbit must agree with the projection before the
+      // next input sample, not just once the next draw has finished.
+      this.game.viewportChanged?.();
+      if (this.atHub) this.rail();
+    }
+    if (this.width === w && this.height === h) return;
+    this.width = w;
+    this.height = h;
+    this.renderer.setSize(w, h, false);
+    this.pipeline.resize();
   }
   weather() {
     this.game.environment(+el("day").value, +el("weather").value);
@@ -217,6 +246,7 @@ export class CoreEngine {
     b.innerHTML = `<img alt="" src="${m.image}"><span>${m.number}</span>${m.title}`;
     b.setAttribute("aria-label", m.title);
     b.dataset.game = m.id;
+    this.lab?.view.card(b, full);
     b.onclick = () => {
       b.blur();
       if (full) {
@@ -250,6 +280,7 @@ export class CoreEngine {
     this.selected = m.index;
     el("genre").textContent = m.genre;
     el("blurb").textContent = m.blurb;
+    this.lab?.view.select(m);
     el("title").textContent = m.title;
     el("title").className =
       m.title.length > 20 ? "small" : m.title.length > 15 ? "long" : "";
@@ -264,7 +295,7 @@ export class CoreEngine {
         { duration: 240 },
       );
   }
-  switch(id) {
+  switch(id, mode = "manual") {
     const meta = id === "hub" ? hub : catalog.find((m) => m.id === id);
     const Class = id === "hub" ? Hub : this.games.get(id);
     if (!Class) throw new Error("Missing game module " + id);
@@ -282,6 +313,8 @@ export class CoreEngine {
     el("grid").close();
     el("home").hidden = !this.atHub;
     el("quick").hidden = this.atHub;
+    this.lab?.layout(this.atHub);
+    this.resize(true);
     el("travel").value = id;
     el("pipeline").value = meta.style;
     el("free").checked = false;
@@ -294,11 +327,14 @@ export class CoreEngine {
     this.game = new Class(this, meta);
     this.game.init();
     this.game.update(0);
+    this.lab?.enter(this.game, mode);
     this.timer.reset();
     this.audio.sfx(this.atHub ? "click" : "chime");
   }
   pause(value) {
-    if (this.atHub || (!value && this.game.s?.result)) return;
+    const terminal =
+      !!this.game?.s?.result && !(this.lab?.hold && this.lab.suite);
+    if (this.atHub || (!value && terminal)) return;
     this.paused = value;
     this.input.reset();
     if (!value) {
@@ -314,7 +350,8 @@ export class CoreEngine {
       result === "win" ? "Victory" : result === "loss" ? "Defeat" : "Paused";
     el("subtitle").textContent = this.game.meta.title;
     el("summary").textContent = result ? summary || "" : "";
-    el("resume").hidden = !!result;
+    this.lab?.pause(result);
+    el("resume").hidden = terminal;
     el("menu").showModal();
     if (result) this.audio.sfx(result);
     else this.audio.ctx?.suspend().catch(() => {});
@@ -325,21 +362,25 @@ export class CoreEngine {
     const elapsed = Math.max(0, this.timer.getDelta());
     const dt = Math.min(0.12, elapsed) * this.scale;
     if (elapsed > 0) this.fps += (Math.min(300, 1 / elapsed) - this.fps) * 0.06;
-    if (!this.paused) {
+    if (!this.paused && !this.lab?.hold) {
       this.clock.advance(dt, (step) => {
+        let proceed = true;
         if (this.free) this.flyStep(step);
+        else if (this.lab?.trial) proceed = this.lab.step(this.game, step);
         else this.game.fixedUpdate(step);
         this.input.consume();
-        return !this.request && !this.game.s?.result;
+        return proceed && !this.request && !this.game.s?.result;
       });
       if (this.request) this.switch(this.request);
       this.game.update(dt);
       if (this.override) this.weather();
       const s = this.game.s;
       this.audio.update(s.intensity ?? (s.hp < 30 ? 0.8 : 0.2));
-      if (s.result) this.pause(true);
     }
     this.game.render(dt);
+    this.lab?.afterDraw(dt);
+    if (!this.paused && this.game.s.result && !this.lab?.suite)
+      this.pause(true);
     if (!el("dev").hidden) {
       const { render, memory } = this.renderer.info;
       el("metrics").textContent =

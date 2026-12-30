@@ -1,22 +1,33 @@
 # Roina Engine · development handoff
 
-**Branch:** `develop` · **Checkpoint:** Generation 2 / R-004 · **Updated:** 2026-12-30
+**Branch:** `develop` · **Checkpoint:** Generation 2 / R-005 · **Updated:** 2026-12-30
 
 Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
 
-The user wants the 20 prototypes to be **playable engine tests**, not 20 unrelated content projects. Each should explain one distinct capability, let the player try it and show the actual result. Keep the existing rules. The next steps in [the roadmap](docs/GEN2.md) pair the scheduler work with a real Blood visibility kernel and reusable game probes.
+The 20 prototypes are [playable engine tests](docs/LAB.md), not 20 unrelated content projects. The first example now needs to go deeper: a player should see and measure what the sand does, not just how high they climbed.
 
-## Next task: R-005 — turn the 20 prototypes into playable engine tests
+## Next task: R-006 — Dune Pilgrimage, yielding sand and sunlight
 
-Read `src/catalog.js`, `src/core/CoreEngine.js`, `src/core/Input.js` and the real game adapters. Give each existing portal its own feature, short controls and visible evidence. Do not fork the rules into scripted mock-ups. Add a reusable, opt-out Blood frame-interval analyzer, not a second render loop. The deep measurement tools must still be able to run without the test bar.
+Use the existing `src/games/dune/sim.js` and [Trial API](engine/lab/README.md). Add a reusable Blood module for sand compressed by actual foot contacts, leaving a hollow and a rim, then moving downhill. Show this with a new articulated explorer, an inspectable camera, view-dependent micro-relief and day lighting controls. Preserve the nine realms, surfing, flight, checkpoints and the other 19 games. Use a separate feature branch off this checkpoint. Check for work in progress first.
 
 ## Acceptance
 
-- All 20 games: explain the tested feature in Finnish and English before launching and while playing. Show results from the real simulation in both manual play and repeatable fixed-tick examples. Include positive and negative tests; idling or pressing the right button without an outcome must not pass.
-- Run all examples in one session, one game at a time. Support cancellation, restart, resume, replay and a local machine-readable report. Verify projection when the test viewport changes. Verify game disposal, worker shutdown, a JS-only run, blocked WASM and the original full-size game viewport with the lab disabled. No native pointer lock in automation.
-- Require a pinned Blood source, manifest, native tests and actual WASM vs JS parity for the interval meter. Clearly identify scope and actual backend. Verify with `npm run verify`, a full offline example tour, `npm run qa -- --memory`, `node tools/subpath.mjs --memory` and the GPU probe. Keep the scheduler opt-in. No deployment.
+- Show real, persistent world-space deformation, not a decal. Verify conservation, slope direction, no airborne or idle stamps, fresh sector and retry, bounded storage and native / WASM / JS parity. Test a blocked compiler runtime and failed calls. Keep the pin and existing fallbacks.
+- Measure changes under the actual boots. Independently disable parallax and relief to distinguish pixel depth from physical displacement. Compare equivalent poses under changing directional light and check the shadow follows the performer. Capture the packaged result, not a concept render.
+- Test the real 20-game batch, inputs and memory, `npm run verify`, `npm run qa -- --memory`, `npm run qa:lab-layout`, `node tools/subpath.mjs --memory`, and `npm run qa:gpu`. No native pointer lock in automation. No change to scheduling defaults or public deployment.
 
 ## Verified
+
+R-005 starts at `c0779db`. All 20 game adapters have distinct Finnish and English controls and observations. Open the built HTML and use **Näytä koe** / **Run example** on a portal, or **Aja kaikki 20** / **Run all 20**. Use **Results → Save JSON** to share measurements. The [interactive guide](docs/LAB.md) covers every test, override and limitation.
+
+- The [Blood frame meter](engine/pacing/README.md) passed native check, lint and six fixtures with 0.0.28 / LLVM 20.1.8. Its 4,747-byte release rebuilt byte-identically. The real WASM matched JS on every window length 1–240 and rolling samples. The bridge checks exact ranks, peak, elapsed time and threshold counts, not just plausible ordering. Pauses and free camera do not inflate the recorded intervals.
+
+- `npm run verify`: 303 Node tests passed with no skips. Hardware and software Chromium passed the 14 worker cases and a real manual trial via the offline HTML. The hidden-terrain negative test and all three sight paths passed on the hardware run. BlockCraft and Iron now read the same in-session compute choices as the meter.
+- Regression cases include scripted world clicks through camera resize, free camera input and pause during the final hold. An adapter failure cannot inherit another game's pass. Tests distinguish discoveries made after a rover order, actual distant spell damage, a buffered jump on landing and the exact six-slot ore returning to the same case.
+- All 20 examples passed on Chromium (Blood, then forced JS + refill) and Firefox (Blood). Each used the ordinary game, no QA port. The visible result and exported row agreed for every example. Chromium observed worker teardown. Firefox logged 33 WebGL warnings including lazy cubemap initialization, but no errors or context loss. Tested the two lab languages across 13 viewport cases and verified stop, restart, manual takeover and blocked WASM separately.
+- The 20-route hardware QA on an RTX 4090 returned to 49 geometries / 10 textures after every exit, across five rendering styles, without console warnings, errors or network requests. The `/roina/` subpath served one request. The independent WebGPU comparison matched all 10,976 values. Tested HTML SHA-256: `5ab140f139b9461a749e040c864821581df23050d88615790b0370b087d764cf`.
+
+**Earlier baseline · R-004**
 
 R-004 starts at `7a26bbc`. [Sight](engine/sight/README.md) runs in Iron Dominion and is independent of its camera, gameplay and Three.js. Open the built file with `?game=iron`, send the rovers east with a right-click, then inspect **Sight** with backquote. Visible cells become explored when the squad leaves. The inspector reports the real path and successful Blood calls, not just a setting.
 
@@ -56,13 +67,15 @@ R-002 starts at `develop` revision `d0463fb`. The [streaming lab](tools/stream/R
 
 ## Limitations
 
-Blood computes the voxel face mask and the sight grid. The grid models radius, not walls or raycast occlusion. JS builds columns and greedy quads; Three.js still renders. The pool is bounded, not a native work-stealing scheduler. No standalone SDK, Rapier integration, ocean renderer, automatic upgrade bot, Steam or mobile export yet. Smoke tests are not full playthroughs. CI does not establish hardware performance.
+Blood computes the voxel face mask, the sight grid and frame statistics. The grid models radius, not wall occlusion. JS builds columns and greedy quads; Three.js still renders. The pool is bounded, not a native work-stealing scheduler. A passed interaction does not certify a complete game or every renderer. The individual game HUDs still use their original English text. Test controls target a desktop keyboard and mouse. No standalone SDK, Rapier integration, ocean renderer, automatic upgrade bot, Steam or mobile export yet. CI does not establish hardware performance.
 
 ## Rollback
 
-Use `?game=iron&kernel=js` for JS sight. Use `?game=block&jobs=0` for synchronous terrain or `?game=block&jobs=4&kernel=js` for JS workers. Remove `refill=1` for the standard scheduler. No save migration. To reproduce R-003, use a separate checkout at `7a26bbc` and rebuild. `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
+Use `?lab=0` for the full-size game viewport without the test layer, `?profile=0` to disable just the frame meter, or `?kernel=js` to select JS computation. `?game=block&jobs=0` selects synchronous terrain; `?game=block&jobs=4&kernel=js` uses JS workers. Remove `refill=1` for the standard scheduler. No save migration. To reproduce R-004, use a separate checkout at `c0779db` and rebuild. `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
 
 ## History
+
+- **2026-12-30 · R-005** — 20 playable tests, a reusable input tape and results ledger, in-game settings, and verified Blood frame percentiles. Next: R-006, a physical sand and lighting showcase in Dune Pilgrimage.
 
 - **2026-12-30 · R-004** — Portable Blood visibility in Iron Dominion, JS fallback, native replay, fog shader readback and terminal-state fixes. Next: R-005, the interactive engine lab.
 

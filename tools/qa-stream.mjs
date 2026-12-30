@@ -24,8 +24,14 @@ try {
     for (let z = -4; z <= 4; z++)
       if (Math.hypot(x, z) <= 4.4) keys.push(`${x},${z}`);
   await page.addInitScript(installReplay, keys);
+  await page.addInitScript(() =>
+    Object.defineProperty(Element.prototype, "requestPointerLock", {
+      value: undefined,
+      writable: false,
+    }),
+  );
   await page.goto(
-    `${pathToFileURL("dist/index.html").href}?qa&game=block&jobs=0`,
+    `${pathToFileURL("dist/index.html").href}?qa&game=block&lab=0&jobs=0`,
   );
   await page.waitForFunction(
     () => window.__roinaStream?.cold.completeMs || window.__roinaStream?.error,

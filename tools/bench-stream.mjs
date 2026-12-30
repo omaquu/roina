@@ -251,7 +251,10 @@ async function measure(mode) {
       }),
     );
     await page.addInitScript(installReplay, plan.spawnKeys);
-    await page.goto(`${pathToFileURL(html).href}?qa&game=block&${mode.query}`);
+    await page.goto(
+      `${pathToFileURL(html).href}?qa&game=block&lab=0&${mode.query}`,
+    );
+    assert.equal(await page.evaluate(() => !!roina.lab), false);
     await page.waitForFunction(
       () =>
         window.__roinaStream?.error || window.__roinaStream?.cold.completeMs,

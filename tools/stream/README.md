@@ -1,6 +1,6 @@
 # R-002 / R-003: browser streaming measurement contract
 
-This lab must observe the checked-in game, not change its scheduler, its defaults, the Blood binary or its renderer. Run headless Playwright, one offline `file:` page at a time against the same `dist/index.html` bytes with `?qa&game=block`. Modes: `jobs=0`, `jobs=1`, `jobs=4`, `jobs=4&kernel=js`. Separate cold document startup from repeated warm routes. This is not a GPU execution timer or a monitor presentation trace. Do not equate reserved worker capacity with work performed.
+This lab must observe the checked-in game, not change its scheduler, its defaults, the Blood binary or its renderer. Run headless Playwright, one offline `file:` page at a time against the same `dist/index.html` bytes with `?qa&game=block&lab=0` to keep the full drawing viewport and disable the interactive meter. Modes: `jobs=0`, `jobs=1`, `jobs=4`, `jobs=4&kernel=js`. Separate cold document startup from repeated warm routes. This is not a GPU execution timer or a monitor presentation trace. Do not equate reserved worker capacity with work performed.
 
 With `--compare-refill`, insert `&refill=1` after each worker control for a total of seven modes. `--reverse` reverses the entire list. Each comparison uses the unmodified game with only the documented query options, not a harness replacement for the scheduler. See [R-003](../../docs/REFILL.md).
 
