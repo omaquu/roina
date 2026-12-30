@@ -1,0 +1,137 @@
+namespace anime
+
+// Loft ABI 1. Three disjoint slices. Rows are [y, rx, rz, cx, cz] in metres.
+// The host supplies [sin, cos] pairs including the seam, in drawing order.
+@export("roina_loft")
+pub fn loft(rows: [f64], circle: [f64], mut positions: [f64]) -> u32 {
+    if rows.len() < 10 || rows.len() > 640 || rows.len() % 5 != 0 { return 0 }
+    if circle.len() < 18 || circle.len() > 258 || circle.len() % 2 != 0 { return 0 }
+    let rings = rows.len() / 5
+    let stride = circle.len() / 2
+    let count = rings * stride
+    if positions.len() != count * 3 { return 0 }
+
+    // Validate both complete inputs before writing even the first vertex.
+    for i in 0u64..rings {
+        let base = i * 5
+        for k in 0u64..5 {
+            let value = rows[base + k]
+            if !std.f64.is_finite(value) || std.f64.abs(value) > 10.0 { return 0 }
+        }
+        if i > 0 && rows[base] <= rows[base - 5] { return 0 }
+        let rx = rows[base + 1]
+        let rz = rows[base + 2]
+        if rx <= 0.0 || rx > 3.0 || rz <= 0.0 || rz > 3.0 { return 0 }
+    }
+    for j in 0u64..stride {
+        let s = circle[j * 2]
+        let c = circle[j * 2 + 1]
+        if !std.f64.is_finite(s) || !std.f64.is_finite(c) { return 0 }
+        if std.f64.abs(s * s + c * c - 1.0) > 0.000001 { return 0 }
+    }
+
+    for i in 0u64..rings {
+        let base = i * 5
+        let y = rows[base]
+        let rx = rows[base + 1]
+        let rz = rows[base + 2]
+        let cx = rows[base + 3]
+        let cz = rows[base + 4]
+        for j in 0u64..stride {
+            let k = (i * stride + j) * 3
+            positions[k] = cx + rx * circle[j * 2]
+            positions[k + 1] = y
+            positions[k + 2] = cz + rz * circle[j * 2 + 1]
+        }
+    }
+    count.to_u32()
+}
+
+test "asymmetric rings preserve host order, centre offsets and the duplicate seam" {
+    let rows: [f64] = [-1.0, 2.0, 3.0, 1.0, -2.0, 0.5, 0.5, 1.0, -1.0, 2.0]
+    let circle: [f64] = [0.0, -1.0, -0.6, -0.8, -1.0, 0.0, -0.6, 0.8, 0.0, 1.0, 0.6, 0.8, 1.0, 0.0, 0.6, -0.8, 0.0, -1.0]
+    let p: Vec<f64> = Vec.filled(54, 99.0)
+    assert loft(rows, circle, mut p) == 18
+    assert p[0] == 1.0 && p[1] == -1.0 && p[2] == -5.0
+    assert p[6] == -1.0 && p[7] == -1.0 && p[8] == -2.0
+    assert p[24] == 1.0 && p[25] == -1.0 && p[26] == -5.0
+    assert p[39] == -1.0 && p[40] == 0.5 && p[41] == 3.0
+    assert p[45] == -0.5 && p[46] == 0.5 && p[47] == 2.0
+    assert p[51] == -1.0 && p[52] == 0.5 && p[53] == 1.0
+}
+
+test "maximum rows and segments reach the final vertex" {
+    let rows: Vec<f64> = Vec.filled(640, 1.0)
+    let circle: Vec<f64> = Vec.filled(258, 0.0)
+    let p: Vec<f64> = Vec.filled(49536, 99.0)
+    for i in 0u64..128 { rows[i * 5] = i.to_f64() / 16.0 }
+    for j in 0u64..129 { circle[j * 2 + 1] = -1.0 }
+    assert loft(rows, circle, mut p) == 16512
+    assert p[49533] == 1.0 && p[49534] == 7.9375 && p[49535] == 0.0
+}
+
+test "partial input records and wrong output lengths cannot change positions" {
+    let rows: [f64] = [0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0]
+    let partial: Vec<f64> = Vec.filled(11, 1.0)
+    partial[0] = 0.0
+    let circle: Vec<f64> = Vec.filled(18, 0.0)
+    let odd: Vec<f64> = Vec.filled(19, 0.0)
+    for i in 0u64..9 {
+        circle[i * 2] = 1.0
+        odd[i * 2] = 1.0
+    }
+    let p: Vec<f64> = Vec.filled(54, 29.0)
+    let short: Vec<f64> = Vec.filled(53, 29.0)
+    let extra: Vec<f64> = Vec.filled(55, 29.0)
+    assert loft(partial, circle, mut p) == 0
+    assert loft(rows, odd, mut p) == 0
+    assert loft(rows, circle, mut short) == 0
+    assert loft(rows, circle, mut extra) == 0
+    for i in 0u64..54 { assert p[i] == 29.0 }
+    for i in 0u64..53 { assert short[i] == 29.0 }
+    for i in 0u64..55 { assert extra[i] == 29.0 }
+}
+
+test "invalid final row rejects all rings before writes" {
+    let rows: Vec<f64> = Vec.filled(10, 1.0)
+    let circle: Vec<f64> = Vec.filled(18, 0.0)
+    for i in 0u64..9 { circle[i * 2] = 1.0 }
+    let p: Vec<f64> = Vec.filled(54, -19.0)
+    assert loft(rows, circle, mut p) == 0
+    rows[5] = -2.0
+    assert loft(rows, circle, mut p) == 0
+    rows[5] = 10.001
+    assert loft(rows, circle, mut p) == 0
+    rows[5] = 10.0
+    for k in 6u64..8 {
+        rows[k] = 0.0
+        assert loft(rows, circle, mut p) == 0
+        rows[k] = -1.0
+        assert loft(rows, circle, mut p) == 0
+        rows[k] = 3.001
+        assert loft(rows, circle, mut p) == 0
+        rows[k] = 3.0
+    }
+    rows[8] = 10.001
+    assert loft(rows, circle, mut p) == 0
+    rows[8] = 0.0
+    rows[9] = -10.001
+    assert loft(rows, circle, mut p) == 0
+    for i in 0u64..54 { assert p[i] == -19.0 }
+    rows[9] = -10.0
+    assert loft(rows, circle, mut p) == 18
+}
+
+test "unit tolerance includes the last pair without imposing seam or winding" {
+    let rows: [f64] = [-10.0, 1.0, 1.0, 0.0, 0.0, 10.0, 1.0, 1.0, 0.0, 0.0]
+    let circle: Vec<f64> = Vec.filled(18, 0.0)
+    for i in 0u64..8 { circle[i * 2] = 1.0 }
+    let p: Vec<f64> = Vec.filled(54, 77.0)
+    assert loft(rows, circle, mut p) == 0
+    circle[17] = 1.000002
+    assert loft(rows, circle, mut p) == 0
+    for i in 0u64..54 { assert p[i] == 77.0 }
+    circle[17] = 1.0000004
+    assert loft(rows, circle, mut p) == 18
+    assert p[51] == 0.0 && p[52] == 10.0 && p[53] == 1.0000004
+}

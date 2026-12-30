@@ -29,8 +29,12 @@ const licensePlugin = {
     );
   },
 };
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: "./",
   plugins: [licensePlugin, viteSingleFile()],
-  build: { target: "es2022", assetsInlineLimit: 10000000 },
-});
+  build: {
+    target: "es2022",
+    assetsInlineLimit: 10000000,
+    ...(mode === "atelier" ? { rollupOptions: { input: "atelier.html" } } : {}),
+  },
+}));

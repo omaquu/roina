@@ -81,6 +81,10 @@ The [test bar](../src/lab/lab.css) lives outside the gameplay viewport. The WebG
 
 Each new consumer can import the numerical layer without Three.js, borrow a compiled module and own a new instance, or select the JS equivalent. Code that wants only terrain deformation need not include the slide or camera. Current commits pin WASM at build time; a binary does not become an automatic dependency in another game. With `?game=dune&kernel=js` the ordinary controls still work. With `sand=0` marks are suspended but downhill acceleration remains active. **Backquote** and the test report distinguish completed Blood steps from requested options. See [the terrain](../engine/sand/build.json) and [slide](../engine/descent/build.json) manifests. Native route replay and candidate commands are documented per package.
 
+## R-007A · procedural avatar editor
+
+[Anime Atelier](ATELIER.md) is a separate build, not a game dependency. The optional [Blood loft ABI](../engine/anime/anime.blood) produces positions from typed rings. Schema-1 recipes, a Three.js adapter, custom face shader and procedural poses belong to the consumer layer. Do not import the editor into a game. A game adapter and removable Forge packaging are next.
+
 ## Roadmap — proposed, not implemented
 
 | Order | Scope | Exit test |

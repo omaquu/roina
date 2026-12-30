@@ -26,6 +26,7 @@ test("remote handoff has a concrete next task, evidence and a fallback", () => {
     "docs/REFILL.md",
     "docs/LAB.md",
     "docs/DUNE.md",
+    "docs/ATELIER.md",
     "engine/sand/README.md",
     "engine/descent/README.md",
     "engine/lab/README.md",
