@@ -1,4 +1,8 @@
 import { BaseGame } from "../../core/BaseGame.js";
+import { createVision, layout, rows } from "./vision.js";
+import { embeddedModule } from "../../../engine/blood/embedded.js";
+import { makeSight } from "../../../engine/sight/kernel.js";
+import sightBytes from "../../../engine/sight/sight.wasm?url&inline";
 import * as T from "three";
 import { Art, sound } from "../legends/art.js";
 import { hud, btn, meter, radar, dot } from "../legends/hud.js";
@@ -15,6 +19,7 @@ import {
   valid,
   names,
 } from "./sim.js";
+const sightModule = embeddedModule(sightBytes);
 const charcoal = 0x293848,
   steel = 0x708094,
   bone = 0xf5ebca,
@@ -268,7 +273,9 @@ function rover(p, a, selected) {
 }
 export default class extends BaseGame {
   setup() {
-    this.s = create();
+    const js = new URLSearchParams(location.search).get("kernel") === "js";
+    this.sight = createVision(js ? null : () => makeSight(sightModule()));
+    this.s = create(undefined, this.sight.update);
     this.world({
       fog: 0xffca9b,
       density: 0.005,
@@ -279,9 +286,9 @@ export default class extends BaseGame {
     this.p = new Art(this);
     this.p.camera(this.s.cam, 17, yaw, 1.05);
     const tex = (this.fog = new T.DataTexture(
-      new Uint8Array(48 * 34),
-      48,
-      34,
+      new Uint8Array(layout.width * rows),
+      layout.width,
+      rows,
       T.RedFormat,
     ));
     tex.minFilter = tex.magFilter = T.LinearFilter;
@@ -314,7 +321,7 @@ export default class extends BaseGame {
           );
         })
         .map((a) => a.id);
-    sound(this, simulate, dt, i, this.ground(i), box);
+    sound(this, simulate, dt, i, this.ground(i), box, this.sight.update);
   }
   draw() {
     const { s, p, input: i } = this;
@@ -324,10 +331,14 @@ export default class extends BaseGame {
     }
     p.camera(s.cam, s.height, yaw, 1.05);
     p.begin();
-    const a = this.fog.image.data;
-    for (let j = 0; j < a.length; j++)
-      a[j] = s.t < 0.18 ? 0 : [255, 134, 0][s.history[j]];
-    this.fog.needsUpdate = true;
+    // No all-visible flash at startup. Only re-upload changed simulation steps.
+    if (this.uploaded !== this.sight.steps) {
+      const a = this.fog.image.data;
+      for (let j = 0; j < a.length; j++)
+        a[j] = s.history[j] === 2 ? 0 : s.history[j] === 1 ? 134 : 255;
+      this.fog.needsUpdate = true;
+      this.uploaded = this.sight.steps;
+    }
     for (const b of s.units)
       if (b.side < 0 || seen(s, b))
         b.fixed ? foundry(p, b, s.t) : rover(p, b, s.selected.includes(b.id));

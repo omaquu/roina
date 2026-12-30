@@ -14,6 +14,7 @@ import {
   finish,
   roll,
 } from "../legends/math.js";
+import { layout, rows, revealJS, scout, sees } from "./vision.js";
 export const stages = [
   "Copper Basin",
   "Split Ridge",
@@ -68,13 +69,12 @@ export function add(s, kind, side, x, z) {
   s.units.push(a);
   return a;
 }
-export const friendly = (a) => a.side < 0 && a.hp > 0;
+export const friendly = scout;
 export const enemy = (a) => a.side > 0 && a.hp > 0;
 export const forces = (s) => s.units.filter((a) => friendly(a) && !a.fixed);
 export const getHQ = (s, side = -1) =>
   s.units.find((a) => a.kind === "hq" && a.side === side);
-export const seen = (s, p) =>
-  s.units.some((a) => friendly(a) && dist(a, p) < (a.fixed ? 15 : 12));
+export const seen = (s, p) => s.units.some((a) => friendly(a) && sees(a, p));
 export const valid = (s, p) =>
   p &&
   Math.abs(p.x) < 43 &&
@@ -82,7 +82,7 @@ export const valid = (s, p) =>
   s.units.some((a) => friendly(a) && a.fixed && !a.build && dist(a, p) < 14) &&
   !s.units.some((a) => a.fixed && dist(a, p) < 4.4) &&
   !s.nodes.some((a) => dist(a, p) < 3);
-export function create(seed = 946) {
+export function create(seed = 946, reveal = revealJS) {
   const s = {
     ...state(seed),
     uid: 0,
@@ -91,10 +91,10 @@ export function create(seed = 946) {
     total: 0,
     destroyed: 0,
   };
-  sector(s);
+  sector(s, reveal);
   return s;
 }
-function sector(s) {
+function sector(s, reveal) {
   Object.assign(s, {
     units: [],
     fx: [],
@@ -107,7 +107,7 @@ function sector(s) {
     cam: pos(-31, 5),
     height: 17,
     transition: false,
-    history: Array(48 * 34).fill(0),
+    history: Array(layout.width * rows).fill(0),
   });
   const z = [0, -14, 12, 0, -12][s.stage];
   add(s, "hq", -1, -35, 4);
@@ -135,6 +135,7 @@ function sector(s) {
     .filter((a) => a.kind === "rover")
     .map((a) => a.id);
   s.ore += s.stars[0] * 110;
+  reveal(s);
   note(s, "Workers online · build barracks near HQ", "chime", 4);
 }
 export function order(s, p) {
@@ -344,7 +345,7 @@ function run(s, a, dt) {
     }
   }
 }
-export function simulate(s, dt, i, p = null, box = null) {
+export function simulate(s, dt, i, p = null, box = null, reveal = revealJS) {
   if (s.result) return;
   tick(s, dt);
   if (s.transition) {
@@ -352,7 +353,7 @@ export function simulate(s, dt, i, p = null, box = null) {
       if (i.action === "tech" + j || i.tap("Digit" + (j + 1))) {
         s.stars[j]++;
         s.stage++;
-        sector(s);
+        sector(s, reveal);
         break;
       }
     return;
@@ -408,10 +409,12 @@ export function simulate(s, dt, i, p = null, box = null) {
   }
   s.units = s.units.filter((a) => a.hp > 0 || a.kind === "hq");
   s.selected = s.selected.filter((id) => s.units.some((a) => a.id === id));
-  if (Math.floor(s.t * 6) !== Math.floor((s.t - dt) * 6))
-    for (let j = 0; j < s.history.length; j++) {
-      const x = (j % 48) * 2 - 47,
-        z = Math.floor(j / 48) * 2 - 33;
-      s.history[j] = seen(s, { x, z }) ? 2 : s.history[j] ? 1 : 0;
-    }
+  // There may never be another fixed step after a result or sector break.
+  // Flush removed observers even between normal 6 Hz samples.
+  if (
+    s.result ||
+    s.transition ||
+    Math.floor(s.t * 6) !== Math.floor((s.t - dt) * 6)
+  )
+    reveal(s);
 }

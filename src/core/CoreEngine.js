@@ -348,6 +348,10 @@ export class CoreEngine {
       if (jobs)
         el("metrics").textContent +=
           `\n${jobs.kernel} · ${jobs.workers} workers · ${jobs.policy}\n${jobs.accepted} chunks · ${jobs.stale} stale${jobs.failed ? " · fallback" : ""}`;
+      const sight = this.game.sight;
+      if (sight)
+        el("metrics").textContent +=
+          `\nSight: ${sight.backend} · ${sight.bloodSteps}/${sight.steps} Blood\n${sight.visible} visible · ${sight.explored} explored`;
     }
   }
   review() {

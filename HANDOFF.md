@@ -1,22 +1,31 @@
 # Roina Engine · development handoff
 
-**Branch:** `develop` · **Checkpoint:** Generation 2 / R-003 · **Updated:** 2026-12-30
+**Branch:** `develop` · **Checkpoint:** Generation 2 / R-004 · **Updated:** 2026-12-30
 
 Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
 
 The user wants the 20 prototypes to be **playable engine tests**, not 20 unrelated content projects. Each should explain one distinct capability, let the player try it and show the actual result. Keep the existing rules. The next steps in [the roadmap](docs/GEN2.md) pair the scheduler work with a real Blood visibility kernel and reusable game probes.
 
-## Next task: R-004 — move Iron Dominion’s visibility grid to Blood
+## Next task: R-005 — turn the 20 prototypes into playable engine tests
 
-Read `src/games/iron/sim.js`, `src/games/iron/index.js` and [the compiler policy](docs/GEN2.md). Make one reusable module for an observer list, a grid and a world-to-cell transform. Keep the JS path as an independent oracle. The game still chooses the observers, rules and when to step. Never let a filtered visual texture decide whether a unit can be targeted.
+Read `src/catalog.js`, `src/core/CoreEngine.js`, `src/core/Input.js` and the real game adapters. Give each existing portal its own feature, short controls and visible evidence. Do not fork the rules into scripted mock-ups. Add a reusable, opt-out Blood frame-interval analyzer, not a second render loop. The deep measurement tools must still be able to run without the test bar.
 
 ## Acceptance
 
-- Preserve Iron’s radius, explored memory and visible-cell semantics. Compare every grid cell using seeded moving scouts, boundary cases and zero observers. A new playthrough must not inherit the previous map. Check the last tick of a defeat.
-- Pin Blood 0.0.28. Add native tests and run the same observer inputs through JS, native and the actual WASM. Test invalid buffers, memory lifetime and trapped instances. Embed a reviewed binary plus source and manifest. Retain forced JS and same-step fallback. No runtime network.
-- Inspect the real rendered fog and update frequency, not just the texture bytes. Include a negative control. Show actual kernel and visible/explored counts in the inspector. Run `npm run verify`, the 20-game sweep and nested-path QA. Do not promote the R-003 scheduler, deploy or change the compiler pin.
+- All 20 games: explain the tested feature in Finnish and English before launching and while playing. Show results from the real simulation in both manual play and repeatable fixed-tick examples. Include positive and negative tests; idling or pressing the right button without an outcome must not pass.
+- Run all examples in one session, one game at a time. Support cancellation, restart, resume, replay and a local machine-readable report. Verify projection when the test viewport changes. Verify game disposal, worker shutdown, a JS-only run, blocked WASM and the original full-size game viewport with the lab disabled. No native pointer lock in automation.
+- Require a pinned Blood source, manifest, native tests and actual WASM vs JS parity for the interval meter. Clearly identify scope and actual backend. Verify with `npm run verify`, a full offline example tour, `npm run qa -- --memory`, `node tools/subpath.mjs --memory` and the GPU probe. Keep the scheduler opt-in. No deployment.
 
 ## Verified
+
+R-004 starts at `7a26bbc`. [Sight](engine/sight/README.md) runs in Iron Dominion and is independent of its camera, gameplay and Three.js. Open the built file with `?game=iron`, send the rovers east with a right-click, then inspect **Sight** with backquote. Visible cells become explored when the squad leaves. The inspector reports the real path and successful Blood calls, not just a setting.
+
+- Blood 0.0.28 and LLVM 20.1.8: clean check and lint, five kernel fixtures, byte-identical isolated 6,588-byte release rebuild. Three additional seeded native replays compared 357,408 cells on 219 visibility updates with JS. The WASM tests also compare histories at every simulation tick. The game remains JS; only the observer grid is under this test.
+- Added regressions for a loss between 6 Hz updates (168 visible cells previously survived with no observers), a new sector, a late trap, invalid arena offsets and impossible memory transitions. The JS fallback recomputes from the pre-call history and retires only that instance. Rendering no longer begins with a fully revealed map or writes the texture every frame.
+- `npm run verify`: 180 Node tests, single-file build, job matrix, hidden-terrain negative control and offline sight test. Both hardware Chromium and software Chromium exercised Blood, forced JS and blocked WASM. At 48 × 34, the live fog material had zero alpha mismatches at cell centers; reversing the sample surface broke the comparison. The first Blood hardware walk in this check had nine visibility updates across 130 draws. This is a functional count, not a benchmark.
+- The 20-game sweep and five presets had no errors, warnings or HTTP. The nested `/roina/` test loaded both kernels on one request. The independent WebGPU mask probe matched all 10,976 values on NVIDIA Lovelace. Tested HTML SHA-256: `71aa80ea5e360f9c5dfa63dff5620dda5de9cfc70486ede7c990450110e59780`.
+
+**Earlier baseline · R-003**
 
 R-003 starts at `7c0b6f6`. [Bounded worker refill](docs/REFILL.md) is opt-in. Append `?game=block&jobs=4&refill=1` to the built file URL; the inspector distinguishes `draw`, `refill` and `sync`. Restore draw-only admission by removing `refill=1`. The clean tape and the separate fault probe run against both policies.
 
@@ -47,13 +56,15 @@ R-002 starts at `develop` revision `d0463fb`. The [streaming lab](tools/stream/R
 
 ## Limitations
 
-Only the voxel face mask is Blood. JS builds columns and greedy quads; Three.js still renders. The pool is bounded, not a native work-stealing scheduler. No new standalone SDK, Rapier integration, ocean renderer, automatic upgrade bot, Steam or mobile export yet. Smoke tests are not full playthroughs. CI does not establish hardware performance.
+Blood computes the voxel face mask and the sight grid. The grid models radius, not walls or raycast occlusion. JS builds columns and greedy quads; Three.js still renders. The pool is bounded, not a native work-stealing scheduler. No standalone SDK, Rapier integration, ocean renderer, automatic upgrade bot, Steam or mobile export yet. Smoke tests are not full playthroughs. CI does not establish hardware performance.
 
 ## Rollback
 
-Open `dist/index.html?game=block&jobs=0` via a file URL for synchronous JS or use `?game=block&jobs=4&kernel=js` to keep workers without Blood execution. No save migration. The measurement tools are not in the game. To reproduce the prior R-001 build, use a separate checkout at `d0463fb` and rebuild; `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
+Use `?game=iron&kernel=js` for JS sight. Use `?game=block&jobs=0` for synchronous terrain or `?game=block&jobs=4&kernel=js` for JS workers. Remove `refill=1` for the standard scheduler. No save migration. To reproduce R-003, use a separate checkout at `7a26bbc` and rebuild. `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
 
 ## History
+
+- **2026-12-30 · R-004** — Portable Blood visibility in Iron Dominion, JS fallback, native replay, fog shader readback and terminal-state fixes. Next: R-005, the interactive engine lab.
 
 - **2026-12-30 · R-003** — Opt-in completion-driven refills, an unchanged draw-only control, paired reports, credit and stale-reply checks. Next: R-004, a reusable Blood grid in Iron Dominion.
 
