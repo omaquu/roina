@@ -13,9 +13,9 @@ const browser = await chromium.launch(
     : { args: ["--enable-unsafe-swiftshader"] },
 );
 try {
-  for (const mode of ["4", "1", "js", "0", "blocked", "crash"]) {
+  for (const mode of ["4", "1", "js", "0", "blocked", "crash", "empty"]) {
     // A single lane needs at least 52 render ticks. Software rasterization on
-    // shared CI is not a speed test; keep all six paths and all tile assertions.
+    // shared CI is not a speed test; keep all paths and all tile assertions.
     const p = await browser.newPage({
       offline: true,
       viewport: { width: 720, height: 450 },
@@ -32,6 +32,23 @@ try {
     if (mode === "blocked")
       await p.addInitScript(() => {
         window.Worker = undefined;
+      });
+    if (mode === "empty")
+      await p.addInitScript(() => {
+        // Corrupt the first real reply before it reaches the pool.
+        window.Worker = class extends Worker {
+          constructor(...args) {
+            super(...args);
+            this.addEventListener(
+              "message",
+              ({ data }) => {
+                delete data.packet;
+                window.sawEmpty = true;
+              },
+              { once: true },
+            );
+          }
+        };
       });
     if (mode === "crash")
       await p.addInitScript(() => {
@@ -92,6 +109,8 @@ try {
     } else {
       assert.equal(info.workers, 0);
       assert.equal(info.accepted, 0);
+      assert.equal(info.failed, mode !== "0");
+      if (mode === "empty") assert.ok(await p.evaluate(() => window.sawEmpty));
     }
     await p.keyboard.press("p");
     await p.click("#retry");

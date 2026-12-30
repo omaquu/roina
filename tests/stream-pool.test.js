@@ -147,6 +147,9 @@ test("JobPool rejects a throwing dispatch and cancels other work", (t) => {
 });
 
 for (const [reason, trigger] of [
+  ["null envelope", ([a]) => a.reply(null)],
+  ["missing packet", ([a]) => a.reply({ id: a.messages[0].id })],
+  ["null packet", ([a]) => a.reply({ id: a.messages[0].id, packet: null })],
   ["missing ID", ([a]) => a.reply({ packet: "bad" })],
   [
     "another lane's ID",
