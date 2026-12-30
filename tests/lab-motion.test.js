@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Tape, Trial } from "../engine/lab/session.js";
 import * as dune from "../src/games/dune/sim.js";
+import { DuneTracks } from "../src/games/dune/tracks.js";
 import * as skybound from "../src/games/skybound/sim.js";
 import * as nordic from "../src/games/nordic/sim.js";
 import { motion } from "../src/lab/trials/motion.js";
@@ -9,44 +10,147 @@ import { motion } from "../src/lab/trials/motion.js";
 // A separate physical tape exercises manual play without consulting the example.
 function play(sim, spec, controls, check) {
   const s = sim.create();
+  const game = sim === dune ? { tracks: new DuneTracks(s, null) } : undefined;
   const manual = controls && new Tape(controls);
   const trial = new Trial(spec, s, !manual);
   const length = manual ? manual.length : trial.tape.length;
   let intermediate = false;
   for (let n = 1; n <= length && !trial.done; n++) {
     const input = trial.input(manual?.next());
-    sim.simulate(s, 1 / 60, input);
-    trial.observe(s, input);
+    if (game) game.tracks.step(1 / 60, input);
+    else sim.simulate(s, 1 / 60, input);
+    trial.observe(s, input, game);
     if (trial.progress > 0 && trial.progress < 1) intermediate = true;
-    check?.(s, trial, input);
+    check?.(s, trial, input, game?.tracks);
   }
   assert.notEqual(trial.status, "failed", trial.reason?.en);
   if (trial.done) assert.ok(intermediate, "missing intermediate sample");
-  return { s, trial };
+  return { s, trial, tracks: game?.tracks };
 }
 
-test("dune: the climb follows the sand on every step, including a pause to coast", () => {
+test("dune: real walking marks, settling, a continuous 70 m descent, acceleration and two retained furrows", () => {
   for (const controls of [
     undefined,
     [
       { ticks: 30, keys: ["KeyW"] },
       { ticks: 25 },
-      { ticks: 150, keys: ["KeyW"] },
+      { ticks: 146, keys: ["KeyW"] },
+      { ticks: 500, keys: ["ShiftRight"] },
     ],
   ]) {
-    let low = dune.sand(0, 0, 0);
-    const { s, trial } = play(dune, motion.dune, controls, (s, t) => {
-      assert.equal(s.y, dune.sand(s.x, s.z, s.level));
-      assert.equal(s.vy, 0);
-      low = Math.min(low, s.y);
-      assert.equal(t.done, s.y - low >= 2.5);
-    });
+    let stamps = 0,
+      distance = 0,
+      start,
+      peak = 0,
+      cut;
+    const { s, trial, tracks } = play(
+      dune,
+      motion.dune,
+      controls,
+      (s, t, input, ground) => {
+        assert.equal(s.y, ground.height(s.x, s.z));
+        assert.equal(s.vy, 0);
+        stamps += ground.frame.strikes.length;
+        if (s.surfing) {
+          start ??= { x: s.x, z: s.z, y: s.y, v: s.speed };
+          peak = Math.max(peak, s.speed);
+          distance += ground.frame.speed / 60;
+          if (!cut && distance > 17) cut = structuredClone(ground.frame.feet);
+        }
+        if (stamps < 12 || distance < 69.99) assert.equal(t.done, false);
+      },
+    );
     assert.equal(trial.status, "passed");
-    assert.ok(s.z > 11 && s.y - low >= 2.5);
+    const { x, z, tick } = tracks.witness;
+    assert.ok(tracks.tick - tick >= 32 && Math.hypot(s.x - x, s.z - z) > 1.5);
+    const mm = Math.round(
+      1000 * (dune.sand(x, z, s.level) - tracks.height(x, z)),
+    );
+    assert.ok(tracks.footfalls >= 12 && stamps >= tracks.footfalls);
+    assert.ok(distance >= 70 && distance < 70.45 && s.index >= 1);
+    assert.ok(start.y - s.y >= 16 && peak - start.v > 3 && peak > 11);
+    assert.ok(Math.hypot(s.x - start.x, s.z - start.z) > 66);
+    for (const f of cut)
+      assert.ok(
+        tracks.surface.store.offset(f.x, f.z) < -0.004,
+        `empty groove at ${f.x},${f.z}`,
+      );
+    assert.ok(
+      mm >= 10 &&
+        tracks.surface.rimMM > 0 &&
+        tracks.surface.releasedFlow > 0 &&
+        tracks.surface.downhill > 0,
+    );
+    assert.equal(tracks.surface.store.sum, 0);
+    assert.equal(
+      trial.value,
+      `${mm} mm · 70 m · ${Math.round(peak * 3.6)} km/h`,
+    );
   }
 });
 
-test("dune: flying above the same slope cannot count as a climb", () => {
+test("dune: firm ground, ruts, and old counts without a real retained print cannot pass", () => {
+  const input = { down: (k) => k === "KeyW", tap: () => false };
+  const s = dune.create(),
+    tracks = new DuneTracks(s, null),
+    observe = motion.dune.track(s);
+  tracks.enable(false);
+  for (let i = 0; i < 30; i++) {
+    tracks.step(1 / 60, input);
+    assert.equal(observe(s, input, { tracks }).passed, false);
+  }
+  tracks.enable(true);
+  for (let i = 0; i < 166; i++) tracks.step(1 / 60, input);
+  assert.equal(observe(s, input, { tracks }).passed, false, "walking alone");
+  const slide = { down: (k) => k === "ShiftLeft", tap: () => false };
+  for (let i = 0; i < 398; i++) tracks.step(1 / 60, slide);
+  assert.equal(observe(s, input, { tracks }).passed, true);
+  for (const field of ["carved", "drop", "distance", "peak", "firstSteps"]) {
+    const orig = tracks.slide[field];
+    tracks.slide[field] = 0;
+    assert.equal(observe(s, input, { tracks }).passed, false, field);
+    tracks.slide[field] = orig;
+  }
+  const pair = tracks.slide.pair;
+  tracks.slide.pair = null;
+  assert.equal(
+    observe(s, input, { tracks }).passed,
+    false,
+    "missing paired groove",
+  );
+  tracks.slide.pair = pair;
+  const a = tracks.surface;
+  for (const field of [
+    "releasedFlow",
+    "downhill",
+    "rimMM",
+    "depthMM",
+    "compressed",
+  ]) {
+    const before = a[field];
+    a[field] = 0;
+    assert.equal(observe(s, input, { tracks }).passed, false, field);
+    a[field] = before;
+  }
+  a.store.retired++;
+  assert.equal(observe(s, input, { tracks }).passed, false);
+  a.store.reset();
+  assert.equal(observe(s, input, { tracks }).passed, false);
+  const surf = play(dune, motion.dune, [{ ticks: 610, keys: ["ShiftLeft"] }]);
+  assert.ok(surf.tracks.carves > 30 && !surf.trial.done);
+});
+test("dune: attempts split by a pause in sliding cannot add their distances", () => {
+  const { trial, tracks } = play(dune, motion.dune, [
+    { ticks: 151, keys: ["KeyW"] },
+    { ticks: 231, keys: ["ShiftLeft"] },
+    { ticks: 6 },
+    { ticks: 216, keys: ["ShiftLeft"] },
+  ]);
+  assert.ok(tracks.s.z > 88 && tracks.slide.distance < 60);
+  assert.equal(trial.done, false);
+});
+
+test("dune: flying above the same slope cannot count as a step", () => {
   const { s, trial } = play(dune, motion.dune, [
     { ticks: 90, keys: ["Space"] },
   ]);

@@ -36,6 +36,29 @@ try {
   assert.equal(await p.locator("#third-party-notices").count(), 1);
   await p.click("#play");
   await p.waitForSelector("#hud[data-world=dune]");
+  await p.waitForSelector("#sandTools");
+  await p.keyboard.down("w");
+  try {
+    await p
+      .locator("#trialValue")
+      .filter({ hasText: "SHIFT" })
+      .waitFor({ timeout: 90000 });
+    await p.keyboard.down("Shift");
+    await p.waitForSelector('#bench[data-state="passed"]', { timeout: 90000 });
+  } finally {
+    await p.keyboard.up("Shift");
+    await p.keyboard.up("w");
+  }
+  await p.keyboard.press("Backquote");
+  const sand = p.locator("#metrics").filter({ hasText: "Sand: Blood" });
+  await sand.waitFor();
+  const line = await sand.textContent();
+  const m = /Sand: Blood · (\d+)\/(\d+) Blood\n(\d+) imprints/.exec(line);
+  assert.ok(m && +m[1] > 18 && m[1] === m[2] && +m[3] >= 18, line);
+  const v = /Slide: Blood · (\d+)\/(\d+) Blood/.exec(line);
+  assert.ok(v && +v[1] >= 120 && v[1] === v[2], line);
+  console.log("Sand on subpath:", line.split("\n").slice(-3));
+  await p.keyboard.press("Backquote");
   await p.click("#homeBtn");
   await p.keyboard.press("Backquote");
   // No ?qa state or cross-origin isolation: exercise the shipped workers from

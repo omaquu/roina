@@ -2,7 +2,7 @@
 
 [Remote handoff](../HANDOFF.md) · [Contributor instructions](../AGENTS.md) · [Add a test](../engine/lab/README.md) · [Frame meter](../engine/pacing/README.md)
 
-**Start here:** open the built `dist/index.html` in a desktop browser. On the first portal, choose **Testaa itse** and hold **W**. The ground-contact reading should reach 2.5 m. Fly instead and time in the air will not count. Press **P** to pause or restart. **Näytä koe** demonstrates the same goal from a fresh start. The **EN** button switches the test interface and instructions to English. The existing game HUDs retain their original English text.
+**Start here:** open the built `dist/index.html` in a desktop browser. Choose **Näytä koe** to see a [walk and downhill slide](DUNE.md) or **Testaa itse** to play. Hold **W** to the crest. When the measured value reads **SHIFT**, hold **Shift** to carve 70 m. **P** pauses or restarts; **F8** demonstrates the same goal from a fresh start. The **EN** button switches the test interface and instructions to English. The Dune field guide is bilingual too. Some original game text remains in English.
 
 ## What the controls do
 
@@ -19,7 +19,7 @@ Each row is a production adapter in [the trial catalog](../src/lab/specs.js). Mo
 
 | Game / URL id | Focus | Try it | Evidence required |
 |---|---|---|---|
-| Dune Pilgrimage · `dune` | Terrain height field | Hold W; do not fly. | Gain 2.5 m while vertical speed is zero and height equals the procedural surface. |
+| Dune Pilgrimage · `dune` | Sand sliding and tracks | W until the SHIFT prompt, then hold Shift down the slope. A/D steers. | 12 physical steps, a retained print and real settling, then one accelerating 70 m slide with ≥16 m drop and two surviving ruts. |
 | Relic of the Sunken Temple · `temple` | Climb and checkpoint | WASD to each brazier, E at both, Space by the ledge. | Both lit, positive climb, new checkpoint at the upper position. |
 | Cyber Breach · `cyber` | Recoil and reload | A briefly, Space to shoot, R to reload. | Kick and ammunition change on the shot, then a completed reload restores 18 rounds. |
 | Aether Lanes · `aether` | Group proximity | Start moving with W+D alongside the blue wave. | Accumulate 6 m east while three moving middle-lane allies are within 6 m. |
@@ -47,6 +47,7 @@ Append the query to a file URL or local HTTP path, for example `file:///…/dist
 | Query | Meaning |
 |---|---|
 | `?demo=all` | Run the complete tour from a clean report. |
+| `?game=dune&demo=1` | Walk in close view, compare relief, then carve downhill. **C** camera, **L** sunlight, **V** micro-relief, **G** physical deformation. |
 | `?game=iron&demo=1` | Replay the scouting order with the [sight grid](../engine/sight/README.md). |
 | `?game=block&jobs=4&refill=1&demo=1` | Four terrain workers; [bounded refills](REFILL.md) explicitly enabled. |
 | `?game=block&jobs=0` | Synchronous JS terrain, no worker; does not force the independent meter to JS. |
@@ -54,7 +55,7 @@ Append the query to a file URL or local HTTP path, for example `file:///…/dist
 | `?profile=0` | No lab frame analyzer, percentiles or exported pacing. The inspector still has its separate, smoothed FPS estimate. |
 | `?lab=0` | Original hub, full drawing viewport, no observer/tape/scoreboard/meter. |
 
-The normal renderer is **Three.js / WebGL 2**. Blood 0.0.28 is compiled ahead of time to three embedded WASM kernels: BlockCraft's worker face mask, Iron's sight grid and the shared [frame meter](../engine/pacing/README.md). The other game logic stays in JS. Failed workers revert to synchronous JS; failed sight or frame instances retire and replay the same step or window with the reference implementation. A passing gameplay test on a fallback is valid gameplay evidence, **not** proof that Blood ran. Check the actual backend in the export. A dedicated WebGPU compute test is separate from the renderer.
+The normal renderer is **Three.js / WebGL 2**. Five embedded WASM modules use Blood 0.0.28: BlockCraft's worker face mask, Iron's sight grid, the shared [frame meter](../engine/pacing/README.md), Dune's [sand pressure and flow](../engine/sand/README.md) and its [downhill acceleration](../engine/descent/README.md). Remaining game logic runs in JS. Failed workers revert to synchronous JS; other failed instances retire and replay the same input in JS. A passing gameplay test on a fallback is valid gameplay evidence, **not** proof that Blood ran. Check each actual backend in the export, including `sand.slide`. A dedicated WebGPU compute test is separate from the renderer.
 
 ## Verify from a clean checkout
 
@@ -65,6 +66,8 @@ npm run verify
 npm run qa:lab
 npm run qa:lab -- --tour-only --js
 npm run qa:lab-layout
+npm run qa:dune
+npm run qa:dune-layout
 npm run qa -- --memory
 node tools/subpath.mjs --memory
 # Optional second implementation

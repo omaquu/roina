@@ -75,11 +75,16 @@ The [pacing kernel](../engine/pacing/README.md) is the third portable Blood modu
 
 The [test bar](../src/lab/lab.css) lives outside the gameplay viewport. The WebGL canvas, HUD, input projection and camera aspect all resize together. [Hypercho HUD](https://api.hypercho.com/dictionary/games?slug=hud&format=text) recommends preserving the central play area and using the inner 90–95% safe area. The instrument strip instead reserves its own space and can be collapsed with F2. Use `npm run qa:lab-layout` to check both languages at representative sizes. This is not a touch-control implementation.
 
+## R-006 · living sand and one continuous descent
+
+[Dune Pilgrimage](DUNE.md) adds two independent, pinned Blood packages. [Sand ABI 1](../engine/sand/README.md) computes the oriented pressure stencil and conservative thermal transfer in local patches. [Descent ABI 1](../engine/descent/README.md) projects gravity along a heading and applies low-speed drive and carve drag. The [game adapter](../src/games/dune/tracks.js) samples the same height under the player, each boot and the near mesh. The visual spray never determines a pass. These are small, synchronous kernels: no worker, download, shared memory or GPU readback in the control loop. The existing worker scheduler is unchanged. The rolling frame meter is not a measure of solver time.
+
+Each new consumer can import the numerical layer without Three.js, borrow a compiled module and own a new instance, or select the JS equivalent. Code that wants only terrain deformation need not include the slide or camera. Current commits pin WASM at build time; a binary does not become an automatic dependency in another game. With `?game=dune&kernel=js` the ordinary controls still work. With `sand=0` marks are suspended but downhill acceleration remains active. **Backquote** and the test report distinguish completed Blood steps from requested options. See [the terrain](../engine/sand/build.json) and [slide](../engine/descent/build.json) manifests. Native route replay and candidate commands are documented per package.
+
 ## Roadmap — proposed, not implemented
 
 | Order | Scope | Exit test |
 |---|---|---|
-| R-006 | Make Dune a soft-sand and light showcase | Verify conservative Blood pressure and downslope settling, boot contact, physical tracks distinct from parallax, and lighting changes in the real renderer |
 | R-007 | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
 | R-008 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
 | R-009 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |

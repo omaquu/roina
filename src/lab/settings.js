@@ -14,7 +14,7 @@ const copy = {
     refillCaption: "Uusi työ heti vastauksen jälkeen (kokeilu)",
     profileCaption: "Mittaa ruutuvälit",
     scopeHint:
-      "Laskentatapa vaikuttaa Ironin näkyvyyskarttaan, BlockCraftin etäpalojen pintoihin ja kaikkien testien ruutuvälien analyysiin. Säieasetukset koskevat vain BlockCraftia. Piirto on aina WebGL 2.",
+      "Laskenta koskee Dune-hiekkaa, Ironin näkyvyyttä, BlockCraftin etäpintoja ja ruutuvälien mittausta. Säieasetukset koskevat vain BlockCraftia. Piirto on WebGL 2.",
     defaults: "Oletukset",
     applySettings: "Ota käyttöön",
   },
@@ -29,7 +29,7 @@ const copy = {
     refillCaption: "Refill on reply (experimental)",
     profileCaption: "Measure frame intervals",
     scopeHint:
-      "Compute affects Iron’s visibility grid, distant BlockCraft face masks and frame analysis in all tests. Worker options only affect BlockCraft. Rendering stays on WebGL 2.",
+      "Compute affects Dune’s sand, Iron’s visibility, distant BlockCraft face masks and frame analysis. Only BlockCraft uses the worker options. Rendering stays on WebGL 2.",
     defaults: "Defaults",
     applySettings: "Apply settings",
   },

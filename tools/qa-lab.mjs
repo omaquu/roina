@@ -193,6 +193,32 @@ async function tour(js) {
     assert.ok(v.over33 >= v.over50 && v.over50 >= 0 && v.over33 <= v.frames);
   }
   const { sight } = report.rows.find((r) => r.id === "iron");
+  const { sand } = report.rows.find((r) => r.id === "dune");
+  assert.equal(sand.backend, backend);
+  assert.ok(sand.footfalls >= 12);
+  assert.ok(js ? sand.bloodStamps === 0 : sand.bloodStamps >= sand.marks);
+  const { slide } = sand;
+  assert.equal(slide.backend, backend);
+  assert.equal(slide.bloodSteps, js ? 0 : slide.solverSteps);
+  assert.ok(slide.solverSteps >= slide.carved && slide.carved >= 120);
+  assert.ok(
+    slide.distance >= 70 &&
+      slide.distance < 70.4 &&
+      slide.drop >= 16 &&
+      slide.peak > 11 &&
+      slide.gain > 3 &&
+      slide.rutMM >= 5,
+  );
+  assert.equal(sand.bloodSteps, js ? 0 : sand.steps);
+  assert.ok(
+    sand.steps > sand.footfalls &&
+      sand.downhillL > 0 &&
+      sand.retainedMM >= 10 &&
+      sand.rimMM > 0 &&
+      sand.releasedFlowL > 0,
+  );
+  assert.equal(sand.balance, 0);
+  assert.equal(report.rows.filter((r) => r.sand).length, 1);
   assert.equal(sight.backend, backend);
   assert.equal(sight.bloodSteps, js ? 0 : sight.steps);
   assert.ok(sight.steps > 1 && sight.explored > sight.visible);
@@ -242,7 +268,7 @@ async function tour(js) {
     backend,
     report.rows.map((r) => `${r.id}:${r.ticks}`).join(" "),
   );
-  console.log("Live kernels", JSON.stringify({ sight, terrain }));
+  console.log("Live kernels", JSON.stringify({ sand, sight, terrain }));
   return report;
 }
 try {

@@ -1,22 +1,25 @@
 # Roina Engine · development handoff
 
-**Branch:** `develop` · **Checkpoint:** Generation 2 / R-005 · **Updated:** 2026-12-30
+**Base:** `develop` · **Checkpoint:** Generation 2 / R-006 · **Updated:** 2026-12-30
 
 Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
 
-The 20 prototypes are [playable engine tests](docs/LAB.md), not 20 unrelated content projects. The first example now needs to go deeper: a player should see and measure what the sand does, not just how high they climbed.
+The 20 prototypes are [playable engine tests](docs/LAB.md). See [Dune Pilgrimage](docs/DUNE.md) for the new sand lab. Use `feature/r-006-living-sand` until it lands on `develop`. Check for a separate, newer `feature/r-007-anime-atelier` before starting more work. Never use the live `main` branch to resume.
 
-## Next task: R-006 — Dune Pilgrimage, yielding sand and sunlight
+## Next task: R-007 — reusable Blood character workshop
 
-Use the existing `src/games/dune/sim.js` and [Trial API](engine/lab/README.md). Add a reusable Blood module for sand compressed by actual foot contacts, leaving a hollow and a rim, then moving downhill. Show this with a new articulated explorer, an inspectable camera, view-dependent micro-relief and day lighting controls. Preserve the nine realms, surfing, flight, checkpoints and the other 19 games. Use a separate feature branch off this checkpoint. Check for work in progress first.
+The owner asked for an anime creator inspired by the numeric sections and animation method of [Anime Pilot](https://github.com/andrewtdiz/anime-pilot). Use original characters and procedural clothing, no copied artwork. The first consumer is an editor; the second should be a game. Keep kernels independent of rendering and fail safely to JS. Do not edit the existing games to integrate the first editor.
 
 ## Acceptance
 
-- Show real, persistent world-space deformation, not a decal. Verify conservation, slope direction, no airborne or idle stamps, fresh sector and retry, bounded storage and native / WASM / JS parity. Test a blocked compiler runtime and failed calls. Keep the pin and existing fallbacks.
-- Measure changes under the actual boots. Independently disable parallax and relief to distinguish pixel depth from physical displacement. Compare equivalent poses under changing directional light and check the shadow follows the performer. Capture the packaged result, not a concept render.
-- Test the real 20-game batch, inputs and memory, `npm run verify`, `npm run qa -- --memory`, `npm run qa:lab-layout`, `node tools/subpath.mjs --memory`, and `npm run qa:gpu`. No native pointer lock in automation. No change to scheduling defaults or public deployment.
+- Ship a runnable standalone editor, guarded Blood lofting, a versioned JSON round trip and a JS control. Inspect the same character from several sides. Keep it removable and independent of the portal build.
+- Keep `npm run verify`, the 20-game tour, memory, subpath and GPU checks green. Before merging, review PR checks and rerun any verification not completed before the workstation was shut down. No deployment.
 
 ## Verified
+
+R-006 starts at `776b950`. `npm ci && npm run build:dune` makes an offline HTML launching the actual trial. W to the SHIFT prompt, then hold Shift. **C, L, V, G** compare camera, light, relief and physical tracks. [Sand](engine/sand/README.md) computes boot pressure and flow. [Descent](engine/descent/README.md) computes speed and turn drag. The real input trial measured a 70 m continuous slide, accelerating past 11 m/s, with two sampled grooves and a retained bootprint. The native sand replay (14 tests / 32,670 compared cells), native acceleration (9 tests), pinned WASM / JS matching, offline visual comparisons and 16-size layout were exercised locally. The complete nine-realm route finished 102 glyphs in 95,044 fixed ticks with 84,932 Blood slide steps and 353,478 pressure / settling calls. The first browser run passed with Blood, forced JS and blocked WASM. Run `npm run qa:dune`, `npm run qa:sand-route`, `npm run qa:dune-layout` and the normal gates on the final revision. No change to scheduling defaults or the public site.
+
+**Earlier baseline · R-005**
 
 R-005 starts at `c0779db`. All 20 game adapters have distinct Finnish and English controls and observations. Open the built HTML and use **Näytä koe** / **Run example** on a portal, or **Aja kaikki 20** / **Run all 20**. Use **Results → Save JSON** to share measurements. The [interactive guide](docs/LAB.md) covers every test, override and limitation.
 
@@ -67,13 +70,19 @@ R-002 starts at `develop` revision `d0463fb`. The [streaming lab](tools/stream/R
 
 ## Limitations
 
+R-006 uses a sparse deformable height field, not individual physical grains. Press Shift at the crest; a late or interrupted attempt may need retry. No macro lens is required for the pass. Do not treat previous R-005 tour results as proof of the new build.
+
 Blood computes the voxel face mask, the sight grid and frame statistics. The grid models radius, not wall occlusion. JS builds columns and greedy quads; Three.js still renders. The pool is bounded, not a native work-stealing scheduler. A passed interaction does not certify a complete game or every renderer. The individual game HUDs still use their original English text. Test controls target a desktop keyboard and mouse. No standalone SDK, Rapier integration, ocean renderer, automatic upgrade bot, Steam or mobile export yet. CI does not establish hardware performance.
 
 ## Rollback
 
+R-006: G toggles physical marks, V changes relief, `?kernel=js` forces the reference path. Revert the R-006 PR on a branch off develop for a full rollback. The R-005 fallback is `776b950`.
+
 Use `?lab=0` for the full-size game viewport without the test layer, `?profile=0` to disable just the frame meter, or `?kernel=js` to select JS computation. `?game=block&jobs=0` selects synchronous terrain; `?game=block&jobs=4&kernel=js` uses JS workers. Remove `refill=1` for the standard scheduler. No save migration. To reproduce R-004, use a separate checkout at `c0779db` and rebuild. `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
 
 ## History
+
+- **R-006 · 2026-12-30:** Blood sole stencil, thermal settling, downhill movement, paired tracks, moving sand, articulated explorer, lighting, camera and offline evidence. New task: character workshop.
 
 - **2026-12-30 · R-005** — 20 playable tests, a reusable input tape and results ledger, in-game settings, and verified Blood frame percentiles. Next: R-006, a physical sand and lighting showcase in Dune Pilgrimage.
 

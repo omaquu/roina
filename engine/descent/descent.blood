@@ -1,0 +1,88 @@
+namespace descent
+
+// ABI 1: one grounded step in seconds. Speed is horizontal m/s and grade
+// is rise per horizontal metre along the heading (negative downhill).
+@export("roina_descent")
+pub fn step(speed: f64, grade: f64, steer: f64, dt: f64) -> f64 {
+    // Ordered bounds reject NaN and infinities before any arithmetic.
+    if !(speed >= -60.0 && speed <= 60.0) { return -999.0 }
+    if !(grade >= -2.0 && grade <= 2.0) { return -999.0 }
+    if !(steer >= -1.0 && steer <= 1.0) { return -999.0 }
+    if !(dt > 0.0 && dt <= 0.12) { return -999.0 }
+
+    let d = 1.0 + grade * grade
+    let gravity = -9.81 * grade / d
+    let drive = std.f64.max(0.0, 1.0 - std.f64.max(0.0, speed) / 9.0) * 8.0
+    let drag = 0.16 + 0.39 * std.f64.abs(steer)
+    let next = speed + dt * (gravity + drive - drag * speed - 0.003 * speed * std.f64.abs(speed))
+    std.f64.max(-6.0, std.f64.min(23.0, next))
+}
+
+test "reject nonfinite values in any argument" {
+    for bad in [std.f64.NAN, std.f64.INFINITY, std.f64.NEG_INFINITY] {
+        assert step(bad, 0.0, 0.0, 0.1) == -999.0
+        assert step(0.0, bad, 0.0, 0.1) == -999.0
+        assert step(0.0, 0.0, bad, 0.1) == -999.0
+        assert step(0.0, 0.0, 0.0, bad) == -999.0
+    }
+}
+
+test "reject out-of-range controls and nonpositive or oversized steps" {
+    for sign in [-1.0f64, 1.0f64] {
+        assert step(sign * 60.01, 0.0, 0.0, 0.1) == -999.0
+        assert step(0.0, sign * 2.01, 0.0, 0.1) == -999.0
+        assert step(0.0, 0.0, sign * 1.01, 0.1) == -999.0
+    }
+    assert step(0.0, 0.0, 0.0, -0.01) == -999.0
+    assert step(0.0, 0.0, 0.0, 0.0) == -999.0
+    assert step(0.0, 0.0, 0.0, 0.12001) == -999.0
+}
+
+test "accept inclusive limits and clamp the resulting velocity" {
+    assert step(60.0, 2.0, 1.0, 0.12) == 23.0
+    assert step(-60.0, -2.0, -1.0, 0.12) == -6.0
+    assert step(23.0, 0.0, 0.0, 0.1) < 23.0
+    assert step(-6.0, 0.0, 0.0, 0.1) > -6.0
+}
+
+test "initial push acts at rest and drag opposes reverse motion" {
+    assert step(0.0, 0.0, 0.0, 0.1) == 0.8
+    assert std.f64.abs(step(-3.0, 0.0, 0.0, 0.1) + 2.1493) < 0.000000001
+}
+
+test "at drive cutoff downhill gains speed while flat and uphill lose it" {
+    let down = step(9.0, -0.5, 0.0, 0.1)
+    let flat = step(9.0, 0.0, 0.0, 0.1)
+    let up = step(9.0, 0.5, 0.0, 0.1)
+    assert down > 9.0 && flat < 9.0 && up < flat
+    assert std.f64.abs(down - 9.2241) < 0.000000001
+    assert std.f64.abs(flat - 8.8317) < 0.000000001
+    assert std.f64.abs(up - 8.4393) < 0.000000001
+}
+
+test "carving increases drag equally to either side" {
+    let straight = step(9.0, -0.5, 0.0, 0.1)
+    let half = step(9.0, -0.5, 0.5, 0.1)
+    let full = step(9.0, -0.5, 1.0, 0.1)
+    assert straight > half && half > full
+    assert full == step(9.0, -0.5, -1.0, 0.1)
+    assert std.f64.abs(full - 8.8731) < 0.000000001
+}
+
+test "ten seconds from rest at 60 Hz on four constant runs" {
+    let dt = 1.0 / 60.0
+    let down = 0.0
+    let flat = 0.0
+    let up = 0.0
+    let carve = 0.0
+    for tick in 0u32..600 {
+        down = step(down, -0.55, 0.0, dt)
+        flat = step(flat, 0.0, 0.0, dt)
+        up = step(up, 0.55, 0.0, dt)
+        carve = step(carve, -0.55, 1.0, dt)
+    }
+    assert std.f64.abs(down - 18.002146554546098) < 0.000000001
+    assert std.f64.abs(flat - 7.467497636351474) < 0.000000001
+    assert std.f64.abs(up - 3.6398105954590094) < 0.000000001
+    assert std.f64.abs(carve - 8.29527571775003) < 0.000000001
+}

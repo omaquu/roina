@@ -1,0 +1,360 @@
+namespace sand
+
+fn fade(a: f64, b: f64, t: f64) -> f64 {
+    let f = std.f64.max(0.0, std.f64.min(1.0, (t - a) / (b - a)))
+    f * f * (3.0 - 2.0 * f)
+}
+
+fn radius(x: f64, z: f64) -> f64 {
+    std.f64.sqrt(x * x + z * z)
+}
+
+fn pressure(r: f64, f: f64, kind: u32) -> i32 {
+    let runner = kind == 2
+    let distance = 0.0
+    if runner {
+        distance = radius(r / 0.127, std.f64.max(0.0, std.f64.abs(f) - 0.165) / 0.119)
+    } else {
+        let toe = radius(r / 0.096, (f - 0.079) / 0.116)
+        let heel = radius(r / 0.079, (f + 0.108) / 0.076)
+        let arch = radius(r / 0.073, (f + 0.019) / 0.108)
+        distance = std.f64.min(arch, std.f64.min(toe, heel))
+    }
+    if distance >= 1.88 { return 0 }
+    let value = 0.0
+    if distance < 1.0 {
+        let depth = if runner { 40.0 } else if kind == 1 { 88.0 } else { 63.0 }
+        let sink = if runner { 1.0 } else { 0.55 + 0.45 * fade(0.012, 0.065, std.f64.abs(f + 0.035)) }
+        value = depth * sink * (1.0 - fade(0.57, 1.065, distance))
+    } else {
+        // A sliding runner deposits on the sides, never across its own trail.
+        let bank = if runner { -120.0 * fade(0.114, 0.154, std.f64.abs(r)) } else { -95.0 }
+        value = bank * fade(1.0, 1.28, distance) * (1.0 - fade(1.38, 1.88, distance))
+    }
+    std.f64.floor(value + 0.5).to_i32()
+}
+
+// Sole ABI 1. Local centre offsets from the nearest 40 mm lattice point,
+// unit forward vector and contact kind: step (0), land (1), slide (2).
+@export("roina_sole")
+pub fn imprint(mut brush: [i32], ox: f64, oz: f64, fx: f64, fz: f64, kind: u32) -> u32 {
+    if brush.len() != 1089 || kind > 2 { return 0 }
+    if !std.f64.is_finite(ox) || !std.f64.is_finite(oz) { return 0 }
+    if !std.f64.is_finite(fx) || !std.f64.is_finite(fz) { return 0 }
+    if std.f64.abs(ox) > 0.0200001 || std.f64.abs(oz) > 0.0200001 { return 0 }
+    if std.f64.abs(fx * fx + fz * fz - 1.0) > 0.000001 { return 0 }
+    let scale = if kind == 1 { 1.08 } else { 1.0 }
+    let start = if kind == 2 { 2u64 } else { 6u64 }
+    let end = 33u64 - start
+    for i in 0u64..1089 { brush[i] = 0 }
+    for j in start..end {
+        let dz = (j.to_f64() - 16.0) * 0.04 - oz
+        for i in start..end {
+            let dx = (i.to_f64() - 16.0) * 0.04 - ox
+            let r = (dx * fz - dz * fx) / scale
+            let f = (dx * fx + dz * fz) / scale
+            brush[i + 33 * j] = pressure(r, f, kind)
+        }
+    }
+    1089
+}
+
+test "the contact stencil separates heel, toe, arch and rim without clipping the patch" {
+    let b: Vec<i32> = Vec.filled(1089, 117)
+    assert imprint(mut b, 0.0, 0.0, 0.0, 1.0, 0) == 1089
+    assert b[610] == 63 && b[445] == 63 && b[511] < 40
+    assert b[547] < 0 && b[0] == 0 && b[1088] == 0
+    assert imprint(mut b, 0.0, 0.0, 1.0, 0.0, 1) == 1089
+    assert b[546] == 88 && b[541] == 88 && b[543] < 55
+    assert imprint(mut b, 0.0, 0.0, 0.0, 1.0, 2) == 1089
+    assert b[544] == 40 && b[412] == 40 && b[548] < 0
+    // A sliding boot pushes to its sides, not back into its own groove.
+    for z in 0u64..33 { assert b[z * 33 + 16] >= 0 }
+}
+
+test "invalid stencil shape, anchor and heading cannot overwrite the previous pressure" {
+    let b: Vec<i32> = Vec.filled(1089, -17)
+    let short: Vec<i32> = Vec.filled(1088, -71)
+    assert imprint(mut short, 0.0, 0.0, 0.0, 1.0, 0) == 0
+    assert imprint(mut b, 0.021, 0.0, 0.0, 1.0, 0) == 0
+    assert imprint(mut b, 0.0, -0.021, 0.0, 1.0, 0) == 0
+    assert imprint(mut b, 0.0, 0.0, 0.0, 0.0, 1) == 0
+    assert imprint(mut b, 0.0, 0.0, 1.0, 1.0, 1) == 0
+    assert imprint(mut b, 0.0, 0.0, 1.0, 0.0, 3) == 0
+    for j in 0u64..1089 { assert b[j] == -17 }
+    for j in 0u64..1088 { assert short[j] == -71 }
+}
+
+fn capacity(d: i32, b: i32) -> i64 {
+    if b > 0 { return std.num.max(0i32, d + b).to_i64() }
+    if b < 0 { return std.num.min(-b, 120 - d).to_i64() }
+    0
+}
+
+// Each cell belongs to at most one set, so its original capacity is still
+// available when we reach it. Difference adjacent rounded prefixes to keep
+// every mm, even at the patch boundary. The products need more than 32 bits.
+fn compress(mut delta: [i32], brush: [i32], cut: i64, rim: i64, mass: i64) {
+    let cutSum = 0i64
+    let rimSum = 0i64
+    let removed = 0i64
+    let added = 0i64
+    for i in 0u64..delta.len() {
+        let cap = capacity(delta[i], brush[i])
+        if cap == 0 { continue }
+        if brush[i] > 0 {
+            cutSum += cap
+            let next = cutSum * mass / cut
+            delta[i] -= (next - removed).to_i32()
+            removed = next
+        } else {
+            rimSum += cap
+            let next = rimSum * mass / rim
+            delta[i] += (next - added).to_i32()
+            added = next
+        }
+    }
+}
+
+// Move at most three mm per edge. The undisturbed bed is allowed to be
+// steeper than loose material, so pristine dunes never erode on their own.
+fn relax(bed: [i32], mut delta: [i32], mut report: [i32], a: u64, b: u64, talus: i32) {
+    let diff = bed[a] + delta[a] - bed[b] - delta[b]
+    let hi = if diff > 0 { a } else { b }
+    let lo = if diff > 0 { b } else { a }
+    let drop = bed[hi] - bed[lo]
+    let excess = drop + delta[hi] - delta[lo] - std.num.max(talus, drop)
+    if excess <= 0 { return }
+    let room = std.num.min(delta[hi] + 120, 120 - delta[lo])
+    let q = std.num.min(room, std.num.min(3i32, (excess + 3) / 4))
+    delta[hi] -= q
+    delta[lo] += q
+    report[1] += q
+    if drop > 0 { report[2] += q }
+}
+
+// Sand ABI v1. The host supplies four disjoint slices. All heights are in mm.
+@export("roina_sand")
+pub fn step(bed: [i32], mut delta: [i32], brush: [i32], mut report: [i32], width: u32, talus: u32, phase: u32) -> u32 {
+    let n = bed.len()
+    let cols = width.to_u64()
+    if cols < 3 || cols > 65 || talus < 1 || talus > 100 || phase > 1 { return 0 }
+    if n < cols * 3 || n > cols * 65 || n % cols != 0 { return 0 }
+    if delta.len() != n || brush.len() != n || report.len() != 3 { return 0 }
+
+    // Validate the full patch before changing either output.
+    let cut = 0i64
+    let rim = 0i64
+    for i in 0u64..n {
+        if bed[i] < -1000000 || bed[i] > 1000000 { return 0 }
+        if delta[i] < -120 || delta[i] > 120 { return 0 }
+        if brush[i] < -120 || brush[i] > 120 { return 0 }
+        let cap = capacity(delta[i], brush[i])
+        if brush[i] > 0 { cut += cap } else { rim += cap }
+    }
+
+    let mass = std.num.min(cut, rim)
+    if mass > 0 { compress(mut delta, brush, cut, rim, mass) }
+    report[0] = mass.to_i32()
+    report[1] = 0
+    report[2] = 0
+
+    // Closed boundaries. Reverse both axes on phase 1 but keep x before z.
+    let limit = talus.to_i32()
+    if phase == 0 {
+        for i in 0u64..n {
+            if i % cols != cols - 1 { relax(bed, mut delta, mut report, i, i + 1, limit) }
+            if i + cols < n { relax(bed, mut delta, mut report, i, i + cols, limit) }
+        }
+    } else {
+        for k in 0u64..n {
+            let i = n - 1 - k
+            if i % cols != 0 { relax(bed, mut delta, mut report, i, i - 1, limit) }
+            if i >= cols { relax(bed, mut delta, mut report, i, i - cols, limit) }
+        }
+    }
+    n.to_u32()
+}
+
+test "initial edge print splits nine mm over unequal rims and stops at target" {
+    let bed: Vec<i32> = Vec.filled(9, 0)
+    let delta: Vec<i32> = Vec.filled(9, 0)
+    let brush: [i32] = [-2, 0, -3, 0, 9, 0, 0, 0, -7]
+    let report: Vec<i32> = Vec.filled(3, -1)
+    assert step(bed, mut delta, brush, mut report, 3, 25, 0) == 9
+    let expected: [i32] = [1, 0, 2, 0, -9, 0, 0, 0, 6]
+    for i in 0u64..9 { assert delta[i] == expected[i] }
+    assert report[0] == 9 && report[1] == 0 && report[2] == 0
+    assert step(bed, mut delta, brush, mut report, 3, 25, 1) == 9
+    for i in 0u64..9 { assert delta[i] == expected[i] }
+    assert report[0] == 0 && report[1] == 0 && report[2] == 0
+}
+
+test "packed rim limits cuts and never becomes a sink" {
+    let bed: Vec<i32> = Vec.filled(9, 0)
+    let delta: Vec<i32> = Vec.filled(9, 115)
+    delta[0] = 116
+    delta[1] = 114
+    delta[2] = 119
+    delta[3] = 120
+    let brush: [i32] = [4, 6, -5, -120, 0, 0, 0, 0, 0]
+    let report: Vec<i32> = Vec.filled(3, -1)
+    assert step(bed, mut delta, brush, mut report, 3, 25, 1) == 9
+    assert report[0] == 1 && report[1] == 0 && report[2] == 0
+    assert delta[0] == 116 && delta[1] == 113 && delta[2] == 120 && delta[3] == 120
+    assert step(bed, mut delta, brush, mut report, 3, 25, 0) == 9
+    assert report[0] == 0 && report[1] == 0 && report[2] == 0
+    assert delta[0] == 116 && delta[1] == 113 && delta[2] == 120 && delta[3] == 120
+}
+
+test "wide prefixes on a maximum patch remove exactly as much as fits" {
+    let bed: Vec<i32> = Vec.filled(4225, 0)
+    let delta: Vec<i32> = Vec.filled(4225, 0)
+    let brush: Vec<i32> = Vec.filled(4225, 0)
+    let report: Vec<i32> = Vec.filled(3, -1)
+    for i in 0u64..2112 {
+        brush[i] = 120
+        delta[i] = 120
+        brush[i + 2112] = -120
+        delta[i + 2112] = -120
+    }
+    assert step(bed, mut delta, brush, mut report, 65, 1, 0) == 4225
+    assert report[0] == 253440 && report[1] == 0 && report[2] == 0
+    for i in 0u64..4225 { assert delta[i] == 0 }
+}
+
+test "bad dimensions, lengths and controls preserve both outputs" {
+    let bed: Vec<i32> = Vec.filled(12, 0)
+    let delta: Vec<i32> = Vec.filled(12, 5)
+    let brush: Vec<i32> = Vec.filled(12, 6)
+    brush[0] = -10
+    let report: Vec<i32> = Vec.filled(3, -1)
+    let short: Vec<i32> = Vec.filled(2, 17)
+    assert step(bed, mut delta, brush, mut report, 0, 25, 0) == 0
+    assert step(bed, mut delta, brush, mut report, 2, 25, 0) == 0
+    assert step(bed, mut delta, brush, mut report, 5, 25, 0) == 0
+    assert step(bed, mut delta, brush, mut report, 6, 25, 0) == 0
+    assert step(bed, mut delta, brush, mut report, 3, 0, 0) == 0
+    assert step(bed, mut delta, brush, mut report, 3, 101, 0) == 0
+    assert step(bed, mut delta, brush, mut report, 3, 25, 2) == 0
+    assert step(bed, mut delta, brush, mut short, 3, 25, 0) == 0
+    assert step(short, mut delta, brush, mut report, 3, 25, 0) == 0
+    assert step(bed, mut short, brush, mut report, 3, 25, 0) == 0
+    assert step(bed, mut delta, short, mut report, 3, 25, 0) == 0
+    for i in 0u64..12 { assert delta[i] == 5 }
+    assert short[0] == 17 && short[1] == 17
+    let large: Vec<i32> = Vec.filled(198, 0)
+    let wide: Vec<i32> = Vec.filled(198, 1)
+    let empty: Vec<i32> = Vec.filled(198, 0)
+    assert step(large, mut wide, empty, mut report, 66, 25, 0) == 0
+    assert step(large, mut wide, empty, mut report, 3, 25, 1) == 0
+    for i in 0u64..198 { assert wide[i] == 1 }
+    for i in 0u64..3 { assert report[i] == -1 }
+}
+
+test "late out-of-range values reject the whole print before writes" {
+    let bed: Vec<i32> = Vec.filled(9, 0)
+    let delta: Vec<i32> = Vec.filled(9, -3)
+    let brush: Vec<i32> = Vec.filled(9, 5)
+    brush[0] = -10
+    let report: Vec<i32> = Vec.filled(3, 42)
+    for sign in [-1i32, 1i32] {
+        bed[8] = sign * 1000001
+        assert step(bed, mut delta, brush, mut report, 3, 25, 0) == 0
+        bed[8] = 0
+        delta[8] = sign * 121
+        assert step(bed, mut delta, brush, mut report, 3, 25, 1) == 0
+        assert delta[8] == sign * 121
+        delta[8] = -3
+        brush[8] = sign * 121
+        assert step(bed, mut delta, brush, mut report, 3, 25, 0) == 0
+        brush[8] = 5
+        for i in 0u64..9 { assert delta[i] == -3 }
+        for i in 0u64..3 { assert report[i] == 42 }
+    }
+}
+
+test "sweeps visit horizontal then vertical pairs and update immediately" {
+    let bed: Vec<i32> = Vec.filled(9, 0)
+    let brush: Vec<i32> = Vec.filled(9, 0)
+    let report: Vec<i32> = Vec.filled(3, -1)
+    let forward: [i32] = [0, 3, 0, 3, 28, 2, 0, 1, 0]
+    for phase in 0u32..2 {
+        let delta: Vec<i32> = Vec.filled(9, 0)
+        delta[4] = 37
+        assert step(bed, mut delta, brush, mut report, 3, 25, phase) == 9
+        for i in 0u64..9 {
+            let j = if phase == 0 { i } else { 8 - i }
+            assert delta[i] == forward[j]
+        }
+        assert report[0] == 0 && report[1] == 9 && report[2] == 0
+    }
+}
+
+test "sub-talus mound rests on level ground but travels down a slope" {
+    let level: Vec<i32> = Vec.filled(12, 0)
+    let slope: [i32] = [80, 40, 0, -40, 80, 40, 0, -40, 80, 40, 0, -40]
+    let brush: Vec<i32> = Vec.filled(12, 0)
+    let report: Vec<i32> = Vec.filled(3, -1)
+    for phase in 0u32..2 {
+        let delta: Vec<i32> = Vec.filled(12, 0)
+        delta[5] = 20
+        assert step(level, mut delta, brush, mut report, 4, 25, phase) == 12
+        assert report[0] == 0 && report[1] == 0 && report[2] == 0
+        assert delta[5] == 20
+        assert step(slope, mut delta, brush, mut report, 4, 25, phase) == 12
+        assert delta[5] == 17 && report[0] == 0 && report[1] == report[2]
+        if phase == 0 {
+            assert delta[6] == 2 && delta[7] == 1 && report[1] == 4
+        } else {
+            assert delta[6] == 3 && delta[7] == 0 && report[1] == 3
+        }
+    }
+}
+
+test "combined footprint and post-pressure settling conserve signed volume" {
+    let bed: [i32] = [5, 12, 30, 4, -3, 20, 35, -10, -20, -35, -5, 40]
+    let before: [i32] = [0, 5, -11, 0, 9, -2, 8, 2, 0, -4, 1, 7]
+    let delta: Vec<i32> = Vec.filled(12, 0)
+    for i in 0u64..12 { delta[i] = before[i] }
+    let brush: [i32] = [-21, -4, 0, 0, 0, 32, 14, 0, -20, 0, -13, 0]
+    let clear: Vec<i32> = Vec.filled(12, 0)
+    let report: Vec<i32> = Vec.filled(3, 0)
+    assert step(bed, mut delta, brush, mut report, 4, 25, 0) == 12
+    let pressed: [i32] = [18, 7, -11, 0, 9, -28, -16, 4, 15, 2, 10, 5]
+    for i in 0u64..12 { assert delta[i] == pressed[i] }
+    assert report[0] == 52 && report[1] == 12 && report[2] == 10
+    assert step(bed, mut delta, clear, mut report, 4, 25, 1) == 12
+    let released: [i32] = [18, 6, -11, 0, 9, -26, -17, 5, 14, 5, 8, 4]
+    for i in 0u64..12 { assert delta[i] == released[i] }
+    assert report[0] == 0 && report[1] == 6 && report[2] == 5
+    for tick in 0u32..64 {
+        assert step(bed, mut delta, clear, mut report, 4, 25, tick % 2) == 12
+        let change = 0i32
+        for i in 0u64..12 {
+            assert delta[i] >= -120 && delta[i] <= 120
+            change += delta[i] - before[i]
+        }
+        assert change == 0
+    }
+    assert report[0] == 0 && report[1] == 0 && report[2] == 0
+}
+
+test "pristine extreme bed is stable and row ends never wrap" {
+    let bed: [i32] = [-1000000, 0, 1000000, -1000000, 0, 1000000, -1000000, 0, 1000000]
+    let delta: Vec<i32> = Vec.filled(9, 0)
+    let brush: Vec<i32> = Vec.filled(9, 0)
+    let report: Vec<i32> = Vec.filled(3, -1)
+    assert step(bed, mut delta, brush, mut report, 3, 100, 0) == 9
+    for i in 0u64..9 { assert delta[i] == 0 }
+    assert report[0] == 0 && report[1] == 0 && report[2] == 0
+    // Only the non-neighbor pair across the row break exceeds talus.
+    let level: Vec<i32> = Vec.filled(9, 0)
+    delta[2] = 25
+    delta[3] = -25
+    for phase in 0u32..2 {
+        assert step(level, mut delta, brush, mut report, 3, 25, phase) == 9
+        assert delta[2] == 25 && delta[3] == -25
+        assert report[0] == 0 && report[1] == 0 && report[2] == 0
+    }
+}

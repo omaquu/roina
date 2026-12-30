@@ -7,7 +7,7 @@ const rows = [
     "dune",
     "Dune Pilgrimage",
     "Exploration",
-    "cel",
+    "pbr",
     "#ffad54",
     "Surf the dunes, catch the wind and awaken the glyphs of a lost civilization.",
   ],

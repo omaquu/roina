@@ -1,0 +1,23 @@
+{
+  "blood": "0.0.28",
+  "llvm": "20.1.8",
+  "host": "Windows x64",
+  "abi": 1,
+  "sha256": {
+    "package.blood": "b85f16662776f68f91dd940db5de19bff75fa69ca2e32104ac501094dbb72578",
+    "sand.blood": "f2792b027460a139345ab7c534e56080e83520c236a00fccd2864af263c353fc",
+    "sand.wasm": "c07ffd4eeb75e1be5c730164b5d0d993bbdab1026c15c482e408b4edf7c9d539"
+  },
+  "toolchainSha256": {
+    "blood.exe": "e2a1d678905cff4d0b4b49f8431a51142958643cea372db82a0faef96617b911",
+    "clang.exe": "57e32b1ea2456f12f97bf802453171bbff12d56b2c486b4eca0c75343c0cda2c",
+    "wasm-ld.exe": "6590ac0122cd5e11fcd05cc9cd5b7ad01cb89961487b9b81c4330fb59abcb5d9",
+    "lld-link.exe": "6590ac0122cd5e11fcd05cc9cd5b7ad01cb89961487b9b81c4330fb59abcb5d9"
+  },
+  "checks": {
+    "blood check": "ok: check",
+    "blood lint": "ok: 0 lint findings",
+    "blood test --engine native": "ok listed=0 picked=11 executed=11 passed=11 failed=0 skipped=0 refused=0"
+  },
+  "build": "blood build sand --target wasm32-unknown --emit cdylib --release -o sand.wasm"
+}

@@ -9,6 +9,12 @@ import { GameLab } from "../lab/lab.js";
 const el = (id) => document.getElementById(id);
 const hub = { id: "hub", title: "Portal Hub", style: "pbr", index: -1 };
 const params = new URLSearchParams(location.search);
+// An optional standalone showcase uses the normal game and Trial, not a
+// second scene or a recording. The standard build still opens the hub.
+if (import.meta.env.MODE === "dune" && !params.has("game")) {
+  params.set("game", "dune");
+  if (!params.has("demo")) params.set("demo", "1");
+}
 export class CoreEngine {
   selected = 0;
   scale = 1;
@@ -393,6 +399,8 @@ export class CoreEngine {
       if (sight)
         el("metrics").textContent +=
           `\nSight: ${sight.backend} · ${sight.bloodSteps}/${sight.steps} Blood\n${sight.visible} visible · ${sight.explored} explored`;
+      if (this.game.diagnostics)
+        el("metrics").textContent += "\n" + this.game.diagnostics();
     }
   }
   review() {
@@ -407,8 +415,16 @@ export class CoreEngine {
       ready: new Promise((r) =>
         requestAnimationFrame(() => requestAnimationFrame(r)),
       ),
-      cameras: Object.keys(shots),
+      cameras: this.game.reviewShots
+        ? Object.keys(this.game.reviewShots)
+        : Object.keys(shots),
       setCamera: (key) => {
+        const shot = this.game.reviewShots?.[key];
+        if (Number.isInteger(shot)) {
+          this.game.lens.set(shot);
+          this.game.update(0);
+          return;
+        }
         if (!this.atHub || !shots[key]) return;
         this.fly(true);
         let [x, y, z, a, b, c] = shots[key];

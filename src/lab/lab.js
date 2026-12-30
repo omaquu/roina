@@ -141,6 +141,7 @@ export class GameLab {
     else if (this.log.next !== meta.id) this.log.repeat(meta.id);
     this.hold = 0;
     this.recorded = false;
+    this.sampledSand = null;
     this.nextReading = 0;
     this.nextPace = 0;
     this.trial =
@@ -179,6 +180,10 @@ export class GameLab {
     if (!t.done) {
       try {
         t.observe(game.s, controls, game);
+        // A manual catch-up frame can continue after the pass. Save the
+        // witness at the measuring tick, not several steps later at draw.
+        if (t.done && game.tracks?.reading)
+          this.sampledSand = game.tracks.reading();
       } catch (error) {
         t.fail(invalid);
         console.error("Trial error", game.meta.id, error);
@@ -238,6 +243,7 @@ export class GameLab {
     }
     if (game.jobStats)
       details.terrain = { ...game.jobStats, tiles: game.tiles.size };
+    if (this.sampledSand) details.sand = this.sampledSand;
     this.log.record(id, t, details);
     if (this.suite) {
       this.meter?.pause();
@@ -246,7 +252,7 @@ export class GameLab {
   }
   report() {
     return {
-      checkpoint: "Roina Gen 2 / R-005",
+      checkpoint: "Roina Gen 2 / R-006",
       fixedHz: 60,
       measurement: "Last 240 or fewer submitted-frame gaps (ms); not GPU time",
       ...this.log.report(),

@@ -12,6 +12,8 @@ npx playwright install chromium
 npm run verify
 ```
 
+**[Dune Pilgrimage: the sand test](docs/DUNE.md).** Hold **W** until the meter says **SHIFT**, then hold **Shift** to slide 70 m. Steer with A/D. Watch two real grooves and the moving banks with **C**, switch sunlight with **L**, compare micro-relief with **V** and toggle the soft surface with **G**. The first example runs the ordinary game, not a cutscene. `npm run build:dune` makes an additional standalone `dist-dune/index.html` that launches this trial directly. It still includes the whole hub. Inspect [Blood pressure and flow](engine/sand/README.md) and [Blood downhill acceleration](engine/descent/README.md) independently.
+
 **Verify the playable tests:** `npm run qa:lab` runs the full offline tour on real controls, `npm run qa:lab -- --tour-only --js` exercises the JS alternative, and `npm run qa:lab-layout` checks both languages. Read [the test catalog](docs/LAB.md) for all 20 pass conditions and [Trial API 1](engine/lab/README.md) to add another. Press backquote for the [rolling frame meter](engine/pacing/README.md) and actual backends. Append `?lab=0` to disable the test layer without changing the game rules.
 
 **Measure streaming in the browser:** after `npm run verify`, run `npm run bench:stream` with other GPU workloads closed. This replays a real BlockCraft input sequence in the built offline game. It compares synchronous JS, one and four Blood workers, and four JS workers. See [R-002: measurements and interpretation](docs/STREAMING.md). The Node-only `bench:voxel` measures a different workload.
@@ -65,7 +67,7 @@ QA opens the actual build with networking disabled. `npm run qa -- --hub` limits
 
 | Portal | Start here |
 |---|---|
-| Dune Pilgrimage | Q faces a glyph. Shift surfs, Space flies. E chimes; repeat the song at the gate. |
+| Dune Pilgrimage | W to the crest, Shift to slide, A/D to carve. X + W walks slowly. Space flies, Q faces a glyph, E pulses. Repeat the tones at the gate. |
 | Relic of the Sunken Temple | Light both braziers with E, then climb with Space. J opens your journal. F attacks, Q swaps. |
 | Cyber Breach | Mouse or arrows to look. Click or Space to pulse. Q disrupts, E links the relay. |
 | Aether Lanes | Escort waves east. Click to move or focus. Q burst, X mend, E nova, R recall. |

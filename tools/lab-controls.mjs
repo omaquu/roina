@@ -50,14 +50,17 @@ export async function testControls(open, download, smoke) {
   assert.equal(await read("trialHow"), trials.dune.how.fi);
   await p.keyboard.down("w");
   try {
+    await p.locator("#trialValue").filter({ hasText: "SHIFT" }).waitFor();
+    await p.keyboard.down("Shift");
     await pass();
   } finally {
+    await p.keyboard.up("Shift");
     await p.keyboard.up("w");
   }
   assert.ok(
     await p.evaluate(
       () =>
-        roina.game.s.y > 0 &&
+        roina.game.s.z > 70 &&
         roina.game.s.vy === 0 &&
         roina.lab.trial.progress === 1,
     ),
@@ -95,7 +98,32 @@ export async function testControls(open, download, smoke) {
   assert.equal(manual.status, "manual");
   assert.equal(manual.rows[0].example, false);
   assert.equal(manual.rows[0].pacing.backend, "Blood");
-  assert.ok(parseFloat(manual.rows[0].value) >= 2.5);
+  const { sand } = manual.rows[0];
+  assert.equal(sand.backend, "Blood");
+  assert.ok(
+    sand.footfalls >= 12 &&
+      sand.retainedMM >= 10 &&
+      sand.rimMM > 0 &&
+      sand.releasedFlowL > 0 &&
+      sand.downhillL > 0,
+  );
+  assert.equal(sand.balance, 0);
+  assert.equal(sand.bloodSteps, sand.steps);
+  const { slide } = sand;
+  assert.ok(sand.bloodStamps >= sand.marks && sand.marks > sand.footfalls);
+  assert.ok(
+    slide.drop >= 16 &&
+      slide.distance >= 70 &&
+      slide.gain > 3 &&
+      slide.rutMM >= 5 &&
+      slide.carved >= 120,
+  );
+  assert.equal(slide.backend, "Blood");
+  assert.equal(slide.bloodSteps, slide.solverSteps);
+  assert.equal(
+    manual.rows[0].value,
+    `${sand.retainedMM} mm · ${Math.floor(slide.distance)} m · ${Math.round(slide.peak * 3.6)} km/h`,
+  );
   await click("#tune");
   assert.equal(await p.locator("#workers option").count(), 10);
   await p.selectOption("#kernelChoice", "js");
@@ -113,7 +141,7 @@ export async function testControls(open, download, smoke) {
   assert.equal(await p.evaluate(() => roina.options.get("kernel")), "js");
   if (smoke) {
     console.log(
-      "Lab smoke OK: FI/EN, 20 cards, manual climb, restart, viewport, download, session settings",
+      "Lab smoke OK: FI/EN, 20 cards, Blood bootprints and downhill carve, restart, viewport, download, session settings",
     );
     return { manual };
   }
