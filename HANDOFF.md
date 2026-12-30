@@ -34,4 +34,6 @@ Open `dist/index.html?game=block&jobs=0` via a file URL for synchronous JS or us
 
 ## History
 
+- **2026-12-30 · R-001 follow-up** — First Linux CI reached the four-worker assertion but timed out on the 52-frame single-worker case. Use a smaller software-test viewport and a functional timeout, not a speed threshold. Reproduce with `node tools/qa-jobs.mjs --software`. Require all 52 worker chunks. Pin build input line endings: clean Windows checkouts previously inserted CR bytes into HTML. No change to the runtime or R-002 priority.
+
 - **2026-12-30 · R-001** — Introduced the pinned Blood face-mask kernel, portable JS/worker alternatives, offline inspector counters, GPU parity probe and benchmark. Fixed unchanged revisions rebuilding dirty geometry each frame (`slice(-0)`). Next: R-002. Branch automation and handoff rules live in [AGENTS.md](AGENTS.md).

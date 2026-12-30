@@ -8,13 +8,19 @@ const hash = () =>
   createHash("sha256").update(readFileSync(html)).digest("hex");
 const sha = hash();
 const browser = await chromium.launch(
-  process.platform === "win32"
+  process.platform === "win32" && !process.argv.includes("--software")
     ? { channel: "chromium", args: ["--enable-gpu", "--use-angle=d3d11"] }
     : { args: ["--enable-unsafe-swiftshader"] },
 );
 try {
   for (const mode of ["4", "1", "js", "0", "blocked", "crash"]) {
-    const p = await browser.newPage({ offline: true });
+    // A single lane needs at least 52 render ticks. Software rasterization on
+    // shared CI is not a speed test; keep all six paths and all tile assertions.
+    const p = await browser.newPage({
+      offline: true,
+      viewport: { width: 720, height: 450 },
+    });
+    p.setDefaultTimeout(60000);
     const errors = [];
     p.on("pageerror", (e) => errors.push(String(e)));
     p.on("request", (r) => {
@@ -41,7 +47,7 @@ try {
         (mode === "js" ? "4&kernel=js" : mode),
     );
     await p.waitForFunction(() => window.roina?.game.tiles?.size === 61, null, {
-      timeout: 10000,
+      timeout: 60000,
     });
     const info = await p.evaluate(() => roina.game.jobStats);
     console.log(mode, info);
@@ -51,7 +57,7 @@ try {
       await p.waitForFunction(
         () => document.querySelector("#metrics").textContent.includes("chunks"),
         null,
-        { timeout: 1000 },
+        { timeout: 10000 },
       );
       assert.ok(
         (await p.locator("#metrics").textContent()).includes(
@@ -60,7 +66,7 @@ try {
       );
       await p.keyboard.press("Backquote");
       assert.equal(info.workers, mode === "js" ? 4 : +mode);
-      assert.ok(info.accepted > 0);
+      assert.equal(info.accepted, 52);
       assert.equal(info.failed, false);
       // Force a new streaming region, then change revision before the event loop can deliver a result.
       await p.evaluate(() => {
