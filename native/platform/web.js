@@ -102,6 +102,7 @@ function createTimer(gl) {
 export function createHost(canvas, onTrace) {
   const status = document.getElementById("status");
   const decoder = new TextDecoder();
+  let vertexBank = null;
   const meshes = new Map(),
     held = new Set();
   const bindings = [
@@ -386,6 +387,48 @@ export function createHost(canvas, onTrace) {
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
   }
+  function drawGeometry(mesh) {
+    gl.bindVertexArray(mesh.vao);
+    if (mesh.indexed)
+      gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, mesh.offset);
+    else gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+  }
+  function drawGroup(list) {
+    const bank = vertexBank;
+    let batch = !!bank?.multi;
+    if (batch) {
+      for (let i = 0; i < list.length; i++) {
+        const mesh = meshes.get(list[i]);
+        if (!mesh.indexed) {
+          batch = false;
+          break;
+        }
+        bank.sizes[i] = mesh.count;
+        bank.offsets[i] = mesh.offset;
+      }
+    }
+    if (batch) {
+      gl.bindVertexArray(bank.vao);
+      bank.multi.multiDrawElementsWEBGL(
+        gl.TRIANGLES,
+        bank.sizes,
+        0,
+        gl.UNSIGNED_SHORT,
+        bank.offsets,
+        0,
+        list.length,
+      );
+    } else {
+      for (const id of list) drawGeometry(meshes.get(id));
+    }
+    if (stats) stats[2] += batch ? 1 : list.length;
+  }
+  function bindAttributes() {
+    for (let i = 0; i < 3; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
+    }
+  }
   function close() {
     // VT_RELEASE
     cancelJobs();
@@ -399,11 +442,18 @@ export function createHost(canvas, onTrace) {
     if (!gl) return;
     gl.bindVertexArray(null);
     gl.useProgram(null);
-    for (const { vao, vbo } of meshes.values()) {
+    for (const { vao, vbo, indexed } of meshes.values()) {
+      if (indexed) continue;
       gl.deleteVertexArray(vao);
       gl.deleteBuffer(vbo);
     }
     meshes.clear();
+    if (vertexBank) {
+      gl.deleteVertexArray(vertexBank.vao);
+      gl.deleteBuffer(vertexBank.elements);
+      gl.deleteBuffer(vertexBank.buffer);
+    }
+    vertexBank = null;
     gl.deleteBuffer(frame ?? null);
     gl.deleteProgram(program ?? null);
     gl = program = frame = model = null;
@@ -581,16 +631,107 @@ export function createHost(canvas, onTrace) {
         new Float64Array(memory.buffer, ptr >>> 0, n).set(stats);
       stats = null;
     },
+    roina_mesh_flags(ptr, n) {
+      if (
+        lost ||
+        n < 0 ||
+        n > 256 ||
+        (ptr >>> 0) + n > memory.buffer.byteLength
+      )
+        return;
+      const ready = new Uint8Array(memory.buffer, ptr >>> 0, n);
+      for (let id = 0; id < n; id++) ready[id] = meshes.get(id)?.count ? 1 : 0;
+    },
     roina_mesh_release(id) {
       const mesh = meshes.get(id);
       if (!mesh) return;
-      if (gl && !lost) {
+      if (gl && !lost && !mesh.indexed) {
         gl.deleteVertexArray(mesh.vao);
         gl.deleteBuffer(mesh.vbo);
       }
       meshes.delete(id);
     },
+    roina_vertex_bank(ptr, n, capacity) {
+      if (capacity <= 0 || capacity > 0x3fffffff || capacity % 3) return 0;
+      if (
+        !gl ||
+        lost ||
+        vertexBank ||
+        n <= 0 ||
+        n % 10 ||
+        n / 10 > 65535 ||
+        ptr & 3 ||
+        (ptr >>> 0) + n * 4 > memory.buffer.byteLength
+      )
+        return 0;
+      const start = stats ? performance.now() : 0;
+      const buffer = gl.createBuffer();
+      const vao = gl.createVertexArray();
+      const elements = gl.createBuffer();
+      if (buffer && vao && elements) {
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, floats(), gl.STATIC_DRAW, ptr >>> 2, n);
+        bindAttributes();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, capacity * 2, gl.STATIC_DRAW);
+      }
+      if (gl.getError() !== gl.NO_ERROR || !buffer || !vao || !elements) {
+        gl.deleteBuffer(elements);
+        gl.deleteBuffer(buffer);
+        gl.deleteVertexArray(vao);
+        return 0;
+      }
+      vertexBank = {
+        buffer,
+        elements,
+        vao,
+        vertices: n / 10,
+        capacity,
+        used: 0,
+        multi: gl.getExtension("WEBGL_multi_draw"),
+        sizes: new Int32Array(256),
+        offsets: new Int32Array(256),
+      };
+      if (stats) {
+        stats[0] += n * 4;
+        stats[1] += (performance.now() - start) / 1000;
+      }
+      return 1;
+    },
+    roina_indexed(id, ptr, n) {
+      if (
+        !gl ||
+        lost ||
+        !vertexBank ||
+        id < 0 ||
+        id >= 256 ||
+        meshes.has(id) ||
+        n <= 0 ||
+        n % 3 ||
+        ptr & 1 ||
+        (ptr >>> 0) + n * 2 > memory.buffer.byteLength
+      )
+        return 0;
+      const data = new Uint16Array(memory.buffer, ptr >>> 0, n);
+      for (const index of data) if (index >= vertexBank.vertices) return 0;
+      const start = stats ? performance.now() : 0;
+      const bank = vertexBank;
+      if (n > bank.capacity - bank.used) return 0;
+      const offset = bank.used * 2;
+      gl.bindVertexArray(bank.vao);
+      gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, offset, data);
+      if (gl.getError() !== gl.NO_ERROR) return 0;
+      meshes.set(id, { vao: bank.vao, indexed: true, offset, count: n });
+      bank.used += n;
+      if (stats) {
+        stats[0] += n * 2;
+        stats[1] += (performance.now() - start) / 1000;
+      }
+      return 1;
+    },
     roina_mesh(id, ptr, n) {
+      if (meshes.get(id)?.indexed) return 0;
       if (!gl || lost || id < 0 || id >= 256 || n <= 0 || n % 30) return 0;
       const start = stats ? performance.now() : 0;
       const mesh = meshes.get(id) ?? {
@@ -601,10 +742,7 @@ export function createHost(canvas, onTrace) {
       gl.bindVertexArray(mesh.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
       gl.bufferData(gl.ARRAY_BUFFER, floats(), gl.STATIC_DRAW, ptr >>> 2, n);
-      for (let i = 0; i < 3; i++) {
-        gl.enableVertexAttribArray(i);
-        gl.vertexAttribPointer(i, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
-      }
+      bindAttributes();
       mesh.count = gl.getError() === gl.NO_ERROR ? n / 10 : 0;
       if (stats) {
         if (mesh.count) stats[0] += n * 4;
@@ -619,12 +757,30 @@ export function createHost(canvas, onTrace) {
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, floats(), ptr >>> 2, n);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     },
+    roina_draw_group(ids, count, ptr, n) {
+      if (
+        !gl ||
+        lost ||
+        count < 1 ||
+        count > 256 ||
+        n !== 16 ||
+        ids & 3 ||
+        ptr & 3 ||
+        (ids >>> 0) + 4 * count > memory.buffer.byteLength ||
+        (ptr >>> 0) + 64 > memory.buffer.byteLength
+      )
+        return 0;
+      const list = new Int32Array(memory.buffer, ids >>> 0, count);
+      for (const id of list) if (!meshes.get(id)?.count) return 0;
+      gl.uniformMatrix4fv(model, false, floats(), ptr >>> 2, n);
+      drawGroup(list);
+      return 1;
+    },
     roina_draw(id, ptr, n) {
       const mesh = meshes.get(id);
       if (!mesh?.count || lost || n !== 16) return;
       gl.uniformMatrix4fv(model, false, floats(), ptr >>> 2, n);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      drawGeometry(mesh);
       if (stats) stats[2]++;
     },
     roina_present() {

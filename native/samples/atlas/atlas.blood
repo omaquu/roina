@@ -2,6 +2,7 @@ namespace roina
 
 @repr(C)
 pub struct Scene {
+    geometry: AtlasGeometry = AtlasGeometry {}
     material: vt.Live = vt.Live {}
     x: f64 = 0.0
     z: f64 = 0.0
@@ -12,15 +13,6 @@ pub struct Scene {
     height: i32 = 0
     view: i32 = -1
     last_hud: i32 = -1
-}
-
-pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
-    let mesh = atlas_terrain()
-    let words = 32u64*32*60
-    for i in 0u64..32 {
-        if Host.mesh(i.to_i32()+3,mesh[i*words..(i+1)*words]) != 1 { return false }
-    }
-    Host.mesh(1,sky_cube()) == 1
 }
 
 pub fn game_tick(mut s: Scene, keys: [i32]) {
@@ -68,24 +60,6 @@ priv fn overlay(width: i32, height: i32, state: vt.Live, paused: i32, view: i32)
     ui.vertices
 }
 
-// A conservative sphere encloses each 16x16 patch from sea level to
-// 13 m elevation. Share the exact CPU selection with both GPU passes.
-priv fn patch_list(camera: [f64], mut frame: [f32]) -> Vec<i32> {
-    let q = Queue {}
-    let model = transform(0.0,0.0,0.0,0.0,1.0)
-    for i in 0i32..32 {
-        let x = (i%8).to_f64()*16.0-56.0
-        let z = (i/8).to_f64()*16.0-24.0
-        q.add_world(i+3,model,[x,6.5,z],13.1)
-    }
-    let indices: [f64;48] = [0.0;48]
-    let n = prepare_draws(q,camera,mut frame,mut indices)
-    if n < 16 { return [] }
-    let list = Vec.with_capacity<i32>(32)
-    for i in 16u64..n { list.push(q.ids[indices[i].to_u64()]) }
-    move list
-}
-
 pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host } {
     let resized = width != s.width || height != s.height
     let changed = resized || view != s.view || std.f64.abs(s.x-s.anchor_x) >= 8.0 ||
@@ -105,11 +79,11 @@ pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i
     frame[19] = s.t.to_f32()
     frame[20] = vt.FB_WIDTH.to_f32()/width.to_f32()
     frame[21] = vt.FB_HEIGHT.to_f32()/height.to_f32()
-    let visible = patch_list(camera,mut frame)
+    let visible = terrain_draws(mut s.geometry,camera,mut frame,height,s.material.frame,work.enabled != 0)
     if visible.is_empty() { return false }
     Host.begin(frame)
     Host.draw(1,transform(camera[0],camera[1],camera[2],0.0,185.0))
-    for id in visible { Host.draw(id,identity) }
+    if Host.draw_group(visible,identity) != 1 { return false }
     if !vt.capture(s.material,visible,identity) { return false }
     let hud = paused*200+view*60+if s.material.status < 0 { 50 } else { s.material.resident }
     if width >= 302 && height >= 154 {
@@ -141,14 +115,4 @@ pub fn game_test() -> bool {
 test "Atlas camera movement is bounded independently of texture completion" {
     assert game_test()
     assert overlay(640,360,vt.Live {},0,0).len() > 0
-}
-
-test "the same patch list culls the far shore for shading and feedback" {
-    let frame: [f32;48] = [0.0;48]
-    let left = patch_list([-45.0,12.0,9.5,-45.0,0.8,0.0,0.43,1.77,0.2,400.0],mut frame)
-    let right = patch_list([45.0,12.0,9.5,45.0,0.8,0.0,0.43,1.77,0.2,400.0],mut frame)
-    assert left.len() > 0 && right.len() == left.len() && right.len() < 32
-    for id in left { assert (id-3)%8 < 4 }
-    for id in right { assert (id-3)%8 >= 4 }
-    assert frame[16] == 45.0 && patch_list([],mut frame).is_empty()
 }

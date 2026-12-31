@@ -1,12 +1,13 @@
 name: Roina Blood exports
 on:
   pull_request:
-    branches: [develop, 'feature/r-014-blood-svt']
+    branches: [develop]
     paths:
       - 'native/**'
       - 'engine/**/*.blood'
       - 'engine/**/build.json'
       - 'tools/*blood*'
+      - 'tools/atlas-*.blood'
       - 'tools/qa-water.mjs'
       - 'tools/qa-audio.mjs'
       - 'tools/*modules.py'
@@ -17,7 +18,7 @@ on:
       - '.github/workflows/blood.yml'
   push:
     branches: [develop]
-    paths: ['native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
+    paths: ['native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/atlas-*.blood', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
 permissions:
   contents: read
 
@@ -92,6 +93,8 @@ jobs:
             mv "dist-native/$game/roina.ppm" "$RUNNER_TEMP/$game.ppm"
             cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game"/
           done
+          python3 tools/blood.py test atlas-reference
+          python3 tools/blood.py build atlas-reference both
           BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
           xvfb-run -a python3 tools/qa-profile.py
           tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas
@@ -103,6 +106,7 @@ jobs:
           node tools/qa-water.mjs
           node tools/qa-blood-svt.mjs
           node tools/qa-blood-atlas.mjs
+          rm dist-web/atlas-reference.html
           node tools/qa-audio.mjs
           node tools/qa-blood-workers.mjs
           node tools/qa-blood-live.mjs

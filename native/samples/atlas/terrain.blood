@@ -44,7 +44,7 @@ priv fn alpine_bed(x: f64, z: f64) -> f64 {
 
 // A 0.5 m grid. Shared vertex normals use centred differences across
 // the whole surface, including the boundary between the two UDIMs.
-priv fn atlas_terrain() -> Vec<f32> {
+priv fn atlas_vertices() -> Vec<[f32;10]> {
     let vertices = Vec.with_capacity<[f32;10]>(257*129)
     for row in 0i32..129 {
         for col in 0i32..257 {
@@ -58,45 +58,5 @@ priv fn atlas_terrain() -> Vec<f32> {
                 (dz*scale).to_f32(),1.0,1.0,1.0,0.0])
         }
     }
-    let mesh = Vec.with_capacity<f32>(256*128*60)
-    // One contiguous 16 m square per draw. Evaluate the shared vertex
-    // grid first so adjacent patches still have exactly matching normals.
-    for patch in 0u64..32 {
-        let start = (patch/8)*32*257+(patch%8)*32
-        for row in 0u64..32 {
-            for col in 0u64..32 {
-                let i = start+row*257+col
-                for index in [i,i+257,i+1,i+1,i+257,i+258] {
-                    for component in vertices[index] { mesh.push(component) }
-                }
-            }
-        }
-    }
-    move mesh
-}
-
-test "Atlas geometry spans both UDIMs with unit normals and an upward winding" {
-    let mesh = atlas_terrain()
-    assert mesh.len() == 256*128*60
-    assert mesh[0] == -64.0 && mesh[2] == -32.0
-    assert mesh[mesh.len()-10] == 64.0 && mesh[mesh.len()-8] == 32.0
-    let peak = 0.0f32
-    let sea = 0u64
-    for i in 0u64..mesh.len()/10 {
-        let j = i*10
-        let h = mesh[j+1]
-        assert h >= 0.0 && h < 13.0
-        if h == 0.0 { sea += 1 }
-        peak = std.f32.max(peak,h)
-        let nx = mesh[j+3]
-        let ny = mesh[j+4]
-        let nz = mesh[j+5]
-        assert ny > 0.0 && std.f32.abs(nx*nx+ny*ny+nz*nz-1.0) < 0.00001
-        if i%3 == 0 {
-            let up = (mesh[j+12]-mesh[j+2])*(mesh[j+20]-mesh[j])-
-                (mesh[j+10]-mesh[j])*(mesh[j+22]-mesh[j+2])
-            assert up == 0.25
-        }
-    }
-    assert peak > 7.0 && sea > 40000
+    move vertices
 }

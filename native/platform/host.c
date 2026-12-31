@@ -48,6 +48,8 @@
     X(void, BindVertexArray, (GLuint)) \
     X(void, EnableVertexAttribArray, (GLuint)) \
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
+    X(void, MultiDrawElements, (GLenum, const GLsizei *, GLenum, const void *const *, GLsizei)) \
+    X(void, DrawElements, (GLenum, GLsizei, GLenum, const void *)) \
     X(void, DrawArrays, (GLenum, GLint, GLsizei))
 
 #define DECLARE(result, name, args) static result (APIENTRY *p##name) args;
@@ -90,7 +92,10 @@ static struct {
     SDL_AudioDeviceID audio;
     int pad_init, audio_tried;
     GLint model;
-    struct { GLuint vao, vbo; GLsizei count; } mesh[MESH_LIMIT];
+    GLuint bank, elements, shared_vao;
+    size_t vertices, capacity, used;
+    // Indexed ranges borrow the shared VAO until context teardown.
+    struct { GLuint vao, vbo; GLsizei count; int indexed; uintptr_t offset; } mesh[MESH_LIMIT];
     Profile profile;
 } host;
 
@@ -209,6 +214,41 @@ static GLuint compile(GLenum type, const uint8_t *bytes, size_t n) {
     return shader;
 }
 
+static void draw_geometry(int id) {
+    pBindVertexArray(host.mesh[id].vao);
+    if (host.mesh[id].indexed) pDrawElements(GL_TRIANGLES, host.mesh[id].count, GL_UNSIGNED_SHORT, (const void *)host.mesh[id].offset);
+    else pDrawArrays(GL_TRIANGLES, 0, host.mesh[id].count);
+}
+
+// The caller has validated every ID. Both terrain passes use this same
+// submission path. The original, unindexed client retains separate VAOs.
+static void draw_group(const int32_t *ids, size_t count) {
+    GLsizei sizes[MESH_LIMIT];
+    const void *offsets[MESH_LIMIT];
+    for (size_t i = 0; i < count; ++i) {
+        int id = ids[i];
+        if (!host.mesh[id].indexed) {
+            for (size_t j = 0; j < count; ++j) draw_geometry(ids[j]);
+            if (host.profile.active) host.profile.draws += count;
+            return;
+        }
+        sizes[i] = host.mesh[id].count;
+        offsets[i] = (const void *)host.mesh[id].offset;
+    }
+    pBindVertexArray(host.shared_vao);
+    pMultiDrawElements(GL_TRIANGLES, sizes, GL_UNSIGNED_SHORT, offsets, (GLsizei)count);
+    if (host.profile.active) ++host.profile.draws;
+}
+
+int32_t roina_draw_group(const int32_t *ids, size_t count, const float *model, size_t n) {
+    if (!host.context || !ids || !count || count > MESH_LIMIT || !model || n != 16) return 0;
+    for (size_t i = 0; i < count; ++i)
+        if (ids[i] < 0 || ids[i] >= MESH_LIMIT || !host.mesh[ids[i]].count) return 0;
+    pUniformMatrix4fv(host.model, 1, GL_FALSE, model);
+    draw_group(ids,count);
+    return 1;
+}
+
 #ifdef ROINA_VT
 #include "vt.h"
 #endif
@@ -261,6 +301,9 @@ void roina_close(void) {
 #ifdef ROINA_VT
     vt_close();
 #endif
+    if (host.shared_vao) pDeleteVertexArrays(1, &host.shared_vao);
+    if (host.elements) pDeleteBuffers(1, &host.elements);
+    if (host.bank) pDeleteBuffers(1, &host.bank);
     if (host.profile.supported) pDeleteQueries(2*QUERY_SLOTS, host.profile.queries);
     // All GL resources, including partial uploads, are private to this context.
     if (host.context) SDL_GL_DeleteContext(host.context);
@@ -298,16 +341,74 @@ fail:
     return 0;
 }
 
+void roina_mesh_flags(uint8_t *ready, size_t n) {
+    if (!ready || n > MESH_LIMIT) return;
+    for (size_t i = 0; i < n; ++i) ready[i] = host.mesh[i].count > 0;
+}
+
 void roina_mesh_release(int32_t id) {
     if (!host.context || id < 0 || id >= MESH_LIMIT) return;
-    if (host.mesh[id].vao) pDeleteVertexArrays(1, &host.mesh[id].vao);
+    if (!host.mesh[id].indexed && host.mesh[id].vao) pDeleteVertexArrays(1, &host.mesh[id].vao);
     if (host.mesh[id].vbo) pDeleteBuffers(1, &host.mesh[id].vbo);
     memset(&host.mesh[id], 0, sizeof host.mesh[id]);
 }
 
+static void bind_attributes(void) {
+    for (GLuint i = 0; i < 3; i++) {
+        pEnableVertexAttribArray(i);
+        pVertexAttribPointer(i, i == 2 ? 4 : 3, GL_FLOAT, GL_FALSE,
+            10 * sizeof(float), (const void *)(uintptr_t)(i * 3 * sizeof(float)));
+    }
+}
+
+// Share a single immutable vertex buffer across meshes. 0xffff is reserved
+// for fixed-index primitive restart in WebGL 2, also excluded on desktop.
+int32_t roina_vertex_bank(const float *data, size_t n, int32_t capacity) {
+    if (capacity <= 0 || capacity > INT_MAX / 2 || capacity % 3) return 0;
+    if (!host.context || host.bank || !data || !n || n % 10 || n / 10 > UINT16_MAX) return 0;
+    double start = host.profile.active ? roina_now() : 0;
+    pGenVertexArrays(1, &host.shared_vao);
+    pBindVertexArray(host.shared_vao);
+    pGenBuffers(1, &host.bank);
+    pBindBuffer(GL_ARRAY_BUFFER, host.bank);
+    pBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(n * sizeof(float)), data, GL_STATIC_DRAW);
+    bind_attributes();
+    pGenBuffers(1, &host.elements);
+    pBindBuffer(GL_ELEMENT_ARRAY_BUFFER, host.elements);
+    pBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(capacity * 2), NULL, GL_STATIC_DRAW);
+    if (!gl_ok("vertex bank") || !host.bank || !host.elements || !host.shared_vao) return 0;
+    host.capacity = (size_t)capacity;
+    host.vertices = n / 10;
+    if (host.profile.active) {
+        host.profile.upload_seconds += roina_now() - start;
+        host.profile.bytes += n * sizeof(float);
+    }
+    return 1;
+}
+
+int32_t roina_indexed(int32_t id, const uint16_t *data, size_t n) {
+    if (!host.vertices || id < 0 || id >= MESH_LIMIT || host.mesh[id].vao ||
+        !data || !n || n % 3 || n > host.capacity - host.used) return 0;
+    for (size_t i = 0; i < n; ++i) if (data[i] >= host.vertices) return 0;
+    double start = host.profile.active ? roina_now() : 0;
+    pBindVertexArray(host.shared_vao);
+    pBufferSubData(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)(host.used * 2), (GLsizeiptr)(n * 2), data);
+    if (!gl_ok("index upload")) return 0;
+    host.mesh[id].vao = host.shared_vao;
+    host.mesh[id].offset = host.used * 2;
+    host.used += n;
+    host.mesh[id].indexed = 1;
+    host.mesh[id].count = (GLsizei)n;
+    if (host.profile.active) {
+        host.profile.upload_seconds += roina_now() - start;
+        host.profile.bytes += n * sizeof(uint16_t);
+    }
+    return 1;
+}
+
 int32_t roina_mesh(int32_t id, const float *data, size_t n) {
     if (!host.context || id < 0 || id >= MESH_LIMIT || !data || !n || n % 30 ||
-        n > PTRDIFF_MAX / sizeof(float) || n / 10 > INT_MAX) return 0;
+        host.mesh[id].indexed || n > PTRDIFF_MAX / sizeof(float) || n / 10 > INT_MAX) return 0;
     double start = host.profile.active ? roina_now() : 0;
     if (!host.mesh[id].vao) {
         pGenVertexArrays(1, &host.mesh[id].vao);
@@ -316,11 +417,7 @@ int32_t roina_mesh(int32_t id, const float *data, size_t n) {
     pBindVertexArray(host.mesh[id].vao);
     pBindBuffer(GL_ARRAY_BUFFER, host.mesh[id].vbo);
     pBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(n * sizeof(float)), data, GL_STATIC_DRAW);
-    for (GLuint i = 0; i < 3; i++) {
-        pEnableVertexAttribArray(i);
-        pVertexAttribPointer(i, i == 2 ? 4 : 3, GL_FLOAT, GL_FALSE,
-            10 * sizeof(float), (const void *)(uintptr_t)(i * 3 * sizeof(float)));
-    }
+    bind_attributes();
     host.mesh[id].count = gl_ok("upload") ? (GLsizei)(n / 10) : 0;
     if (host.profile.active) {
         host.profile.upload_seconds += roina_now() - start;
@@ -342,8 +439,7 @@ void roina_begin(const float *frame, size_t n) {
 void roina_draw(int32_t id, const float *model, size_t n) {
     if (!host.context || id < 0 || id >= MESH_LIMIT || !host.mesh[id].count || !model || n != 16) return;
     pUniformMatrix4fv(host.model, 1, GL_FALSE, model);
-    pBindVertexArray(host.mesh[id].vao);
-    pDrawArrays(GL_TRIANGLES, 0, host.mesh[id].count);
+    draw_geometry(id);
     if (host.profile.active) ++host.profile.draws;
 }
 

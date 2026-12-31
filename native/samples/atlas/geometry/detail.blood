@@ -1,0 +1,178 @@
+namespace roina
+
+// Levels are contiguous and row-major. The terrain is 256 x 128 cells.
+// Each split halves the patch width and doubles sampling density.
+priv const FIRST_MESH: i32 = 3
+priv const TRIANGLE_BUDGET: i32 = 14336
+priv const VERTICES: i32 = 257*129
+priv const INDICES: i32 = 3*(8*704+32*576+128*512)
+priv const CAPACITY_BYTES: i32 = VERTICES*40+INDICES*2
+
+@repr(C)
+pub struct AtlasGeometry {
+    initialized: i32 = 0
+    bounds: [f64;672] = [0.0;672]
+}
+
+priv fn cluster_indices(pattern: [i32], size: i32, col: i32, row: i32) -> Vec<u16> {
+    let ids = Vec.with_capacity<u16>(pattern.len())
+    let origin = (row*257+col)*size
+    for local in pattern {
+        let global = origin+local/(size+1)*257+local%(size+1)
+        if global < 0 || global >= VERTICES { return [] }
+        ids.push(global.to_u16())
+    }
+    move ids
+}
+
+pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
+    let vertices = atlas_vertices()
+    let bank = Vec.with_capacity<f32>(vertices.len()*10)
+    for vertex in vertices { for value in vertex { bank.push(value) } }
+    if Host.vertex_bank(bank,INDICES) != 1 { return false }
+    let id = FIRST_MESH
+    for level in 0i32..3 {
+        let size = [64i32,32,16][level.to_u64()]
+        let pattern = cluster_pattern(level)
+        for row in 0i32..(128/size) {
+            for col in 0i32..(256/size) {
+                let indices = cluster_indices(pattern,size,col,row)
+                // Roots guarantee continuous coverage. A failed refinement
+                // remains absent and the parent stays eligible for drawing.
+                if Host.indexed(id,indices) != 1 && level == 0 { return false }
+                id += 1
+            }
+        }
+    }
+    Host.mesh(1,sky_cube()) == 1
+}
+
+// Build the world-space bounds only once per scene, including after reset.
+priv fn prepare_clusters(mut geometry: AtlasGeometry) -> bool {
+    let q = Queue { ids:Vec.with_capacity<i32>(168),
+        models:Vec.with_capacity<[f32;16]>(168), bounds:Vec.with_capacity<f64>(672) }
+    let identity = transform(0.0,0.0,0.0,0.0,1.0)
+    let peaks = cluster_heights()
+    for side in [32i32,16,8] {
+        for row in 0i32..(64/side) {
+            for col in 0i32..(128/side) {
+                let y = peaks[q.ids.len()]*0.5
+                let radius = std.f64.sqrt(0.5*side.to_f64()*side.to_f64()+y*y)
+                let x = (col*side+side/2-64).to_f64()
+                let z = (row*side+side/2-32).to_f64()
+                let id = q.ids.len().to_i32()+FIRST_MESH
+                q.add_world(id,identity,[x,y,z],radius)
+            }
+        }
+    }
+    if !q.valid || q.bounds.len() != 672 { return false }
+    for i in 0u64..672 { geometry.bounds[i] = q.bounds[i] }
+    geometry.initialized = 1
+    true
+}
+
+priv fn atlas_cut(mut geometry: AtlasGeometry, camera: [f64], height: i32, ready: [u8], mut bytes: i32) -> clusterlod.Cut {
+    if ready.len() < 171 { return clusterlod.Cut {} }
+    if geometry.initialized == 0 && !prepare_clusters(mut geometry) { return clusterlod.Cut {} }
+    let errors = cluster_errors()
+    let nodes: [clusterlod.Node;168] = [clusterlod.Node { parent:-1,triangles:1,error_m:0.0 };168]
+    bytes = VERTICES*40
+    let index = 0u64
+    for level in 0u64..3 {
+        let side = [32i32,16,8][level]
+        let cols = 128/side
+        let cost = [704i32,576,512][level]
+        for row in 0i32..(64/side) {
+            for col in 0i32..cols {
+                let previous = if level == 1 { 0i32 } else { 8 }
+                let parent = if level == 0 { -1 } else { previous+row/2*(cols/2)+col/2 }
+                let present = ready[index+FIRST_MESH.to_u64()] == 1
+                let error = if index < 40 { errors[index] } else { 0.0 }
+                nodes[index] = clusterlod.Node { parent, triangles:cost, error_m:error, ready:present }
+                if present { bytes += 6*cost }
+                index += 1
+            }
+        }
+    }
+    clusterlod.select(nodes,geometry.bounds,camera,height,3.0,TRIANGLE_BUDGET,32)
+}
+
+priv fn terrain_draws(mut geometry: AtlasGeometry, camera: [f64], mut frame: [f32], height: i32, tick: i32, trace: bool) -> Vec<i32> needs { Host } {
+    let ready: [u8;171] = [0;171]
+    Host.mesh_flags(mut ready)
+    let bytes = 0i32
+    let cut = atlas_cut(mut geometry,camera,height,ready,mut bytes)
+    if !cut.valid || frame.len() != 48 { return [] }
+    for i in 0u64..16 { frame[i] = cut.vp[i].to_f32() }
+    for i in 0u64..3 { frame[16+i] = camera[i].to_f32() }
+    let meshes = Vec.with_capacity<i32>(cut.ids.len())
+    for id in cut.ids { meshes.push(id+FIRST_MESH) }
+    if trace {
+        let tiers: [i32;3] = [0;3]
+        let selection = 2166136261u32
+        for id in cut.ids {
+            let tier = if id < 8 { 0u64 } else if id < 40 { 1 } else { 2 }
+            tiers[tier] += 1
+            selection = (selection ^ id.to_u32()).wrapping_mul(16777619)
+        }
+        let row = "{\"type\":\"geometry\",\"frame\":$tick,\"draws\":${meshes.len()}"
+        row.push(",\"triangles\":${cut.triangles},\"budget\":$TRIANGLE_BUDGET,\"resident_bytes\":$bytes,\"allocated_bytes\":$CAPACITY_BYTES")
+        row.push(",\"coarse\":${tiers[0]},\"medium\":${tiers[1]},\"fine\":${tiers[2]},\"selection\":$selection}")
+        Host.trace(row)
+    }
+    move meshes
+}
+
+test "all cooked Atlas levels address the same dense bank and stay within the height envelope" {
+    let vertices = atlas_vertices()
+    assert vertices.len() == VERTICES.to_u64()
+    let peak = 0.0f32
+    for v in vertices {
+        assert v[1] >= 0.0 && v[1] < 13.0
+        peak = std.f32.max(peak,v[1])
+        assert std.f32.abs(v[3]*v[3]+v[4]*v[4]+v[5]*v[5]-1.0) < 0.00001
+    }
+    assert peak > 7.0
+    let heights = cluster_heights()
+    let node = 0u64
+    for level in 0u64..3 {
+        let pattern = cluster_pattern(level.to_i32())
+        let size = [64i32,32,16][level]
+        assert pattern.len() == 3*[704u64,576,512][level]
+        for row in 0i32..(128/size) {
+            for col in 0i32..(256/size) {
+                let ids = cluster_indices(pattern,size,col,row)
+                assert ids.len() == pattern.len()
+                for id in ids {
+                    assert vertices[id.to_u64()][1].to_f64() <= heights[node]
+                    let x = id.to_i32()%257-col*size
+                    let z = id.to_i32()/257-row*size
+                    assert x >= 0 && x <= size && z >= 0 && z <= size
+                }
+                node += 1
+            }
+        }
+    }
+}
+
+test "a missing Atlas refinement keeps its ancestor and cannot leave a hole" {
+    let camera: [f64] = [0.0,19.0,14.0,0.0,0.8,0.0,0.43,1.77,0.2,400.0]
+    let ready: [u8;171] = [1;171]
+    let bytes = 0i32
+    let geometry = AtlasGeometry {}
+    let detail = atlas_cut(mut geometry,camera,360,ready,mut bytes)
+    assert detail.valid && detail.triangles <= TRIANGLE_BUDGET && bytes == 1863720
+    let leaf = -1i32
+    for id in detail.ids { if id >= 40 { leaf = id } }
+    assert leaf >= 40
+    ready[(leaf+FIRST_MESH).to_u64()] = 0
+    let parent = 8+(leaf-40)/32*8+(leaf-40)%16/2
+    let reduced = atlas_cut(mut geometry,camera,360,ready,mut bytes)
+    assert reduced.valid && bytes == 1863720-512*6
+    let found = false
+    for id in reduced.ids {
+        if id == parent { found = true }
+        assert id != leaf
+    }
+    assert found
+}

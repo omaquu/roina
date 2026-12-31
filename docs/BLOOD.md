@@ -4,7 +4,7 @@ Games here are executable tests of reusable modules. Start with the [runtime](..
 
 The [spatial modules](BLOOD-SVT.md) add two more agent calls for texture addresses and world vertices. They also provide bounded virtual texture residency, GPU feedback and distance-based mesh selection.
 
-[Atlas · Glacial Reach](ATLAS.md) exercises the virtual texture material during play. Keep atlas.rsvt alongside its desktop executable. The HTML export embeds the pack.
+[Atlas · Glacial Reach](ATLAS.md) exercises the virtual texture material and [hierarchical terrain selection](ATLAS.md#hierarchical-terrain) during play. Keep atlas.rsvt alongside its desktop executable. The HTML export embeds the pack.
 
 ## Get the builds
 
@@ -36,6 +36,7 @@ All accept arrow keys, C for view or help, P or Space for pause, R for reset and
 ## Call a module from an agent
 
 ```sh
+python3 tools/modules.py call clusterlod '{"distance_m":32,"budget":2048}'
 python3 tools/modules.py call svt '{"udim":1002,"v":0.5}'
 python3 tools/modules.py call world '{"seed":17,"cx":-1,"x":32}'
 python3 tools/modules.py catalog
@@ -45,7 +46,9 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 python3 tools/modules.py call audio '{"kind":0,"gain":0.5,"pan":-1}'
 ```
 
-The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the four headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
+The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the seven headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
+
+The clusterlod probe uses one centred 16 m patch and four 8 m children. At the example distance and budget, the selector returns four children and 2,048 triangles. Use `{"missing_child":1}` or lower the budget to 2,047 to retain one 576-triangle parent. The probe returns logical patch counts before GPU batching.
 
 The stream example keeps six cells, requests two of the three missing cells and needs at least two upload frames. The sand example places one mark and runs two additional settling passes. Its result has `depth_mm=63`, `rim_mm=34` and `balance_ml=0`. Ocean reports elevation in metres and the unit surface normal for the same profile used by Sund. Audio returns stereo peak levels for a short effect. It does not open a device.
 
@@ -105,6 +108,7 @@ node tools/qa-blood.mjs
 node tools/qa-blood-workers.mjs
 node tools/qa-water.mjs
 node tools/qa-audio.mjs
+python3 tools/blood.py build atlas-reference both
 BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
 node tools/qa-blood-atlas.mjs
 ```

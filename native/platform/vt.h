@@ -251,7 +251,7 @@ int32_t roina_vt_patch(int32_t id, int32_t slot, int32_t old, const uint8_t *byt
 // Replay the submitted terrain mesh on a small depth-tested feedback surface.
 // A busy PBO skips this request. A later frame polls the fence without waiting.
 int32_t roina_vt_capture(const int32_t *meshes, size_t count, int32_t tag, const float *model, size_t n) {
-    if (!vt.reader || !meshes || count > MESH_LIMIT || tag <= 0 || !model || n != 16) return -1;
+    if (!vt.reader || !meshes || !count || count > MESH_LIMIT || tag <= 0 || !model || n != 16) return -1;
     for (size_t i = 0; i < count; ++i) {
         int mesh = meshes[i];
         if (mesh < 0 || mesh >= MESH_LIMIT || !host.mesh[mesh].count) return -1;
@@ -272,12 +272,7 @@ int32_t roina_vt_capture(const int32_t *meshes, size_t count, int32_t tag, const
     pClear(GL_DEPTH_BUFFER_BIT);
     vtUniform1i(vt.feedback, 1);
     pUniformMatrix4fv(host.model, 1, GL_FALSE, model);
-    for (size_t i = 0; i < count; ++i) {
-        int mesh = meshes[i];
-        pBindVertexArray(host.mesh[mesh].vao);
-        pDrawArrays(GL_TRIANGLES, 0, host.mesh[mesh].count);
-    }
-    if (host.profile.active) host.profile.draws += count;
+    draw_group(meshes, count);
     pBindBuffer(GL_PIXEL_PACK_BUFFER, vt.pbo);
     pReadPixels(0, 0, vt.width, vt.height, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     vt.fence = vtFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);

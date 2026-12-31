@@ -5,6 +5,11 @@ namespace roina
 extern service Host {
     fn open(width: i32, height: i32, vertex: [u8], fragment: [u8]) -> i32 = "roina_open"
     fn mesh(id: i32, vertices: [f32]) -> i32 = "roina_mesh"
+    // One immutable bank per device, addressed by unsigned 16-bit indices.
+    fn vertex_bank(vertices: [f32], capacity: i32) -> i32 = "roina_vertex_bank"
+    fn indexed(id: i32, indices: [u16]) -> i32 = "roina_indexed"
+    fn draw_group(ids: [i32], model: [f32]) -> i32 = "roina_draw_group"
+    fn mesh_flags(mut ready: [u8]) -> () = "roina_mesh_flags"
     fn mesh_release(id: i32) -> () = "roina_mesh_release"
     fn begin(frame: [f32]) -> () = "roina_begin"
     fn draw(id: i32, model: [f32]) -> () = "roina_draw"

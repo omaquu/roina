@@ -1,0 +1,212 @@
+namespace clustergrid
+
+// Keep every exterior sample, even where an interior quad spans many cells.
+// Orient in XZ so the triangles face up. The apex is strictly inside the
+// patch when the base lies on a subdivided edge.
+priv fn fan(mut ids: Vec<i32>, a: i32, b: i32, apex: i32, pieces: i32) {
+    let edge = (b-a)/pieces
+    for i in 0i32..pieces {
+        ids.push(a+i*edge)
+        ids.push(a+(i+1)*edge)
+        ids.push(apex)
+    }
+}
+
+pub fn pattern(size: i32, step: i32) -> Vec<i32> {
+    if size < 1 || size > 128 || step < 1 || size%step != 0 || (step == size && step > 1) { return [] }
+    let side = size/step
+    let ids = Vec.with_capacity<i32>((3*(2*side*side+4*(size-side))).to_u64())
+    for y in 0i32..side {
+        for x in 0i32..side {
+            let a = (y*(size+1)+x)*step
+            let b = a+(size+1)*step
+            let c = a+step
+            let d = b+step
+            // Flip the diagonal at these two corners so a triangle never
+            // carries two split edges. The dense case retains the source diagonal.
+            if step == 1 {
+                fan(mut ids,a,b,c,1)
+                fan(mut ids,c,b,d,1)
+            } else if x == 0 && y == 0 {
+                fan(mut ids,a,b,d,step)
+                fan(mut ids,c,a,d,step)
+            } else if x == side-1 && y == side-1 {
+                fan(mut ids,b,d,a,step)
+                fan(mut ids,d,c,a,step)
+            } else {
+                if y == 0 { fan(mut ids,c,a,b,step) }
+                else { fan(mut ids,a,b,c,if x == 0 { step } else { 1 }) }
+                if y == side-1 { fan(mut ids,b,d,c,step) }
+                else { fan(mut ids,d,c,b,if x == side-1 { step } else { 1 }) }
+            }
+        }
+    }
+    move ids
+}
+
+@derive(Copy)
+priv struct Point { x: i32, z: i32, h: f64 }
+
+priv fn area(a: Point, b: Point, x: i32, z: i32) -> i32 {
+    (b.z-a.z)*(x-a.x)-(b.x-a.x)*(z-a.z)
+}
+
+// The difference of the dense and simplified surfaces is linear on each
+// overlap polygon. Its extrema are at dense vertices or at crossings of a
+// simplified edge with x, z or x+z integer (the dense diagonal).
+priv fn crossings(size: i32, grid: [Point], a: Point, b: Point) -> f64 {
+    let dx = b.x-a.x
+    let dz = b.z-a.z
+    let peak = 0.0
+    for distance in [dx,dz,dx+dz] {
+        let n = if distance < 0 { -distance } else { distance }
+        if n < 2 { continue }
+        for i in 1i32..n {
+            let x = a.x*n+i*dx
+            let z = a.z*n+i*dz
+            if x%n == 0 && z%n == 0 { continue }
+            let t = i.to_f64()/n.to_f64()
+            let coarse = a.h+(b.h-a.h)*t
+            let col = std.num.min(x/n,size-1)
+            let row = std.num.min(z/n,size-1)
+            let u = (x-col*n).to_f64()/n.to_f64()
+            let v = (z-row*n).to_f64()/n.to_f64()
+            let j = (row*(size+1)+col).to_u64()
+            let bottom = j+size.to_u64()+1
+            let dense = if u+v <= 1.0 {
+                (1.0-u-v)*grid[j].h+u*grid[j+1].h+v*grid[bottom].h
+            } else {
+                (u+v-1.0)*grid[bottom+1].h+(1.0-u)*grid[bottom].h+(1.0-v)*grid[j+1].h
+            }
+            peak = std.f64.max(peak,std.f64.abs(coarse-dense))
+        }
+    }
+    peak
+}
+
+// The input is a dense row-major height field in metres, with each quad
+// split along its x+z diagonal. Only use indices produced by pattern().
+pub fn error_m(vertices: [[f32;10]], stride: i32, start: i32, size: i32, indices: [i32]) -> f64 {
+    if size < 1 || size > 128 || start < 0 || stride <= size || start%stride >= stride-size ||
+        indices.is_empty() || indices.len()%3 != 0 { return std.f64.MAX }
+    let last = start.to_u64()+size.to_u64()*(stride.to_u64()+1)
+    if last >= vertices.len() { return std.f64.MAX }
+    let count = (size+1)*(size+1)
+    let grid = Vec.with_capacity<Point>(count.to_u64())
+    for z in 0i32..(size+1) {
+        let row = start.to_u64()+z.to_u64()*stride.to_u64()
+        for x in 0i32..(size+1) {
+            let h = vertices[row+x.to_u64()][1].to_f64()
+            if !std.f64.is_finite(h) { return std.f64.MAX }
+            grid.push(Point { x,z,h })
+        }
+    }
+    let peak = 0.0
+    for i in indices { if i < 0 || i >= count { return std.f64.MAX } }
+    for k in 0u64..indices.len()/3 {
+        let a = grid[indices[k*3].to_u64()]
+        let b = grid[indices[k*3+1].to_u64()]
+        let c = grid[indices[k*3+2].to_u64()]
+        let twice = area(a,b,c.x,c.z)
+        if twice <= 0 { return std.f64.MAX }
+        let x0 = std.num.min(a.x,std.num.min(b.x,c.x))
+        let x1 = std.num.max(a.x,std.num.max(b.x,c.x))
+        let z0 = std.num.min(a.z,std.num.min(b.z,c.z))
+        let z1 = std.num.max(a.z,std.num.max(b.z,c.z))
+        for z in z0..(z1+1) {
+            for x in x0..(x1+1) {
+                let p = area(b,c,x,z)
+                let q = area(c,a,x,z)
+                let r = twice-p-q
+                if p < 0 || q < 0 || r < 0 { continue }
+                let coarse = (p.to_f64()*a.h+q.to_f64()*b.h+r.to_f64()*c.h)/twice.to_f64()
+                let dense = grid[(z*(size+1)+x).to_u64()].h
+                peak = std.f64.max(peak,std.f64.abs(coarse-dense))
+            }
+        }
+        peak = std.f64.max(peak,crossings(size,grid,a,b))
+        peak = std.f64.max(peak,crossings(size,grid,b,c))
+        peak = std.f64.max(peak,crossings(size,grid,c,a))
+    }
+    peak
+}
+
+test "grid rejects invalid dimensions, truncated height fields and unsafe indices" {
+    assert pattern(-1,4).is_empty() && pattern(129,1).is_empty()
+    assert pattern(5,2).is_empty() && pattern(16,0).is_empty() && pattern(2,2).is_empty()
+    let vertices: [[f32;10];4] = [[0.0;10];4]
+    let ids = pattern(1,1)
+    assert error_m(vertices,2,1,1,ids) == std.f64.MAX
+    assert error_m(vertices,2,2,1,ids) == std.f64.MAX
+    assert error_m(vertices,2,0,1,[0,2,4]) == std.f64.MAX
+    assert error_m(vertices,2,0,1,[0,-1,2]) == std.f64.MAX
+    assert error_m(vertices,2,0,1,[0,1,2]) == std.f64.MAX
+    assert error_m(vertices,2,0,1,[0,2]) == std.f64.MAX
+    vertices[3][1] = std.f32.NAN
+    assert error_m(vertices,2,0,1,ids) == std.f64.MAX
+}
+
+test "opposite diagonals of a saddle differ only between dense vertices" {
+    let vertices: [[f32;10];4] = [[0.0;10];4]
+    vertices[1][1] = 1.0
+    vertices[2][1] = 1.0
+    assert error_m(vertices,2,0,1,pattern(1,1)) == 0.0
+    assert error_m(vertices,2,0,1,[0,2,3,3,1,0]) == 1.0
+}
+
+priv fn verify_patch(size: i32, step: i32) {
+    let ids = pattern(size,step)
+    let w = size+1
+    let count = w*w
+    let side = size/step
+    assert ids.len() == (3*(2*side*side+4*(size-side))).to_u64()
+    let total = 0i32
+    let directed: Map<i32,i32> = Map.new()
+    for i in 0u64..ids.len()/3 {
+        let a = ids[3*i]
+        let b = ids[3*i+1]
+        let c = ids[3*i+2]
+        let up = (b/w-a/w)*(c%w-a%w)-(b%w-a%w)*(c/w-a/w)
+        assert up > 0
+        total += up
+        for j in 0u64..3 {
+            let from_id = ids[3*i+j]
+            let to_id = ids[3*i+(j+1)%3]
+            assert from_id >= 0 && from_id < count
+            let key = from_id*count+to_id
+            assert (directed.get_cloned(key) ?? 0) == 0
+            directed.insert(key,1)
+        }
+    }
+    assert total == 2*size*size
+    let edges = 0i32
+    for i in 0u64..ids.len()/3 {
+        for j in 0u64..3 {
+            let a = ids[3*i+j]
+            let b = ids[3*i+(j+1)%3]
+            if (directed.get_cloned(b*count+a) ?? 0) == 1 { continue }
+            // Every unmatched edge must span exactly one dense cell on the
+            // boundary. Hence any neighbouring level uses the same endpoints,
+            // in reverse order, even when two children meet one parent.
+            let west = a%w == 0 && b == a+w
+            let south = a/w == size && b == a+1
+            let east = a%w == size && b == a-w
+            let north = a/w == 0 && b == a-1
+            assert west || south || east || north
+            edges += 1
+        }
+    }
+    assert edges == size*4
+}
+
+test "all three mixed Atlas levels have dense seams and complete manifold coverage" {
+    verify_patch(64,4)
+    verify_patch(32,2)
+    verify_patch(16,1)
+}
+
+test "grid winding, coverage, adjacency and boundaries hold for arbitrary valid steps" (seed: u64) {
+    let step = (seed%6+1).to_i32()
+    let side = (seed/6%12+2).to_i32()
+    verify_patch(side*step,step)
+}
