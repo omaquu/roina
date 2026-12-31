@@ -32,8 +32,10 @@ def pinned(module):
 def source_set(name):
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
         raise SystemExit("Invalid sample name")
-    sample = SRC / "samples" / name
+    sample = SRC / "samples" / ("atlas" if name == "atlas-reference" else name)
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
+    if name == "atlas-reference":
+        config["modules"] = [m for m in config["modules"] if m != "clusterlod"]
     if config["api"] not in (1, 2):
         raise SystemExit("Unsupported Roina API")
     files = sorted((SRC / "engine").glob("*.blood")) + [HOST / "driver.blood"]
@@ -53,6 +55,9 @@ def source_set(name):
                 raise SystemExit(f"Missing module {module}")
             files.extend(extra)
     files.extend(sorted(sample.glob("*.blood")))
+    if sample.name == "atlas":
+        variant = "detail" if "clusterlod" in config["modules"] else "reference"
+        files.append(sample / "geometry" / (variant + ".blood"))
     return config, files
 
 
@@ -85,6 +90,8 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
+    if name == "atlas" and "clusterlod" in config["modules"]:
+        (folder / "atlas-patterns.blood").write_bytes(cook_grid())
     if "vtlive" in config["modules"]:
         if config.get("texture") != "atlas" or "svt" not in config["modules"]:
             raise SystemExit("Select the svt module and the atlas texture profile for vtlive")
@@ -95,22 +102,31 @@ def stage(folder, name, target):
     return config
 
 
+def cook_grid():
+    """Generate static index patterns and per-node geometric error bounds."""
+    return cook("atlas-grid.blood", "clustergrid", "atlas-patterns.blood")
+
+
 def cook_atlas():
+    pack = cook("atlas-cook.blood", "svt", "atlas.rsvt")
+    if len(pack) != 36 + 171 * 69696 or not pack.startswith(b"RSVT"):
+        raise SystemExit("Invalid Atlas pack")
+    return pack
+
+
+def cook(entry, module, output):
     """Run the pinned Blood cooker in isolation. Only its output ships."""
     with tempfile.TemporaryDirectory(prefix="roina-cook-") as directory:
         folder = Path(directory)
-        for file in [ROOT / "tools/atlas-cook.blood", SRC / "samples/atlas/terrain.blood",
-                     *(SRC / "modules/svt").glob("*.blood")]:
+        for file in [ROOT / "tools" / entry, SRC / "samples/atlas/terrain.blood",
+                     *(SRC / "modules" / module).glob("*.blood")]:
             shutil.copyfile(file, folder / file.name)
         (folder / "package.blood").write_text(
             f'Package {{ name: "roina", version: "0.1.0", toolchain: "{VERSION}" }}\n', encoding="utf-8")
         exe = folder / ("cook.exe" if os.name == "nt" else "cook")
         subprocess.run(["blood", "build", "roina.main", "--release", "-o", str(exe)], cwd=folder, check=True)
         subprocess.run([str(exe)], cwd=folder, check=True)
-        pack = (folder / "atlas.rsvt").read_bytes()
-        if len(pack) != 36 + 171 * 69696 or not pack.startswith(b"RSVT"):
-            raise SystemExit("Invalid Atlas pack")
-        return pack
+        return (folder / output).read_bytes()
 
 
 def web_host(pack):

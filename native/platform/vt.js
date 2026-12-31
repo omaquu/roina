@@ -265,12 +265,7 @@ const vtImports = {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.uniform1i(v.feedback, 1);
     gl.uniformMatrix4fv(model, false, floats(), ptr >>> 2, n);
-    for (const id of list) {
-      const mesh = meshes.get(id);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
-    }
-    if (stats) stats[2] += count;
+    drawGroup(list);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, v.pack);
     gl.readPixels(0, 0, v.w, v.h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
     v.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);

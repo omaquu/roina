@@ -1,50 +1,50 @@
-# Roina · Spatial modules handoff
+# Roina · Blood engine handoff
 
-**R-015 · 2026-12-31** · Resume `feature/r-015-blood-atlas` until merged. This work builds on the RSVT implementation in [#12](https://github.com/omaquu/roina/pull/12) at be8e330. Integrate the dependency before Atlas. Keep the independent [Citadel terrain work](https://github.com/omaquu/roina/pull/11) and its evidence. [R-011](https://github.com/omaquu/roina/pull/10) landed at 6fc5f88. See [Atlas](docs/ATLAS.md) and [the engine guide](docs/BLOOD.md). No deployment.
+**R-016 · 2026-12-31** · Resume `feature/r-016-blood-clusters` for this change until merged. Start new work from the latest develop after integration. The [RSVT system](https://github.com/omaquu/roina/pull/12), [Atlas](https://github.com/omaquu/roina/pull/13) and [Citadel streaming](https://github.com/omaquu/roina/pull/11) are together on develop at [d1f569b](https://github.com/omaquu/roina/commit/d1f569bb8760e76faa3049e38508bdbbf9577650). Keep the [Forge PR](https://github.com/omaquu/roina/pull/7) separate. No deployment.
 
-## Next task: R-016 — select hierarchical terrain detail under a triangle budget
+## Next task: R-017 — stream fine geometry pages into a bounded pool
 
-Build an optional Blood cluster hierarchy for the Atlas mesh. Simplify offline with shared boundary samples. Select by projected error and reuse the exact same coverage for shading and virtual texture feedback.
+Use the [Atlas hierarchy](docs/ATLAS.md#hierarchical-terrain) with permanently resident roots. Replace the static fine index ranges with a fixed number of reusable slots. Keep selection, request priority, device budgets and cancellation policy in Blood. Reuse the [streaming lessons](docs/BLOOD-STREAMING.md) and the existing asynchronous byte transport where practical.
 
 ## Acceptance
 
-- Verify seam continuity at mixed levels, bounded index ranges and complete visible coverage when a child is unavailable. Use a coarse parent until all required children are ready.
-- Compare submitted triangles, draws, page misses, peak bytes and p95/p99 on the same recorded path with the original mesh and the new hierarchy. Exercise rapid reversals, viewport changes and reset. Keep simulation independent of detail.
-- Run the Blood and offline checks on both exports. Retain the opt-out path. Record software devices separately from hardware results.
+- Prove visible coverage across delayed, failed and obsolete geometry reads. Keep the parent until all four children are ready. Verify the same index ranges in both passes and no stale slot reuse across reset, rapid reversal and device loss.
+- Compare fixed and streamed versions on the same recorded path. Report peak bytes, uploads, request age, triangles, calls, p95/p99 and settled selection parity. Run desktop and offline HTML checks with batching and fallback.
+- Preserve the original flat renderer as an opt-out. Revisit the R-013 job sizing proposal in the earlier terrain notes when tuning the worker pool.
 
 ## Verified
 
-R-015 on Blood 0.0.28, Linux x64 Mesa llvmpipe OpenGL 3.3 and offline Chromium SwiftShader. Atlas passed check, lint and 19 native tests with both 1 and 4 lanes. The serial and pooled 11,918,052-byte packs matched. Both exports agreed on the 96-frame route, including 9–14 of 32 patches per frame and the final simulation state. Desktop missing and short packs and browser delayed, stale and short reads, eviction, device loss and restart passed. See the [reproduction steps](docs/ATLAS.md#reproduce). The four other native suites, 56 shared tests, 8 headless checks, 5 packaging checks, spatial tests and npm run verify passed.
+Blood 0.0.28 on Linux. Atlas passed check, lint and 24 native tests at pool widths 1 and 4. The flat control passed 19 tests. The spatial suite passed 38 tests, including five seeded properties, and guarded execution. All 11 headless tests passed. The 96-frame GL 3.3 and offline WebGL 2 runs agreed on the complete sequence of geometry rows and final state. The original and grouped runs submitted 2,031,616 and 1,246,528 main-pass terrain triangles respectively. The frame profiler recorded 2,176 and 384 API draw calls including feedback, sky and HUD. The [test instructions](docs/ATLAS.md#reproduce) include both variants.
 
 ## Limitations
 
-Atlas uses a bounded scene, a fixed two-UDIM profile and prebuilt geometry. The standalone RSVT address space is larger. The HTML embeds the entire pack. The 3,345,408-byte GPU tile budget excludes other allocations. Windows CI performs a headless self-test. No physical GPU throughput, full virtual geometry, crowd simulation, store release or endless game is established here.
+This is a fixed landscape with preloaded indices. The texture path streams pages. Full geometry paging, depth-pyramid occlusion, arbitrary mesh reduction and crowd simulation remain separate tasks. Software GL checks establish correctness and work counts. Shared-runner timings vary. No physical GPU performance target or Windows display verification is claimed.
 
 ## Rollback
 
-Build any of the four pre-existing clients without vtlive. To remove the adapter hooks and client entirely revert R-015 while retaining R-014. No site or save migration is involved.
+Build `atlas-reference` or remove `clusterlod` from the Atlas manifest to use the 32-patch control. Revert R-016 to remove the indexed device APIs. The original client manifests, saved data and published site need no changes.
 
 ## History of spatial work
 
+- **R-016** adds the [terrain cooker, selector and batched rendering](docs/ATLAS.md#hierarchical-terrain), a clusterlod agent call, native and browser controls and paired traces.
+- **R-015 evidence** · R-015 on Blood 0.0.28, Linux x64 Mesa llvmpipe OpenGL 3.3 and offline Chromium SwiftShader. Atlas passed check, lint and 19 native tests with both 1 and 4 lanes. The serial and pooled 11,918,052-byte packs matched. Both exports agreed on the 96-frame route, including 9–14 of 32 patches per frame and the final simulation state. Desktop missing and short packs and browser delayed, stale and short reads, eviction, device loss and restart passed. See the [reproduction steps](docs/ATLAS.md#reproduce). The four other native suites, 56 shared tests, 8 headless checks, 5 packaging checks, spatial tests and npm run verify passed.
 - **R-015** adds the [Atlas test client](docs/ATLAS.md), shared patch culling across two passes, the Blood cooker, bounded live cache, asynchronous transport and replay checks.
 - **R-014** adds RSVT assets, UDIM, feedback and sampling, bounded read and eviction, parallel tile extraction, camera-relative procedural grids and CPU visibility budgets.
 - **R-014 evidence** · Blood 0.0.28 on Linux x64. The spatial suite passed 29 native tests at both pool widths and under guard, three properties at 32 seeds, a sparse 64 GiB final-page round trip, and desktop OpenGL 3.3 and offline Chromium WebGL 2 pixel tests. Check and lint were clean. Eight headless tests and npm run verify passed. See the [reproduction guide](docs/BLOOD-SVT.md#reproduce).
 
-# Roina · Blood engine handoff
-
-**Resume branch:** `feature/r-012-citadel-islands` · **Checkpoint:** R-012 · **Updated:** 2026-12-31
+## Earlier Blood engine and Citadel notes · R-012
 
 Start with [AGENTS.md](AGENTS.md), [Blood engine and exports](docs/BLOOD.md) and [the architecture notes](docs/GEN2.md). The owner's goal is a modular Blood engine with independent native and single-file browser builds. Games are test clients. Keep engine behavior in Blood and use platform adapters only for device and OS APIs. The original 20-game browser lab remains a compatibility baseline. Do not deploy.
 
 [Atelier #6](https://github.com/omaquu/roina/pull/6) landed in develop at 5bf3f44. [Forge #7](https://github.com/omaquu/roina/pull/7) is a separate optional Dune integration. Continue that work on its own branch while open. Retain the Blood engine priorities and both verification histories when integrating the two handoffs.
 
-[R-008 #8](https://github.com/omaquu/roina/pull/8) landed in develop at 4af07f2. [R-010 #9](https://github.com/omaquu/roina/pull/9) landed in develop at 77f3ade. [R-011 #10](https://github.com/omaquu/roina/pull/10) landed in develop at 6fc5f88. Continue R-012 on its branch until merged. Run `python3 tools/modules.py catalog` for [agent calls](docs/BLOOD.md#call-a-module-from-an-agent). See [streaming](docs/BLOOD-STREAMING.md) and [profiling](docs/PROFILER.md). Keep the 0.0.28 pin. R-009 remains a separate compiler experiment.
+[R-008 #8](https://github.com/omaquu/roina/pull/8) landed in develop at 4af07f2. [R-010 #9](https://github.com/omaquu/roina/pull/9) landed in develop at 77f3ade. [R-011 #10](https://github.com/omaquu/roina/pull/10) landed in develop at 6fc5f88. Run `python3 tools/modules.py catalog` for [agent calls](docs/BLOOD.md#call-a-module-from-an-agent). See [streaming](docs/BLOOD-STREAMING.md) and [profiling](docs/PROFILER.md). Keep the 0.0.28 pin. R-009 remains a separate compiler experiment.
 
-## Next task: R-013 — choose the streaming batch size from measured cost
+### Deferred R-013 — choose the streaming batch size from measured cost
 
 Use Voxel Citadel and the shared stream module. Measure the crossover between inline and background work for several chunk densities and travel speeds before selecting a policy. Maintain a deterministic fixed-policy mode for regression tests. See [the roadmap](docs/GEN2.md#blood-engine-roadmap).
 
-## Acceptance
+### R-013 acceptance
 
 - Record queue delay, submission, CPU job time, readback and upload separately. Compare the same camera tape on one and four native lanes, with browser workers and with workers unavailable. Include sparse, dense and rapidly reversing routes and report frame tails and time to settlement.
 - Add a caller-selected terrain byte allowance per frame. Keep the existing hard limits on resident payload, uploads and outstanding work, guarantee progress and retain the prior mesh until replacement. Compare settled geometry and gameplay state across policies. Keep the headless planner synchronized.

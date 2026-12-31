@@ -1,0 +1,93 @@
+namespace roina
+
+@derive(Copy)
+@repr(C)
+pub struct AtlasGeometry { radius: f64 = 13.1 }
+
+// R-015 control build. The same simulation, materials and camera use the
+// original triangle soup with a single resolution and 32 culled patches.
+priv fn atlas_terrain() -> Vec<f32> {
+    let vertices = atlas_vertices()
+    let mesh = Vec.with_capacity<f32>(256*128*60)
+    // One contiguous 16 m square per draw. Evaluate the shared vertex
+    // grid first so adjacent patches still have exactly matching normals.
+    for patch in 0u64..32 {
+        let start = (patch/8)*32*257+(patch%8)*32
+        for row in 0u64..32 {
+            for col in 0u64..32 {
+                let i = start+row*257+col
+                for index in [i,i+257,i+1,i+1,i+257,i+258] {
+                    for component in vertices[index] { mesh.push(component) }
+                }
+            }
+        }
+    }
+    move mesh
+}
+
+test "Atlas geometry spans both UDIMs with unit normals and an upward winding" {
+    let mesh = atlas_terrain()
+    assert mesh.len() == 256*128*60
+    assert mesh[0] == -64.0 && mesh[2] == -32.0
+    assert mesh[mesh.len()-10] == 64.0 && mesh[mesh.len()-8] == 32.0
+    let peak = 0.0f32
+    let sea = 0u64
+    for i in 0u64..mesh.len()/10 {
+        let j = i*10
+        let h = mesh[j+1]
+        assert h >= 0.0 && h < 13.0
+        if h == 0.0 { sea += 1 }
+        peak = std.f32.max(peak,h)
+        let nx = mesh[j+3]
+        let ny = mesh[j+4]
+        let nz = mesh[j+5]
+        assert ny > 0.0 && std.f32.abs(nx*nx+ny*ny+nz*nz-1.0) < 0.00001
+        if i%3 == 0 {
+            let up = (mesh[j+12]-mesh[j+2])*(mesh[j+20]-mesh[j])-
+                (mesh[j+10]-mesh[j])*(mesh[j+22]-mesh[j+2])
+            assert up == 0.25
+        }
+    }
+    assert peak > 7.0 && sea > 40000
+}
+
+pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
+    let mesh = atlas_terrain()
+    let words = 32u64*32*60
+    for i in 0u64..32 {
+        if Host.mesh(i.to_i32()+3,mesh[i*words..(i+1)*words]) != 1 { return false }
+    }
+    Host.mesh(1,sky_cube()) == 1
+}
+
+// A conservative sphere encloses each 16x16 patch from sea level to
+// 13 m elevation. Share the exact CPU selection with both GPU passes.
+priv fn reference_list(radius: f64, camera: [f64], mut frame: [f32]) -> Vec<i32> {
+    let q = Queue {}
+    let model = transform(0.0,0.0,0.0,0.0,1.0)
+    for i in 0i32..32 {
+        let x = (i%8).to_f64()*16.0-56.0
+        let z = (i/8).to_f64()*16.0-24.0
+        q.add_world(i+3,model,[x,6.5,z],radius)
+    }
+    let indices: [f64;48] = [0.0;48]
+    let n = prepare_draws(q,camera,mut frame,mut indices)
+    if n < 16 { return [] }
+    let list = Vec.with_capacity<i32>(32)
+    for i in 16u64..n { list.push(q.ids[indices[i].to_u64()]) }
+    move list
+}
+
+priv fn terrain_draws(mut geometry: AtlasGeometry, camera: [f64], mut frame: [f32], height: i32, tick: i32, trace: bool) -> Vec<i32> needs { Host } {
+    reference_list(geometry.radius,camera,mut frame)
+}
+
+test "the same patch list culls the far shore for shading and feedback" {
+    let frame: [f32;48] = [0.0;48]
+    let left = reference_list(13.1,[-45.0,12.0,9.5,-45.0,0.8,0.0,0.43,1.77,0.2,400.0],mut frame)
+    let right = reference_list(13.1,[45.0,12.0,9.5,45.0,0.8,0.0,0.43,1.77,0.2,400.0],mut frame)
+    assert left.len() > 0 && right.len() == left.len() && right.len() < 32
+    for id in left { assert (id-3)%8 < 4 }
+    for id in right { assert (id-3)%8 >= 4 }
+    assert frame[16] == 45.0 && reference_list(13.1,[],mut frame).is_empty()
+}

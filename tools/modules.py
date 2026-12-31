@@ -22,6 +22,20 @@ def number(default, low, high, description, kind="number"):
 
 # The field order here is also the argument and result order of each wrapper.
 MODULES = {
+    "clusterlod": {
+        "source": "native/modules/clusterlod/cut.blood",
+        "description": "Probe one centred 16 m Atlas patch and its four visible 8 m children at 16:9.",
+        "inputs": {
+            "distance_m": number(32, 16, 100000, "Distance to the parent centre in metres"),
+            "height": number(1080, 1, 16384, "Viewport height in pixels", "integer"),
+            "error_m": number(0.1, 0, 13, "Parent geometric error in metres"),
+            "budget": number(2048, 576, 1000000, "Available triangles including the parent fallback", "integer"),
+            "tolerance_px": number(3, 0.001, 16384, "Refine above this projected error in pixels"),
+            "missing_child": number(0, 0, 1, "Set to 1 to withhold one child", "integer"),
+        },
+        "outputs": {"split": "1 for all four children, 0 for the parent",
+                    "draws": "Number of selected patches", "triangles": "Triangles in one terrain pass"},
+    },
     "svt": {
         "source": "native/modules/svt/layout.blood",
         "description": "Locate an RSVT page. Use powers of two per UDIM and a combined extent up to 131072.",
@@ -128,6 +142,8 @@ def stage(folder, name):
     else:
         source = blood.ROOT / MODULES[name]["source"]
         shutil.copyfile(source, folder / source.name)
+    if name == "clusterlod":
+        shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")
     shutil.copyfile(API / "headless.manifest", folder / "package.blood")
     shutil.copyfile(API / (name + ".blood"), folder / "call.blood")
 

@@ -33,14 +33,18 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         catalog = json.loads(run.stdout)
         # Stateless spatial queries have their own source isolation checks.
-        for name, kernel in (("svt", "layout"), ("world", "world_grid")):
+        for name, kernel in (("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
             with tempfile.TemporaryDirectory() as directory:
                 dest = Path(directory)
                 modules.stage(dest, name)
-                self.assertEqual({p.name for p in dest.iterdir()},
-                                 {"package.blood", "call.blood", kernel + ".blood"})
+                files = {"package.blood", "call.blood", kernel + ".blood"}
+                if name == "clusterlod":
+                    files.add("frame.blood")
+                    self.assertEqual((dest / "frame.blood").read_bytes(),
+                                     (blood.SRC / "engine/frame.blood").read_bytes())
+                self.assertEqual({p.name for p in dest.iterdir()}, files)
                 self.assertEqual((dest / (kernel + ".blood")).read_bytes(),
                                  (blood.ROOT / spec["source"]).read_bytes())
         self.assertEqual((catalog["api"], catalog["blood"]), (1, blood.VERSION))
@@ -67,6 +71,15 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("world", seed=17, cx=-1, x=32, z=17),
                          self.invoke("world", seed=17, cx=0, x=0, z=17))
 
+    def test_clusterlod_residency_and_projected_error(self):
+        parent = dict(split=0, draws=1, triangles=576)
+        self.assertEqual(self.invoke("clusterlod", distance_m=32, budget=2048),
+                         dict(split=1, draws=4, triangles=2048))
+        for options in (dict(distance_m=100), dict(missing_child=1), dict(budget=2047),
+                        dict(height=360), dict(tolerance_px=7), dict(error_m=0)):
+            with self.subTest(**options):
+                self.assertEqual(self.invoke("clusterlod", **options), parent)
+
     def test_bad_pin_blocks_sand_before_staging(self):
         with tempfile.TemporaryDirectory() as directory:
             dest = Path(directory)
@@ -83,6 +96,9 @@ class HeadlessModules(unittest.TestCase):
                 ("audio", {"kind": -1}), ("audio", {"gain": 0}), ("audio", {"pan": 1.5}),
                 ("ocean", {"x": math.inf}), ("ocean", {"t": math.nan}), ("ocean", {"z": "1"}),
                 ("ocean", {"script": "path"}),
+                ("clusterlod", {"distance_m": 15}), ("clusterlod", {"height": 720.5}),
+                ("clusterlod", {"budget": 575}), ("clusterlod", {"missing_child": 2}),
+                ("clusterlod", {"tolerance_px": 0}), ("clusterlod", {"error_m": math.nan}),
                 ("stream", {"previous_z": -2048}), ("stream", {"previous_x": 2048}),
                 ("stream", {"x": -2048}), ("stream", {"z": 1.5}),
                 ("stream", {"uploads": 0}), ("stream", {"uploads": True}),
