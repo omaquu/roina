@@ -1,6 +1,6 @@
 # R-014 · Streaming virtual textures and spatial queries
 
-Blood 0.0.28. Add `svt`, `visibility` or `world` independently to a sample's modules array. The export stages each selected directory's top-level Blood files. Tests live one level deeper. The four existing games keep their original manifests. GPU integration is exercised by the desktop and offline browser fixtures. The normal material pipeline does not yet request these pages.
+Blood 0.0.28. Add `svt`, `visibility` or `world` independently to a sample's modules array. The export stages each selected directory's top-level Blood files. Tests live one level deeper. The four existing games keep their original manifests. The fifth client [Atlas](ATLAS.md) uses GPU feedback during play on desktop and offline HTML. The standalone fixtures exercise the general layouts separately.
 
 ## Try two agent calls
 
@@ -34,7 +34,7 @@ An asset builder supplies each mip of the unified image, including a correct dow
 3. [requests](../native/modules/svt/feedback.blood) consumes four bytes per pixel, a little-endian 24-bit page ID followed by mip. Concatenate the two passes if used. Reject incomplete buffers or more than 16 MiB. Ignore clear, mismatched and out-of-range records. Rank by decreasing coverage, finer mip, then ascending ID. Prefer small feedback surfaces. Sorting cost depends on distinct visible IDs.
 4. [schedule](../native/modules/svt/cache.blood) mutates only caller-owned recency and returns misses within tile and byte limits. [stream](../native/modules/svt/stream.blood) is the synchronous disk variant and requires `std.sys.Fs`. A failed read leaves the existing tile intact, defers that ID until other work drains, and reports it. For asynchronous use, schedule on the cache owner, read the immutable files off-thread, check revision and budget again, then install in request order on the owner. Never share a mutable cache with workers.
 5. Replay each update before the next batch. Clear the evicted R32UI entry, upload `pixels(cache,slot)` into its RGBA8 slot, then write slot + 1 at the new ID. Table zero means absent. Pack both textures row-major, using nearest for the table and linear without mip generation for the atlas. Specify `uTable`, `uAtlas` and `uBorder`. The table must fit every page and the atlas must fit every slot. On device loss discard pending work and rebuild resources. The shader and CPU `resolve` walk the same parent addresses. An entirely absent chain gives transparent black. Only explicit CPU touches affect recency.
-6. Owned Blood vectors release on scope exit. Drop a cache on asset replacement. Release host GPU resources on the graphics owner. For offline HTML, feed embedded RGBA pages directly to `install`. A browser file provider and game-level asynchronous transfer queue remain future work.
+6. Owned Blood vectors release on scope exit. Drop a cache on asset replacement. Release host GPU resources on the graphics owner. For a CPU cache in offline HTML, feed embedded RGBA pages directly to `install`. For GPU-only residency see the [packed Atlas profile and asynchronous queue](ATLAS.md#use-the-material).
 
 ## World and geometry
 

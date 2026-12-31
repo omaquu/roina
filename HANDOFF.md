@@ -1,28 +1,34 @@
 # Roina · Spatial modules handoff
 
-**Spatial modules · R-014 · 2026-12-31** — Resume `feature/r-014-blood-svt` until merged. [R-011 #10](https://github.com/omaquu/roina/pull/10) landed at 6fc5f88. [R-012 #11](https://github.com/omaquu/roina/pull/11) is an independent terrain PR. Continue texture work here and keep that PR's handoff for its terrain work. Do not deploy.
+**R-015 · 2026-12-31** · Resume `feature/r-015-blood-atlas` until merged. This work builds on the RSVT implementation in [#12](https://github.com/omaquu/roina/pull/12) at be8e330. Integrate the dependency before Atlas. Keep the independent [Citadel terrain work](https://github.com/omaquu/roina/pull/11) and its evidence. [R-011](https://github.com/omaquu/roina/pull/10) landed at 6fc5f88. See [Atlas](docs/ATLAS.md) and [the engine guide](docs/BLOOD.md). No deployment.
 
-## Next task: R-015 — run the virtual texture material in a moving client
+## Next task: R-016 — select hierarchical terrain detail under a triangle budget
+
+Build an optional Blood cluster hierarchy for the Atlas mesh. Simplify offline with shared boundary samples. Select by projected error and reuse the exact same coverage for shading and virtual texture feedback.
 
 ## Acceptance
 
-Integrate [RSVT](docs/BLOOD-SVT.md) in one opt-in terrain material on both exports. Use delayed feedback, a bounded asynchronous read queue, revision checks and GPU upload limits. Trace misses, fallback, resident bytes and p95/p99 frame times. Cover lost contexts, rapid movement, absent files and an offline HTML package. Keep the existing clients usable without these modules.
+- Verify seam continuity at mixed levels, bounded index ranges and complete visible coverage when a child is unavailable. Use a coarse parent until all required children are ready.
+- Compare submitted triangles, draws, page misses, peak bytes and p95/p99 on the same recorded path with the original mesh and the new hierarchy. Exercise rapid reversals, viewport changes and reset. Keep simulation independent of detail.
+- Run the Blood and offline checks on both exports. Retain the opt-out path. Record software devices separately from hardware results.
 
 ## Verified
 
-Blood 0.0.28 on Linux x64. The spatial suite passed 29 native tests at both pool widths and under guard, three properties at 32 seeds, a sparse 64 GiB final-page round trip, and desktop OpenGL 3.3 and offline Chromium WebGL 2 pixel tests. Check and lint were clean. Eight headless tests and npm run verify passed. See the [reproduction guide](docs/BLOOD-SVT.md#reproduce).
+R-015 on Blood 0.0.28, Linux x64 Mesa llvmpipe OpenGL 3.3 and offline Chromium SwiftShader. Atlas passed check, lint and 19 native tests with both 1 and 4 lanes. The serial and pooled 11,918,052-byte packs matched. Both exports agreed on the 96-frame route, including 9–14 of 32 patches per frame and the final simulation state. Desktop missing and short packs and browser delayed, stale and short reads, eviction, device loss and restart passed. See the [reproduction steps](docs/ATLAS.md#reproduce). The four other native suites, 56 shared tests, 8 headless checks, 5 packaging checks, spatial tests and npm run verify passed.
 
 ## Limitations
 
-Software rendering only. The optional selector consumes supplied mesh levels. A world grid and draw budgets do not implement a crowd simulator or full virtual geometry. Current fixtures close the feedback loop independently of games. The local sandbox blocks LeakSanitizer process inspection. The Linux workflow includes a sanitizer run.
+Atlas uses a bounded scene, a fixed two-UDIM profile and prebuilt geometry. The standalone RSVT address space is larger. The HTML embeds the entire pack. The 3,345,408-byte GPU tile budget excludes other allocations. Windows CI performs a headless self-test. No physical GPU throughput, full virtual geometry, crowd simulation, store release or endless game is established here.
 
 ## Rollback
 
-Omit the three optional modules and the two spatial agent calls, or revert this change. No game manifest, public site or save migration is involved.
+Build any of the four pre-existing clients without vtlive. To remove the adapter hooks and client entirely revert R-015 while retaining R-014. No site or save migration is involved.
 
 ## History of spatial work
 
+- **R-015** adds the [Atlas test client](docs/ATLAS.md), shared patch culling across two passes, the Blood cooker, bounded live cache, asynchronous transport and replay checks.
 - **R-014** adds RSVT assets, UDIM, feedback and sampling, bounded read and eviction, parallel tile extraction, camera-relative procedural grids and CPU visibility budgets.
+- **R-014 evidence** · Blood 0.0.28 on Linux x64. The spatial suite passed 29 native tests at both pool widths and under guard, three properties at 32 seeds, a sparse 64 GiB final-page round trip, and desktop OpenGL 3.3 and offline Chromium WebGL 2 pixel tests. Check and lint were clean. Eight headless tests and npm run verify passed. See the [reproduction guide](docs/BLOOD-SVT.md#reproduce).
 
 # Roina · Blood engine handoff
 

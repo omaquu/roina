@@ -32,6 +32,13 @@ extern service Host {
     fn profile_end(mut stats: [f64]) -> () = "roina_profile_end"
     fn trace(data: [u8]) -> () = "roina_trace"
     fn title(text: [u8]) -> () = "roina_title"
+    // Optional virtual texture device. No borrowed address survives a call.
+    fn vt_open(config: [i32]) -> i32 = "roina_vt_open"
+    fn vt_patch(id: i32, slot: i32, old: i32, data: [u8]) -> i32 = "roina_vt_patch"
+    fn vt_capture(meshes: [i32], tag: i32, model: [f32]) -> i32 = "roina_vt_capture"
+    fn vt_feedback(mut pixels: [u8]) -> i32 = "roina_vt_feedback"
+    fn vt_submit(job: i32, ticket: i32, offset: i32, count: i32) -> i32 = "roina_vt_submit"
+    fn vt_poll(job: i32, ticket: i32, mut data: [u8]) -> i32 = "roina_vt_poll"
     fn capture() -> i32 = "roina_capture"
 }
 

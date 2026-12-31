@@ -207,6 +207,10 @@ static GLuint compile(GLenum type, const uint8_t *bytes, size_t n) {
     return shader;
 }
 
+#ifdef ROINA_VT
+#include "vt.h"
+#endif
+
 static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) {
     GLuint vertex = compile(GL_VERTEX_SHADER, vs, nv);
     GLuint fragment = compile(GL_FRAGMENT_SHADER, fs, nf);
@@ -249,6 +253,9 @@ static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) 
 void roina_close(void) {
     if (host.audio) SDL_CloseAudioDevice(host.audio);
     if (host.pad) SDL_GameControllerClose(host.pad);
+#ifdef ROINA_VT
+    vt_close();
+#endif
     if (host.profile.supported) pDeleteQueries(2*QUERY_SLOTS, host.profile.queries);
     // All GL resources, including partial uploads, are private to this context.
     if (host.context) SDL_GL_DeleteContext(host.context);

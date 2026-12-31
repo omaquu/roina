@@ -1,5 +1,7 @@
 # ROINA ENGINE
 
+**[Atlas · Glacial Reach](docs/ATLAS.md)** · Pan across two UDIMs and watch a moving Blood material stream visible texture pages on desktop or in a single offline HTML file.
+
 [Streaming virtual textures, UDIM and large worlds](docs/BLOOD-SVT.md) · Try the additional `svt` and `world` agent calls. The optional Blood modules include CPU visibility and detail budgets.
 
 **[Blood engine and dual exports](docs/BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.

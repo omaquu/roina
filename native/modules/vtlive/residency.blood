@@ -1,0 +1,211 @@
+namespace vt
+
+// Packed profile 1. Keep the scene flat on both sides of the WASM ABI.
+// The graphics device owns tile bytes. No persistent second CPU pixel pool.
+pub const TILE_BYTES: i32 = 69696
+pub const PAGES: i32 = 171
+pub const ROOT: i32 = 170
+pub const SLOTS: i32 = 48
+pub const MAX_UPLOADS: i32 = 2
+pub const FB_WIDTH: i32 = 96
+pub const FB_HEIGHT: i32 = 54
+pub const FB_BYTES: i32 = 20736
+
+pub fn layout() -> svt.Layout { svt.Layout { width:1024, height:1024, cols:2 } }
+
+@repr(C)
+pub struct Live {
+    frame: i32 = 0
+    revision: i32 = 0
+    // 0 unopened, 1 header pending, 2 ready, -1 asset unavailable.
+    status: i32 = 0
+    ticket: i32 = 1
+    cursor: i32 = 0
+    jobs: [i32;4] = [-1;4]
+    tickets: [i32;4] = [0;4]
+    generations: [i32;4] = [0;4]
+    slots: [i32;171] = [-1;171]
+    ids: [i32;48] = [-1;48]
+    wanted: [i32;48] = [-1;48]
+    touched: [i32;48] = [0;48]
+    retry: [i32;171] = [0;171]
+    count: i32 = 0
+    resident: i32 = 0
+    pending: i32 = 0
+    // Counters for this presentation, reset before polling any work.
+    received: i32 = 0
+    visible: i32 = 0
+    misses: i32 = 0
+    fallback: i32 = 0
+    uncovered: i32 = 0
+    uploads: i32 = 0
+    evicted: i32 = 0
+    stale: i32 = 0
+    errors: i32 = 0
+}
+
+priv fn choose_page(mut s: Live, id: i32) {
+    if s.count == SLOTS || s.retry[id.to_u64()] > s.frame { return }
+    s.wanted[s.count.to_u64()] = id
+    s.count += 1
+    let slot = s.slots[id.to_u64()]
+    if slot >= 0 { s.touched[slot.to_u64()] = s.frame }
+}
+
+priv fn active(s: Live, id: i32) -> bool {
+    if id == ROOT { return true }
+    for i in 0i32..s.count {
+        if s.wanted[i.to_u64()] == id { return true }
+    }
+    false
+}
+
+priv fn fallback_id(s: Live, id: i32) -> i32 {
+    let l = layout()
+    let p = svt.decode(l,id)
+    while p.mip < svt.last_mip(l) {
+        p.x /= 2
+        p.y /= 2
+        p.mip += 1
+        let parent = svt.page_id(l,p.x,p.y,p.mip)
+        if s.slots[parent.to_u64()] >= 0 { return parent }
+    }
+    -1
+}
+
+// Each visible page contributes coverage once to the R-014 parser. A pinned
+// root and the highest-coverage hits fit even when the full view does not.
+priv fn demand(mut s: Live, rgba: [u8]) {
+    let sorted = svt.requests(layout(),rgba)
+    s.count = 0
+    choose_page(mut s,ROOT)
+    s.received = 1
+    s.visible = sorted.len().to_i32()
+    for request in sorted {
+        let id = request.id
+        if id != ROOT { choose_page(mut s,id) }
+        if s.slots[id.to_u64()] < 0 {
+            s.misses += 1
+            if fallback_id(s,id) >= 0 { s.fallback += 1 }
+            else { s.uncovered += 1 }
+        }
+    }
+}
+
+// Deterministic LRU among unprotected slots. Highest coverage and the
+// root survive a batch of late, lower-priority completions.
+priv fn victim(s: Live) -> i32 {
+    let slot = -1i32
+    for i in 0u64..48 {
+        if s.ids[i] < 0 { return i.to_i32() }
+        if active(s,s.ids[i]) { continue }
+        if slot < 0 || s.touched[i] < s.touched[slot.to_u64()] { slot = i.to_i32() }
+    }
+    slot
+}
+
+priv fn publish(mut s: Live, id: i32, slot: i32) {
+    let i = slot.to_u64()
+    let old = s.ids[i]
+    if old >= 0 {
+        s.slots[old.to_u64()] = -1
+        s.evicted += 1
+    } else { s.resident += 1 }
+    s.slots[id.to_u64()] = slot
+    s.ids[i] = id
+    s.touched[i] = s.frame
+    s.uploads += 1
+}
+
+priv fn advance(mut s: Live, changed: bool) {
+    if s.frame >= 2147483500 { s = Live {} }
+    s.frame += 1
+    s.received = 0
+    s.visible = 0
+    s.misses = 0
+    s.fallback = 0
+    s.uncovered = 0
+    s.uploads = 0
+    s.evicted = 0
+    s.stale = 0
+    s.errors = 0
+    if changed || s.revision == 0 {
+        s.revision += 1
+        s.count = 0
+        choose_page(mut s,ROOT)
+    }
+}
+
+priv fn fresh(s: Live, job: u64) -> bool {
+    let id = s.jobs[job]
+    id >= 0 && (id == ROOT || (s.generations[job] == s.revision && active(s,id)))
+}
+
+priv fn next_page(s: Live) -> i32 {
+    for k in 0i32..s.count {
+        let id = s.wanted[k.to_u64()]
+        let i = id.to_u64()
+        if s.slots[i] >= 0 || s.retry[i] > s.frame { continue }
+        let busy = false
+        for job in s.jobs { if job == id { busy = true } }
+        if !busy { return id }
+    }
+    -1
+}
+
+priv fn supported(bytes: [u8]) -> bool {
+    let l = svt.parse_header(bytes) catch { std.Malformed { .. } => return false }
+    let spec = layout()
+    svt.page_count(l) == PAGES && svt.tile_bytes(l) == TILE_BYTES &&
+        l.width == spec.width && l.height == spec.height && l.cols == spec.cols &&
+        l.rows == spec.rows && l.tile == spec.tile && l.border == spec.border
+}
+
+test "packed offsets, cache budget and feedback agree with the RSVT layout" {
+    let l = layout()
+    assert svt.page_count(l) == PAGES && PAGES == ROOT+1
+    assert svt.tile_bytes(l) == TILE_BYTES && FB_BYTES == FB_WIDTH*FB_HEIGHT*4
+    assert SLOTS == 8*6 && SLOTS*TILE_BYTES == 3345408
+    assert !supported([]) && !supported(Vec.filled<u8>(36,0))
+}
+
+test "changed camera ignores old reads and an evicted ID no longer resolves" {
+    let s = Live {}
+    advance(mut s,false)
+    assert next_page(s) == ROOT
+    let first = victim(s)
+    publish(mut s,ROOT,first)
+    demand(mut s,[2,0,0,0,1,0,0,0,2,0,0,0])
+    assert next_page(s) == 2 && s.misses == 2 && s.fallback == 2
+    s.jobs[0] = 2
+    s.generations[0] = s.revision
+    assert fresh(s,0) && next_page(s) == 1
+    advance(mut s,true)
+    assert !fresh(s,0) && next_page(s) == -1
+    s.jobs[0] = -1
+    for id in 0i32..47 {
+        s.frame += 1
+        let pick = victim(s)
+        publish(mut s,id,pick)
+    }
+    assert s.resident == SLOTS
+    demand(mut s,[0,0,0,0,55,0,0,0])
+    let pick = victim(s)
+    assert s.ids[pick.to_u64()] == 1
+    publish(mut s,55,pick)
+    assert s.slots[1] == -1 && s.slots[0] >= 0 && s.slots[170] >= 0
+    assert s.resident == SLOTS && fallback_id(s,1) == ROOT
+}
+
+test "overfull feedback protects hot entries and bad pages do not block healthy ones" {
+    let s = Live {}
+    advance(mut s,false)
+    let input: Vec<u8> = []
+    for id in 0u8..64 { input.push_bytes([id,0,0,0]) }
+    input.push_bytes([47u8,0,0,0])
+    s.retry[0] = 25
+    demand(mut s,input)
+    assert s.count == SLOTS && s.visible == 64 && s.uncovered == 64
+    assert s.wanted[0] == ROOT && s.wanted[1] == 47 && s.wanted[2] == 1
+    assert !active(s,0) && !active(s,62)
+}
