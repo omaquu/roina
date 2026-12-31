@@ -281,7 +281,7 @@ export function makeFace({ loft, recipe, paint }) {
     fold.scale.set(0.004, 0.012, 0.003);
     fold.rotation.z = -s * 0.36;
   }
-  function pose(t, pace = 0) {
+  function pose(t, pace = 0, phase = t * (4 + 7 * pace)) {
     const cycle = THREE.MathUtils.euclideanModulo(t, 8.35);
     const dt = cycle < 4.2 ? cycle - 2.63 : cycle - 6.19;
     const opening = THREE.MathUtils.smoothstep(
@@ -291,7 +291,7 @@ export function makeFace({ loft, recipe, paint }) {
     );
     uniform.lidOpen.value = opening * (1 - 0.055 * pace);
     uniform.glance.value = 1.1 * Math.sin(t * 1.08) + 0.37 * Math.sin(t * 2.7);
-    uniform.intent.value = pace * (1.55 + 0.18 * Math.sin(t * (4 + 7 * pace)));
+    uniform.intent.value = pace * (1.55 + 0.18 * Math.sin(phase));
   }
   return { root, pose, portrait: { drawing, uniforms: uniform } };
 }

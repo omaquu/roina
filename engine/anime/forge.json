@@ -1,0 +1,12 @@
+{
+  "forge": 1,
+  "id": "roina.courier",
+  "version": "1.0.0",
+  "entry": "./index.js",
+  "schema": 1,
+  "three": "0.187.0",
+  "blood": "0.0.28",
+  "abi": 1,
+  "wasm": "./anime.wasm",
+  "sha256": "a3c4cc0bd38ce1d74a4e82fba207e1eee65a6bdb5a017c32d0c6ca1b65f8fbed"
+}

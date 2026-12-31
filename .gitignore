@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-dune/
 dist-atelier/
+dist-forge/
 checks/
 .world-check/
 refs/*/

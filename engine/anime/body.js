@@ -527,9 +527,8 @@ export function makeBody({ loft, recipe, paint }) {
   }
 
   // Absolute phase: scrubbing or rebuilding a recipe never integrates old velocities.
-  function pose(t = 0, pace = 0) {
-    const phase = t * (4 + 7 * pace),
-      stride = Math.sin(phase) * pace;
+  function pose(t = 0, pace = 0, phase = t * (4 + 7 * pace)) {
+    const stride = Math.sin(phase) * pace;
     const breath = Math.sin(2.2 * t) * (1 - pace);
     chest.rotation.y = 0.108 * stride + 0.012 * breath;
     chest.scale.z = 1 + 0.009 * breath;

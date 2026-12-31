@@ -73,15 +73,16 @@ export function createCourier(raw, open = null) {
     loft,
     vertices,
     triangles,
-    pose(t, pace = 0) {
-      const phase = t * (4 + 7 * pace);
+    // A game may supply its stride in radians. Blink and hair stay on the
+    // seconds clock even when the feet stop or change cadence.
+    pose(t, pace = 0, phase = t * (4 + 7 * pace)) {
       socket.rotation.set(
         0.025 * Math.sin(2 * phase) * pace,
         0.048 * Math.sin(t * 0.73) - 0.07 * Math.sin(phase) * pace,
         0.015 * Math.cos(t * 1.1),
       );
-      body.pose?.(t, pace);
-      face.pose?.(t, pace);
+      body.pose?.(t, pace, phase);
+      face.pose?.(t, pace, phase);
       hair.pose?.(t, pace);
     },
     dispose() {

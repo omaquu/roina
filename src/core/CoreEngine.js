@@ -15,6 +15,8 @@ if (import.meta.env.MODE === "dune" && !params.has("game")) {
   params.set("game", "dune");
   if (!params.has("demo")) params.set("demo", "1");
 }
+if (import.meta.env.MODE === "forge" && !params.has("game"))
+  params.set("game", "dune");
 export class CoreEngine {
   selected = 0;
   scale = 1;
