@@ -1,0 +1,21 @@
+namespace roina
+
+// Kind 2 is the background. Place at eye position, enclosing the frustum.
+pub fn sky_cube() -> Vec<f32> {
+    let v: Vec<f32> = []
+    let order: [u32] = [0,1,3,3,2,0]
+    for axis in 0u64..3 {
+        for side in 0..2 {
+            for k in 0u64..6 {
+                let p: [f32;3] = [0.0;3]
+                p[axis] = if side == 0 { -1.0 } else { 1.0 }
+                p[(axis+1)%3] = if (order[k]&1) == 0 { -1.0 } else { 1.0 }
+                p[(axis+2)%3] = if order[k] < 2 { -1.0 } else { 1.0 }
+                for n in p { v.push(n) }
+                for _ in 0..6 { v.push(0.0) }
+                v.push(2.0)
+            }
+        }
+    }
+    move v
+}

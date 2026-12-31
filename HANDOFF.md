@@ -1,3 +1,40 @@
+# Roina · Blood engine handoff
+
+**Resume branch:** `feature/r-008-blood-gpu` · **Checkpoint:** R-008 · **Updated:** 2026-12-31
+
+Start with [AGENTS.md](AGENTS.md), [Blood engine and exports](docs/BLOOD.md) and [the architecture notes](docs/GEN2.md). The owner's goal is a modular Blood engine with independent native and single-file browser builds. Games are test clients. Keep engine behavior in Blood and use platform adapters only for device and OS APIs. The original 20-game browser lab remains a compatibility baseline. Do not deploy.
+
+[Atelier #6](https://github.com/omaquu/roina/pull/6) landed in develop at 5bf3f44. [Forge #7](https://github.com/omaquu/roina/pull/7) is a separate optional Dune integration. Continue that work on its own branch while open. Retain the Blood engine priorities and both verification histories when integrating the two handoffs.
+
+## Next task: R-010 — shared Blood audio and input services
+
+Move the next reusable services behind the same Blood API. Start with a mixer for short sound effects and remappable input, including a gamepad. Keep platform adapters small. Verify changes in two test clients on both targets. Keep the earlier R-009 compiler experiment separate and the 0.0.28 pin in place.
+
+## Acceptance
+
+- Verify deterministic mix buffers, silence on pause, bounded voices, disconnect, rebinding, replay and teardown. Check a physical gamepad and verify Windows graphics on a real machine. No Steam upload.
+- Build both samples for native and HTML, run the isolation and graphics checks in [the guide](docs/BLOOD.md) and retain the established lab checks. Never add a game dependency to the engine.
+
+## Verified
+
+R-008 starts at 5bf3f44. Blood 0.0.28 and Clang 19.1.7 built native Linux and browser binaries from the same engine and sample files. Native tests passed in both clients. With all six earlier modules enabled, 45 native tests passed. The voxel sample compiled with the ocean physically absent. SDL2 / Mesa llvmpipe rendered both scenes. Offline Chromium exercised input, reset and context restoration. GPU wave readback agreed with Blood at 588 positions and times within 0.2 mm. [Release checks at 0205ce1](https://github.com/omaquu/roina/actions/runs/52950340171) passed for HTML, Linux x64 and Windows x64. Both packaged EXEs ran --self-test. Both downloaded HTML files matched local builds byte for byte. Downloaded Linux executables produced the same first frames as the local builds on the same host.
+
+## Limitations
+
+Two Blood test clients. The 20 legacy examples still use their original JS host. Windows rendering on hardware, controllers, audio, persistent saves, Steamworks and release testing remain open. No publishing or hardware performance claim.
+
+## Rollback
+
+R-008 has independent builds. Open the previous browser lab unchanged, or select a manifest without the optional module and rebuild. The two exports share no persistent state with the older games.
+
+## History
+
+- **R-008 · 2026-12-31** · [Modular Blood engine](docs/BLOOD.md), detachable water and HUD modules, native and HTML builds and two test clients. [PR #8](https://github.com/omaquu/roina/pull/8) is based on the R-007A merge.
+- Earlier browser work is archived below. The next task above supersedes its older planning notes.
+
+<details>
+<summary>Browser lab archive · earlier plans, test evidence and rollback instructions</summary>
+
 # Roina Engine · development handoff
 
 **Resume branch:** `feature/r-007-anime-atelier` · **Checkpoint:** Generation 2 / R-007A · **Updated:** 2026-12-30
@@ -105,3 +142,5 @@ Use `?lab=0` for the full-size game viewport without the test layer, `?profile=0
 - **2026-12-30 · R-001 follow-up** — First Linux CI reached the four-worker assertion but timed out on the 52-frame single-worker case. Use a smaller software-test viewport and a functional timeout, not a speed threshold. Reproduce with `node tools/qa-jobs.mjs --software`. Require all 52 worker chunks. Pin build input line endings: clean Windows checkouts previously inserted CR bytes into HTML. No change to the runtime or R-002 priority.
 
 - **2026-12-30 · R-001** — Introduced the pinned Blood face-mask kernel, portable JS/worker alternatives, offline inspector counters, GPU parity probe and benchmark. Fixed unchanged revisions rebuilding dirty geometry each frame (`slice(-0)`). Next: R-002. Branch automation and handoff rules live in [AGENTS.md](AGENTS.md).
+
+</details>

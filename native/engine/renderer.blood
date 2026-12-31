@@ -1,0 +1,53 @@
+namespace roina
+
+// Column-major, Y up. Source geometry faces -Z. Positive yaw turns right.
+pub fn transform(x: f64, y: f64, z: f64, yaw: f64, scale: f64) -> [f32;16] {
+    let c = (std.f64.cos(yaw)*scale).to_f32()
+    let s = (std.f64.sin(yaw)*scale).to_f32()
+    [c,0.0,s,0.0, 0.0,scale.to_f32(),0.0,0.0, -s,0.0,c,0.0,
+        x.to_f32(),y.to_f32(),z.to_f32(),1.0]
+}
+
+pub struct Queue {
+    ids: Vec<i32> = []
+    models: Vec<[f32;16]> = []
+    bounds: Vec<f64> = []
+    valid: bool = true
+}
+
+// Valid frames contain up to 256 ordered draw commands. Reject an
+// oversized list before a single draw. A model's origin centres its sphere.
+pub fn Queue.add(mut q: Queue, id: i32, model: [f32;16], radius: f64) {
+    if q.ids.len() >= 256 || id < 0 || id >= 256 {
+        q.valid = false
+        return
+    }
+    q.ids.push(id)
+    q.models.push(model)
+    for k in 12u64..15 { q.bounds.push(model[k].to_f64()) }
+    q.bounds.push(radius)
+}
+
+pub fn submit(q: Queue, camera: [f64], mut frame: [f32]) -> bool needs { Host } {
+    if !q.valid || frame.len() != 48 { return false }
+    let out: Vec<f64> = Vec.filled(16 + q.ids.len(), 0.0)
+    let n = plan(camera, q.bounds, mut out).to_u64()
+    if n < 16 { return false }
+    for i in 0u64..16 { frame[i] = out[i].to_f32() }
+    for i in 0u64..3 { frame[16+i] = camera[i].to_f32() }
+    Host.begin(frame)
+    for i in 16u64..n {
+        let index = out[i].to_u64()
+        Host.draw(q.ids[index], q.models[index])
+    }
+    true
+}
+
+test "command capacity cannot silently truncate draw lists" {
+    let q = Queue {}
+    let model = transform(1.0,2.0,3.0,0.0,1.0)
+    for _ in 0..256 { q.add(1,model,1.0) }
+    assert q.valid && q.bounds[1022] == 3.0
+    q.add(0,model,1.0)
+    assert !q.valid && q.ids.len() == 256
+}

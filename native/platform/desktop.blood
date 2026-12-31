@@ -1,0 +1,21 @@
+namespace roina
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let arg = std.sys.Env.arg(0) ?? ""
+    if arg == "--self-test" { return if run_test() == 1 { 0 } else { 1 } }
+    let capture = arg == "--capture"
+    provide { Host } {
+        let game = Runtime {}
+        if start(mut game) != 1 { return 1 }
+        let last = Host.now()
+        let result = 0
+        loop {
+            let now = Host.now()
+            result = step(mut game, if capture { 0.0 } else { now-last }, if capture { 1 } else { 0 })
+            if result != 0 || capture { break }
+            last = now
+        }
+        stop()
+        if result < 0 || (capture && result != 0) { 1 } else { 0 }
+    }
+}

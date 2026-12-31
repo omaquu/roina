@@ -1,0 +1,95 @@
+namespace roina
+
+// The two targets own identical instance data. No process-global game state.
+// A sample supplies a flat Scene and five hooks, checked together at build time.
+@repr(C)
+pub struct Runtime {
+    scene: Scene = Scene {}
+    ticks: u64 = 0
+    previous: i32 = 0
+    paused: i32 = 0
+    view: i32 = 0
+    lag: f64 = 0.0
+}
+
+// Edges and presentation are processed once per frame. Use a fixed 60 Hz
+// simulation with bounded catch-up so restoring a window cannot fast-forward.
+pub fn advance(mut app: Runtime, keys: [i32], elapsed: f64) {
+    let held = keys[7] + keys[8]*2 + keys[9]*4
+    let edge = held & ~app.previous
+    app.previous = held
+    if (edge & 2) != 0 {
+        app = Runtime { previous: held }
+        return
+    }
+    if (edge & 1) != 0 { app.paused = 1 - app.paused }
+    if (edge & 4) != 0 { app.view = (app.view + 1) % 3 }
+    if app.paused != 0 || !std.f64.is_finite(elapsed) { return }
+    app.lag += std.f64.clamp(elapsed, 0.0, 0.25)
+    for _ in 0..15 {
+        if app.lag + 0.000000001 < 1.0 / 60.0 { break }
+        app.lag -= 1.0 / 60.0
+        game_tick(mut app.scene, keys)
+        app.ticks += 1
+    }
+}
+
+@export("roina_size")
+pub fn state_size() -> u32 { std.mem.size_of<Runtime>().to_u32() }
+
+@export("roina_metric")
+pub fn metric(app: Runtime) -> f64 { game_metric(app.scene) }
+
+@export("roina_start")
+pub fn start(mut app: Runtime) -> i32 needs { Host } {
+    app = Runtime {}
+    if Host.open(1280,720,vertex_shader(),fragment_shader()) != 1 { return 0 }
+    if !game_setup() {
+        Host.close()
+        return 0
+    }
+    1
+}
+
+@export("roina_step")
+pub fn step(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host } {
+    let keys: [i32;10] = [0;10]
+    Host.input(mut keys)
+    if keys[2] != 0 { return 1 }
+    if keys[0] <= 0 || keys[1] <= 0 { return if snapshot != 0 { -1 } else { 0 } }
+    advance(mut app, keys, dt)
+    if !game_draw(mut app.scene,keys[0],keys[1],app.paused,app.view) { return -1 }
+    if snapshot != 0 && Host.capture() != 1 { return -1 }
+    Host.present()
+    0
+}
+
+@export("roina_stop")
+pub fn stop() needs { Host } { Host.close() }
+
+@export("roina_test")
+pub fn run_test() -> i32 { if game_test() { 1 } else { 0 } }
+
+test "key edges do not repeat and restart resets even when paused" {
+    let game = Runtime {}
+    let keys: [i32;10] = [0;10]
+    keys[3] = 1
+    advance(mut game,keys,1.0)
+    assert game.ticks == 15
+    keys[7] = 1
+    for _ in 0..5 { advance(mut game, keys, 0.1) }
+    assert game.paused == 1 && game.ticks == 15
+    keys[8] = 1
+    advance(mut game, keys, 0.1)
+    assert game.paused == 0 && game.ticks == 0 && game.lag == 0.0
+}
+test "30 and 120 Hz presentation produce an identical 60 Hz trajectory" {
+    let a = Runtime {}
+    let b = Runtime {}
+    let keys: [i32;10] = [0;10]
+    keys[3] = 1
+    keys[6] = 1
+    for _ in 0..60 { advance(mut a,keys,1.0/30.0) }
+    for _ in 0..240 { advance(mut b,keys,1.0/120.0) }
+    assert a.ticks == 120 && a.ticks == b.ticks && metric(a) == metric(b)
+}

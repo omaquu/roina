@@ -1,0 +1,260 @@
+namespace roina
+
+// Voxel Citadel. Nine adjacent chunks share the original padded face-mask kernel.
+@repr(C)
+@derive(Copy)
+pub struct Scene {
+    azimuth: f64 = 0.58
+    distance: f64 = 61.0
+    time: f64 = 0.0
+    last_pause: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+priv fn magnitude(v: i32) -> i32 { if v < 0 { -v } else { v } }
+
+// Work in local storey coordinates. Eaves lift at the tips of the tiled roofs.
+priv fn pavilion(x: i32, z: i32, h: i32, size: i32) -> u8 {
+    let edge = if x > z { x } else { z }
+    let along = if x > z { z } else { x }
+    if h >= 4 {
+        let overhang = size + 3 - (h - 4) * 2
+        if h == 5 && edge == along && along == size + 3 { return 9 }
+        if edge > overhang { return 0 }
+        if edge == overhang && h == 4 { return 9 }
+        return if along == edge || along == 0 { 8 } else { 7 }
+    }
+    if edge > size { return 0 }
+    if h == 0 { return 5 }
+    if along == size { return if h == 3 { 9 } else { 6 } }
+    if edge == size && along == 0 { return 6 }
+    if edge == size { return 0 }
+    if h == 2 && along % 2 == 1 { return 10 }
+    return 4
+}
+
+priv fn material(x: i32, y: i32, z: i32) -> u8 {
+    let a = magnitude(x)
+    let b = magnitude(z + 2)
+    let noise = ((x + 29) * (z + 31) * 17 + (y + 22) * 13 + x * x * 3) % 29
+    if y <= 0 {
+        // A broken skirt of basalt narrows to a hanging point.
+        let d = x * x + z * z
+        if d > 194 + 2 * noise + 15 * y { return 0 }
+        if y == 0 { return if noise < 10 { 2 } else { 1 } }
+        if y == -1 || (y > -5 && noise < 6) { return 3 }
+        return if noise < 8 { 12 } else { 11 }
+    }
+    if y <= 3 {
+        if a <= 7 && b <= 7 { return if y == 3 { 4 } else { 5 } }
+        if a <= 3 && z > 5 && z <= 17 - 3 * y { return if a == 3 { 6 } else { 4 } }
+        if a == 5 && z == 8 { return if y == 2 { 10 } else { 5 } }
+    }
+    if y >= 4 && y <= 24 {
+        let tier = (y - 4) / 7
+        let wall = pavilion(a, b, (y - 4) % 7, 5 - tier)
+        if wall != 0 { return wall }
+    }
+    if a == 0 && b == 0 && y > 24 && y <= 28 { return 9 }
+    // Blooming trees flank the stairs and the back of the keep.
+    let crown = if x < 0 { 7 } else { 5 }
+    let dx = a - 10
+    let dz = magnitude(z) - 5
+    let dy = y - crown
+    if dx == 0 && dz == 0 && dy < 0 { return 5 }
+    if dx * dx + dz * dz + 2 * dy * dy < 9 + noise % 6 {
+        return if noise < 12 { 13 } else { 14 }
+    }
+    return 0
+}
+
+priv fn linear(c: u32) -> f32 {
+    let v = (c & 255).to_f64() / 255.0
+    if v < 0.04045 { return (v / 12.92).to_f32() }
+    std.f64.pow((v + 0.055) / 1.055, 2.4).to_f32()
+}
+
+// Bits map to -X, +X, -Y, +Y, -Z, +Z. Cycle the two tangent axes and
+// reverse the second for negative faces to keep the winding outward.
+priv fn face(mut mesh: Vec<f32>, field: [u8], index: u64, side: u64, center: [f32;3]) {
+    let palette: [u32;15] = [0,0x68b97b,0x98cd65,0x79594b,0xffe6b9,0x543243,0xd54732,
+        0x167987,0x35b6ac,0xffb640,0xffde63,0x465373,0x657695,0xe66a8a,0xffabb2]
+    let rgb = palette[field[index].to_u64()]
+    let r = linear(rgb >> 16)
+    let g = linear(rgb >> 8)
+    let b = linear(rgb)
+    let axis = side / 2
+    let u = (axis + 1) % 3
+    let v = (axis + 2) % 3
+    let sign = if side % 2 == 0 { -1i32 } else { 1i32 }
+    let normal: [f32;3] = [0.0;3]
+    normal[axis] = sign.to_f32()
+    let stride: [i32;3] = [1,196,14]
+    let exterior = index.to_i32() + sign * stride[axis]
+    for corner in [0u64,1,2,0,2,3] {
+        let s = if corner == 1 || corner == 2 { 1i32 } else { -1i32 }
+        let t = if corner >= 2 { sign } else { -sign }
+        let p = center
+        p[axis] += normal[axis] * 0.5
+        p[u] += s.to_f32() * 0.5
+        p[v] += t.to_f32() * 0.5
+        // Corner occlusion samples include the neighbouring chunk's halo.
+        let du = s * stride[u]
+        let dv = t * stride[v]
+        let light = 1.0f32
+        for offset in [du, dv, du + dv] {
+            if field[(exterior + offset).to_u64()] != 0 { light -= 0.19 }
+        }
+        for f in [p[0],p[1],p[2],normal[0],normal[1],normal[2],r*light,g*light,b*light,0.0f32] {
+            mesh.push(f)
+        }
+    }
+}
+
+priv fn island() -> Vec<f32> {
+    let mesh: Vec<f32> = []
+    let field: Vec<u8> = Vec.filled(10976, 0)
+    let masks: Vec<u8> = Vec.filled(10976, 0)
+    for chunk in 0i32..9 {
+        let ox = 12 * (chunk % 3) - 19
+        let oz = 12 * (chunk / 3) - 19
+        for i in 0u64..10976 {
+            field[i] = material(ox + (i % 14).to_i32(), (i / 196).to_i32() - 18, oz + (i / 14 % 14).to_i32())
+        }
+        if voxel.faces(field, mut masks) == 0 { continue }
+        for i in 0u64..10976 {
+            if masks[i] == 0 { continue }
+            let center = [(ox + (i % 14).to_i32()).to_f32(), (i / 196).to_f32() - 18.0, (oz + (i / 14 % 14).to_i32()).to_f32()]
+            for side in 0u64..6 {
+                if masks[i] & (1u8 << side.to_u8()) != 0 { face(mut mesh, field, i, side, center) }
+            }
+        }
+    }
+    move mesh
+}
+
+pub fn game_setup() -> bool needs { Host } {
+    let mesh = island()
+    Host.mesh(0, mesh) == 1 && Host.mesh(1, sky_cube()) == 1
+}
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    s.time += 1.0 / 60.0
+    s.azimuth += (keys[6] - keys[5]).to_f64() * 0.022
+    s.distance = std.f64.clamp(s.distance + (keys[4] - keys[3]).to_f64() * 0.32, 24.0, 85.0)
+}
+
+priv fn probe_hud(width: i32, height: i32, paused: i32) -> Vec<f32> {
+    let base = if height >= 390 { 2 } else { 1 }
+    let scale = std.num.max(1, std.num.min(width/320, std.num.max(base, (height+160)/360)))
+    let h = Hud {
+        dx: 2.0f32 * scale.to_f32() / width.to_f32()
+        dy: 2.0f32 * scale.to_f32() / height.to_f32()
+        vertices: Vec.with_capacity<f32>(48000)
+    }
+    let w = width/scale
+    let high = height/scale
+    if w >= 440 && high >= 320 {
+        h.panel(9,9,198,32)
+        // Three gold-edged tiled roofs and the spire.
+        h.rect(26,15,2,20,0xffc767)
+        for tier in 0i32..3 {
+            let y = 18+6*tier
+            h.rect(23-tier*2,y,8+tier*4,2,0x83e9d8)
+            h.rect(21-tier*2,y+2,12+tier*4,1,0xffc767)
+        }
+        h.label(44,18,2,"VOXEL CITADEL",0xfff3d9)
+    } else {
+        h.panel(7,7,90,17)
+        h.label(13,12,1,"VOXEL CITADEL",0xfff3d9)
+    }
+    if w >= 300 && high >= 100 {
+        let x = (w-290)/2
+        let y = high-29
+        h.panel(x,y-5,290,24)
+        h.key(x+8,y,"A/D","ORBIT")
+        h.key(x+74,y,"W/S","ZOOM")
+        h.key(x+134,y,"C","VIEW")
+        h.key(x+182,y,"P",if paused == 0 { "PAUSE" } else { "PLAY" })
+        h.key(x+236,y,"R","RESET")
+    }
+    if paused != 0 {
+        h.panel(w/2-52,high/2-16,104,32)
+        h.label(w/2-35,high/2-7,2,"PAUSED",0xffc767)
+    }
+    h.vertices
+}
+
+pub fn game_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32) -> bool needs { Host } {
+    let pitch = if view == 1 { 0.92 } else if view == 2 { -0.15 } else { 0.32 }
+    let radius = s.distance * std.f64.cos(pitch)
+    let aspect = width.to_f64() / height.to_f64()
+    let camera: [f64] = [radius * std.f64.sin(s.azimuth), 7.0 + s.distance * std.f64.sin(pitch),
+        radius * std.f64.cos(s.azimuth), 0.0, 7.0, 0.0, 0.48 / std.f64.min(1.0, aspect), aspect, 0.12, 500.0]
+    let q = Queue {}
+    q.add(1, transform(camera[0], camera[1], camera[2], 0.0, 210.0), 365.0)
+    q.add(0, transform(0.0, 0.0, 0.0, 0.0, 1.0), 30.0)
+    let frame: [f32;48] = [0.0;48]
+    frame[19] = s.time.to_f32()
+    if !submit(q, camera, mut frame) { return false }
+    if s.last_pause != paused || s.width != width || s.height != height {
+        if Host.mesh(2, probe_hud(width, height, paused)) != 1 { return false }
+        s.width = width
+        s.height = height
+        if paused != 0 { Host.title("VOXEL CITADEL  /  PAUSED    P resume    R reset") }
+        else { Host.title("VOXEL CITADEL    A/D orbit    W/S zoom    C view    P pause    R reset") }
+        s.last_pause = paused
+    }
+    Host.draw(2, transform(0.0, 0.0, 0.0, 0.0, 1.0))
+    true
+}
+
+pub fn game_metric(s: Scene) -> f64 { s.distance }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys: [i32;10] = [0;10]
+    keys[3] = 1
+    keys[6] = 1
+    for _ in 0..120 { game_tick(mut s, keys) }
+    if s.distance != 24.0 || s.azimuth < 3.2 { return false }
+    let mesh = island()
+    mesh.len() > 60000 && mesh.len() % 60 == 0
+}
+
+test "Voxel Citadel generates an exposed surface and bounded camera replay" {
+    assert game_test()
+}
+
+test "every chunk emits only faces between material and open air" {
+    let mesh = island()
+    for i in 0u64..(mesh.len() / 60) {
+        // Recover the two neighbouring cell centres using opposite corners
+        // of each quad and the supplied normal, including at chunk boundaries.
+        let j = 60 * i
+        let a: [i32;3] = [0;3]
+        let b: [i32;3] = [0;3]
+        for k in 0u64..3 {
+            let sum = mesh[j+k] + mesh[j+20+k]
+            let n = mesh[j+3+k]
+            a[k] = ((sum - n) * 0.5).to_i32()
+            b[k] = ((sum + n) * 0.5).to_i32()
+        }
+        assert material(a[0], a[1], a[2]) != 0
+        assert material(b[0], b[1], b[2]) == 0
+    }
+}
+
+test "citadel labels and key hints stay inside the clip rectangle" {
+    for size in [(320i32,210i32), (480,270), (768,1024), (1920,1080)] {
+        for paused in 0i32..2 {
+            let m = probe_hud(size.0, size.1, paused)
+            assert m.len() > 0 && m.len() % 30 == 0
+            for i in 0u64..m.len()/10 {
+                assert std.f32.abs(m[i*10]) <= 1.0 && std.f32.abs(m[i*10+1]) <= 1.0
+                assert m[i*10+9] == 4.0
+            }
+        }
+    }
+}

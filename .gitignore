@@ -13,3 +13,7 @@ ROINA-Engine.html
 .env.*
 *.zip
 *.log
+
+/dist-native/
+/dist-web/
+tools/__pycache__/

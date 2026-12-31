@@ -2,12 +2,16 @@
 
 Work from **develop**. The default GitHub branch is **main** and a push there deploys the public games. Do not push to main, dispatch the Pages workflow, change repo settings, force-push or overwrite another agent's work. A request to develop is not a request to release.
 
+## Blood engine work
+
+The shared engine lives in `native/engine/`. Read [the export guide](docs/BLOOD.md) for the pinned compiler, two targets and test commands. Games are test clients of reusable modules. Implement engine behavior in Blood. Restrict SDL and browser adapters to platform calls. Each sample selects optional features through its manifest. Keep both exporters operational and verify the actual built files. Document OS and hardware coverage separately from simulation checks. The archived browser handoff records earlier work.
+
 ## Start a session from anywhere
 
 1. Read [HANDOFF.md](HANDOFF.md) first, then [the architecture and build notes](docs/GEN2.md). Use English for repo changes. No local chat, special editor or private assets are required.
 2. Start from the latest remote `develop`, not the live site. Check `git status -sb`, `git remote -v`, `git fetch origin` and `git log -5 --oneline origin/develop`. Preserve unrelated edits. If the task is already under review, coordinate before duplicating it.
 3. Use a short-lived branch from `origin/develop` named `feature/r-<number>-<topic>`. Keep one task per PR, **base develop**. Only publish when the owner has authorized it. With no write access, give the owner a patch or fork PR against develop. Never request credentials in chat.
-4. Node 24 (24.14.0 tested), npm and Chromium are sufficient for normal work. Use `npm ci`, `npx playwright install chromium` (Linux CI: `npx playwright install --with-deps chromium`), then `npm run verify`. No Blood compiler is needed unless changing the kernel. If the environment lacks a browser, run unit tests and build, and report browser tests as unverified, not passed.
+4. The older browser lab uses Node 24 (24.14.0 tested), npm and Chromium. Use `npm ci`, `npx playwright install chromium` (Linux CI: `npx playwright install --with-deps chromium`), then `npm run verify`. Building the dual-target runtime and updating kernels require Blood 0.0.28. If the environment lacks a browser, run unit tests and build, and report browser tests as unverified, not passed.
 
 ## Make one change
 
