@@ -20,7 +20,7 @@ The controls are in Finnish. Pick **Aila**, **Otso** or **Säde**. Drag the acto
 
 ## Play the character
 
-Use [Forge for Dune Pilgrimage](FORGE.md) to load the saved recipe into the game. The editor and game use the same actor factory, colours and schema. The optional third argument of `actor.pose(seconds, pace, phaseRadians)` lets a game synchronize steps with terrain contacts.
+Use [Forge for Dune Pilgrimage](FORGE.md) to load the saved recipe into the game. The editor and game use the same actor factory, colours and schema. The optional third and fourth arguments of `actor.pose(seconds, pace, phaseRadians, bankRadians)` let a game synchronize steps and fit the soles to a cross slope. The editor keeps its original cadence and level floor.
 
 ## GLB appearance
 

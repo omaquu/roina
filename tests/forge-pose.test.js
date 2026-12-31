@@ -115,3 +115,31 @@ test("Both courier boots follow the carved grooves below the central ridge", () 
   assert.equal(actor.root.position.y, 0);
   actor.dispose();
 });
+
+test("Across a dune the knees absorb the height difference without tipping the whole courier", () => {
+  for (const recipe of presets) {
+    const actor = createCourier(recipe);
+    for (const roll of [-0.205, 0.205, 0]) {
+      const feet = [-1, 1].map((side) => ({
+        roll,
+        y: side * 0.145 * Math.tan(roll),
+      }));
+      poseCourier(actor, { ...flat, feet });
+      const head = actor.root
+        .getObjectByName("Head socket")
+        .getWorldPosition(new Vector3());
+      assert.ok(Math.abs(head.x) < 0.02, "Head stays above the stance");
+      for (const side of ["L", "R"]) {
+        const foot = actor.root.getObjectByName("Ankle " + side);
+        for (const x of [-0.05, 0.05]) {
+          const sole = foot.localToWorld(new Vector3(x, -0.085, 0.056));
+          assert.ok(
+            Math.abs(sole.y - sole.x * Math.tan(roll)) < 0.004,
+            "Sole stays against the cross slope",
+          );
+        }
+      }
+    }
+    actor.dispose();
+  }
+});

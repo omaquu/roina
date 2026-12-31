@@ -527,12 +527,19 @@ export function makeBody({ loft, recipe, paint }) {
   }
 
   // Absolute phase: scrubbing or rebuilding a recipe never integrates old velocities.
-  function pose(t = 0, pace = 0, phase = t * (4 + 7 * pace)) {
+  function pose(t = 0, pace = 0, phase = t * (4 + 7 * pace), bank = 0) {
     const stride = Math.sin(phase) * pace;
     const breath = Math.sin(2.2 * t) * (1 - pace);
     chest.rotation.y = 0.108 * stride + 0.012 * breath;
     chest.scale.z = 1 + 0.009 * breath;
-    seat.position.y = 0.885 - 0.045 * stride * stride - 0.008 * pace;
+    // The tailoring group stretches X. Fit the local sole plane before that
+    // stretch, lowering the pelvis so the downhill leg can still reach.
+    const slope = bank === 0 ? 0 : Math.tan(bank) * build;
+    const tilt = Math.atan(slope);
+    const ankleHeight = 0.085 / Math.cos(tilt);
+    const offset = limbs[0].hip.position.x * slope;
+    seat.position.y =
+      0.885 - 0.045 * stride * stride - 0.008 * pace - Math.abs(offset);
     for (const { s, upper, fore, glove, hip, knee, foot, tail } of limbs) {
       const swing = s * stride,
         lift = Math.max(0, s * Math.cos(phase)) * pace;
@@ -552,12 +559,17 @@ export function makeBody({ loft, recipe, paint }) {
         -s * 0.13,
         -s * (0.06 + 0.035 * pace),
       );
-      // Two equal links, ankle target in the sagittal plane. The stance sole stays level.
+      // Two equal links, ankle target in the sagittal plane. The stance sole follows the bank.
       const forward = 0.248 * swing - 0.069 * lift;
-      const down = seat.position.y - 0.085 - 0.169 * lift * lift;
+      const down =
+        seat.position.y -
+        ankleHeight -
+        hip.position.x * slope -
+        0.169 * lift * lift;
       const bend = Math.acos(Math.min(1, Math.hypot(down, forward) / 0.8));
       hip.rotation.x = -Math.atan2(forward, down) - bend;
       knee.rotation.x = 2 * bend;
+      foot.rotation.z = tilt;
       foot.rotation.x = -hip.rotation.x - knee.rotation.x + 0.46 * lift * lift;
       // The trailing arm draws its side of the mantle behind the hip.
       tail.scale.x = 1 - 0.32 * Math.tanh(backswing * 2.9 + pace * 0.26);

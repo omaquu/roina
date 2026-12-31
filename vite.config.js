@@ -34,6 +34,14 @@ export default defineConfig(({ mode }) => {
   if (mode === "forge" || mode === "atelier") verifyCourierPin();
   return {
     base: "./",
+    // The dev server resolves imports before testing MODE. Even a removed
+    // courier package must leave the stock entry resolvable.
+    resolve: {
+      alias: {
+        "roina:dune":
+          mode === "forge" ? "/src/forge/dune.js" : "/src/games/dune/index.js",
+      },
+    },
     plugins: [licensePlugin, viteSingleFile()],
     build: {
       target: "es2022",

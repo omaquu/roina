@@ -12,11 +12,7 @@ try {
     import.meta.env.MODE === "forge" &&
     new URLSearchParams(location.search).get("forge") !== "0"
   ) {
-    // A literal import would also be resolved by Vite's normal dev server
-    // after the optional adapter was removed.
-    const load = import.meta.glob("./forge/dune.js")["./forge/dune.js"];
-    if (!load) throw new Error("Missing Forge Dune adapter");
-    const { default: ForgeDune } = await load();
+    const { default: ForgeDune } = await import("roina:dune");
     games.set("dune", ForgeDune);
   }
   new CoreEngine(games);

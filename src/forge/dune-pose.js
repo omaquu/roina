@@ -17,6 +17,10 @@ export function poseCourier(actor, frame) {
     root.rotation.set(-0.43, Math.PI, -0.18 * steer, "ZXY");
     return;
   }
+  const roll = Math.max(
+    -0.25,
+    Math.min(0.25, (feet[0].roll + feet[1].roll) / 2),
+  );
   if (surfing) {
     // At peak extension both soles are down. Turn the stance across the
     // runners to put the boots near x = ±0.18, z = ±0.20 metres.
@@ -24,14 +28,14 @@ export function poseCourier(actor, frame) {
   } else {
     // Dune plants the left foot at zero. Reverse the swing when backing up.
     const beat = (phase + Math.PI / 2) * (speed < 0 ? -1 : 1);
-    actor.pose(time, gait(Math.abs(speed)), beat);
+    // Rotating the courier by pi also reverses its local cross slope.
+    actor.pose(time, gait(Math.abs(speed)), beat, -roll);
   }
   const pitch = Math.atan(grade);
-  const roll = (feet[0].roll + feet[1].roll) / 2;
   root.rotation.set(
     Math.max(-0.45, Math.min(0.25, pitch)),
     Math.PI + (surfing ? 0.42 : 0),
-    Math.max(-0.25, Math.min(0.25, roll)) - (surfing ? 0.09 * steer : 0),
+    surfing ? roll - 0.09 * steer : 0,
     "ZXY",
   );
 }

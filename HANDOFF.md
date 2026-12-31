@@ -15,7 +15,7 @@ Build one removable water preset in a standalone lab. Supply a CPU sampler and a
 
 ## Verified
 
-R-007B starts at `5bf3f44`. Node 24.24.0 passed 475 tests. The default HTML retained SHA-256 `470dbf7556fc824581a91fa7f236678d2f1cef2b534a9fd08855545f6a85fc0b` with and without the module directories. The stripped Vite dev entry also resolved. Chromium 158 with software WebGL imported the edited 1.81 m Merituuli from the offline editor with 52/52 Blood lofts. All 71,522 triangles, mesh buffer digest, scale, hair and eye colours matched. See the PR for final browser results.
+R-007B starts at `5bf3f44`. Node 24.24.0 passed 476 tests. The default HTML retained SHA-256 `470dbf7556fc824581a91fa7f236678d2f1cef2b534a9fd08855545f6a85fc0b` with and without the module directories. The stripped Vite dev entry also resolved. Chromium 158 with software WebGL imported the edited 1.81 m Merituuli from the offline editor with 52/52 Blood lofts. All 71,522 triangles, mesh buffer digest, scale, hair and eye colours matched. After repeated swaps, restoring the surveyor returned the test view to 45 geometries, 6 textures and 13 programs. A follow-up to `12a10f2` fits the soles to cross slopes and checks both edges of both boots across the three profiles. WebGPU required explicit Vulkan and SwiftShader launch flags here and matched all 10,976 voxel values. See the PR for final browser results.
 
 **Earlier baseline · R-007A**
 
