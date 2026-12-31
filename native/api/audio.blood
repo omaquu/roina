@@ -1,0 +1,22 @@
+namespace roina
+
+// Render one freshly seeded effect at 48 kHz. Return peak levels only.
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 3 || output.len() != 2 { return 0 }
+    let mixer = Mixer {}
+    if !mixer_play(mut mixer,args[0].to_i32(),args[1],args[2]) { return 0 }
+    let block: [f32;960] = [0.0;960]
+    let left = 0.0f32
+    let right = 0.0f32
+    while mixer_active(mixer) > 0 {
+        if mixer_render(mut mixer,mut block,0) != 480 { return 0 }
+        for i in 0u64..480 {
+            left = std.f32.max(left,std.f32.abs(block[2*i]))
+            right = std.f32.max(right,std.f32.abs(block[2*i+1]))
+        }
+    }
+    output[0] = left.to_f64()
+    output[1] = right.to_f64()
+    2
+}

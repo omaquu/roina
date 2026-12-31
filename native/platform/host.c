@@ -64,6 +64,9 @@ enum { MESH_LIMIT = 256, FRAME_FLOATS = 48 };
 static struct {
     SDL_Window *window;
     SDL_GLContext context;
+    SDL_GameController *pad;
+    SDL_AudioDeviceID audio;
+    int pad_init, audio_tried;
     GLint model;
     struct { GLuint vao, vbo; GLsizei count; } mesh[MESH_LIMIT];
 } host;
@@ -132,6 +135,8 @@ static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) 
 }
 
 void roina_close(void) {
+    if (host.audio) SDL_CloseAudioDevice(host.audio);
+    if (host.pad) SDL_GameControllerClose(host.pad);
     // All GL resources, including partial uploads, are private to this context.
     if (host.context) SDL_GL_DeleteContext(host.context);
     if (host.window) SDL_DestroyWindow(host.window);
@@ -211,42 +216,118 @@ double roina_now(void) {
     return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
 }
 
+// SDL copies the slice before returning. Never back up more than 250 ms.
+int32_t roina_sound(const float *pcm, size_t n) {
+    enum { RATE = 48000, LIMIT = RATE * 2 / 4 };
+    if (!n) {
+        if (host.audio) SDL_ClearQueuedAudio(host.audio);
+        return 1;
+    }
+    if (!host.window || !pcm || n % 2 || n > LIMIT) return 0;
+    if (!host.audio_tried) {
+        host.audio_tried = 1;
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return 0;
+        SDL_AudioSpec spec = {0};
+        spec.freq = RATE;
+        spec.format = AUDIO_F32SYS;
+        spec.channels = 2;
+        spec.samples = 512;
+        host.audio = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
+        if (host.audio) SDL_PauseAudioDevice(host.audio, 0);
+    }
+    if (!host.audio || SDL_GetQueuedAudioSize(host.audio) > (LIMIT - n) * sizeof(float)) return 0;
+    return SDL_QueueAudio(host.audio, pcm, (Uint32)(n * sizeof(float))) == 0;
+}
+
+static void read_pad(int32_t *keys) {
+    // Translate SDL's button order to standard Gamepad API indices.
+    static const SDL_GameControllerButton buttons[] = {
+        SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B,
+        SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+        SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START,
+        SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+        SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT
+    };
+    static const int bits[] = {0, 1, 2, 3, 8, 9, 12, 13, 14, 15};
+    keys[10] = keys[11] = keys[12] = keys[13] = 0;
+    if (!host.pad_init) host.pad_init = SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0 ? 1 : -1;
+    if (host.pad_init < 0) return;
+    if (host.pad && !SDL_GameControllerGetAttached(host.pad)) {
+        SDL_GameControllerClose(host.pad);
+        host.pad = NULL;
+    }
+    if (!host.pad) {
+        int count = SDL_NumJoysticks();
+        for (int i = 0; !host.pad && i < count; i++) {
+            if (SDL_IsGameController(i)) host.pad = SDL_GameControllerOpen(i);
+        }
+    }
+    if (!host.pad) return;
+    keys[10] = 1;
+    int x = SDL_GameControllerGetAxis(host.pad, SDL_CONTROLLER_AXIS_LEFTX);
+    int y = SDL_GameControllerGetAxis(host.pad, SDL_CONTROLLER_AXIS_LEFTY);
+    keys[11] = x < -32767 ? -32767 : x;
+    keys[12] = y < -32767 ? -32767 : y;
+    for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
+        if (SDL_GameControllerGetButton(host.pad, buttons[i])) keys[13] |= 1 << bits[i];
+    }
+}
+
 void roina_input(int32_t *keys, size_t n) {
     if (!keys || n < 10) return;
     keys[2] = 1;
     if (!host.window) return;
-    int quit = 0, pause = 0, restart = 0, view = 0, w, h;
+    int quit = 0, space = 0, taps = 0, arrows = 0, w, h;
+    const int modifiers = KMOD_CTRL | KMOD_ALT | KMOD_GUI;
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE))
             quit = 1;
-        // A complete tap can fit between polls. Keep action presses for
-        // this sample only, leaving continuous motion tied to held keys.
+        // Keep taps that start and end between polls for one input frame.
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-            switch (e.key.keysym.scancode) {
-                case SDL_SCANCODE_ESCAPE: quit = 1; break;
-                case SDL_SCANCODE_P:
-                case SDL_SCANCODE_SPACE: pause = 1; break;
-                case SDL_SCANCODE_R: restart = 1; break;
-                case SDL_SCANCODE_C: view = 1; break;
-                default: break;
-            }
+            SDL_Scancode code = e.key.keysym.scancode;
+            if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z && !(e.key.keysym.mod & modifiers))
+                taps |= 1 << (code - SDL_SCANCODE_A);
+            if (code == SDL_SCANCODE_UP) arrows |= 1;
+            if (code == SDL_SCANCODE_DOWN) arrows |= 2;
+            if (code == SDL_SCANCODE_LEFT) arrows |= 4;
+            if (code == SDL_SCANCODE_RIGHT) arrows |= 8;
+            if (code == SDL_SCANCODE_ESCAPE) quit = 1;
+            if (code == SDL_SCANCODE_SPACE) space = 1;
         }
         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
-            pause = restart = view = 0;
+            arrows = taps = space = 0;
     }
     SDL_GL_GetDrawableSize(host.window, &w, &h);
     const Uint8 *k = SDL_GetKeyboardState(NULL);
     keys[0] = w;
     keys[1] = h;
     keys[2] = quit || k[SDL_SCANCODE_ESCAPE];
-    keys[3] = k[SDL_SCANCODE_W] || k[SDL_SCANCODE_UP];
-    keys[4] = k[SDL_SCANCODE_S] || k[SDL_SCANCODE_DOWN];
-    keys[5] = k[SDL_SCANCODE_A] || k[SDL_SCANCODE_LEFT];
-    keys[6] = k[SDL_SCANCODE_D] || k[SDL_SCANCODE_RIGHT];
-    keys[7] = pause || k[SDL_SCANCODE_P] || k[SDL_SCANCODE_SPACE];
-    keys[8] = restart || k[SDL_SCANCODE_R];
-    keys[9] = view || k[SDL_SCANCODE_C];
+    keys[3] = k[SDL_SCANCODE_UP];
+    keys[4] = k[SDL_SCANCODE_DOWN];
+    keys[5] = k[SDL_SCANCODE_LEFT];
+    keys[6] = k[SDL_SCANCODE_RIGHT];
+    keys[7] = space || k[SDL_SCANCODE_SPACE];
+    keys[8] = keys[9] = 0;
+    if (n >= 16) {
+        for (int i = 0; i < 4; i++) keys[3+i] |= (arrows >> i) & 1;
+        read_pad(keys);
+        keys[14] = 0;
+        if (!(SDL_GetModState() & modifiers)) {
+            for (int i = 0; i < 26; i++) {
+                if (k[SDL_SCANCODE_A + i]) keys[14] |= 1 << i;
+            }
+        }
+        keys[15] = taps;
+    } else {
+        keys[3] |= k[SDL_SCANCODE_W];
+        keys[4] |= k[SDL_SCANCODE_S];
+        keys[5] |= k[SDL_SCANCODE_A];
+        keys[6] |= k[SDL_SCANCODE_D];
+        keys[7] |= k[SDL_SCANCODE_P] || (taps & (1 << ('P' - 'A')));
+        keys[8] = k[SDL_SCANCODE_R] || (taps & (1 << ('R' - 'A')));
+        keys[9] = k[SDL_SCANCODE_C] || (taps & (1 << ('C' - 'A')));
+    }
 }
 
 void roina_title(const uint8_t *text, size_t n) {
@@ -276,3 +357,8 @@ int32_t roina_capture(void) {
     free(rgb);
     return ok;
 }
+
+// Native builds use Blood's task pool directly. No worker message bridge.
+int32_t roina_job_result(const float *data, size_t n) { (void)data; (void)n; return 0; }
+int32_t roina_job_size(void) { return 0; }
+int32_t roina_job_read(float *data, size_t n) { (void)data; (void)n; return 0; }

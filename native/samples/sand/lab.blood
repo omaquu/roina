@@ -1,0 +1,112 @@
+namespace roina
+
+pub fn game_setup() -> bool needs { Host } {
+    Host.mesh(0,sky_cube()) == 1 && Host.mesh(1,tray_mesh()) == 1 && Host.mesh(2,hopper_mesh()) == 1
+}
+
+priv fn readings(s: Scene, width: i32, height: i32, paused: i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/320,(height+160)/360))
+    let h = Hud {
+        dx: 2.0f32*scale.to_f32()/width.to_f32()
+        dy: 2.0f32*scale.to_f32()/height.to_f32()
+        vertices: Vec.with_capacity<f32>(72000)
+    }
+    let w = width/scale
+    let high = height/scale
+    let compact = w < 448 || high < 290
+    let ml = (s.flow * 8 + 2)/5
+    let cyan = 0x83e9d8u32
+    let gold = 0xffc767u32
+    let cream = 0xfff3d9u32
+    if !compact {
+        h.panel(10,10,183,34)
+        h.rect(19,21,21,11,gold)
+        h.rect(22,18,15,3,gold)
+        h.rect(21,23,17,7,0x0c283b)
+        h.rect(24,24,3,4,cyan)
+        h.rect(32,24,3,4,cyan)
+        h.rect(21,34,6,2,gold)
+        h.rect(32,34,6,2,gold)
+        h.label(49,20,2,"SAND HOPPER",cream)
+        h.panel(w-152,10,142,54)
+        h.label(w-143,18,1,"DEPTH",cyan)
+        h.label(w-75,18,1,"${s.depth} MM",cream)
+        h.label(w-143,33,1,"RIM",cyan)
+        h.label(w-75,33,1,"${s.rim} MM",cream)
+        h.label(w-143,48,1,"FLOW/STEP",cyan)
+        h.label(w-75,48,1,"$ml ML",gold)
+    } else {
+        h.panel(6,6,154,20)
+        h.label(12,13,1,"DEPTH ${s.depth} MM  RIM ${s.rim} MM",cream)
+    }
+    if high >= 110 && w >= 300 {
+        let x = (w-300)/2
+        let y = high-29
+        h.panel(x,y-5,300,24)
+        h.key(x+7,y,"W","HOP")
+        h.key(x+48,y,"S","SLIDE")
+        h.key(x+99,y,"A/D","TURN")
+        h.key(x+157,y,"C","VIEW")
+        h.key(x+201,y,"P",if paused == 0 { "PAUSE" } else { "PLAY" })
+        h.key(x+251,y,"R","RESET")
+    }
+    if paused != 0 {
+        h.panel(w/2-52,high/2-16,104,32)
+        h.label(w/2-35,high/2-7,2,"PAUSED",gold)
+    }
+    h.vertices
+}
+
+pub fn game_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32) -> bool needs { Host } {
+    start_trail(mut s)
+    if s.dirty != 0 {
+        let bed = terrain.heightfield(s.height_mm,65,0.04,[1.0,1.0,1.0],1)
+        if Host.mesh(3,bed) == 0 { return false }
+        s.dirty = 0
+    }
+    let aspect = width.to_f64()/height.to_f64()
+    let camera: [f64;10] = [-0.62,1.54,2.8,0.0,0.08,0.0,0.65,aspect,0.035,100.0]
+    if view == 1 {
+        camera = [s.x+1.04,0.66,s.z+1.24,s.x,0.12,s.z,0.518,aspect,0.035,100.0]
+    } else if view == 2 {
+        camera = [0.0,3.8,0.02,0.0,0.0,0.0,0.506,aspect,0.035,100.0]
+    }
+    camera[6] /= std.f64.min(1.0,aspect)
+    let jump = std.f64.sin(s.flight.to_f64()*3.141592653589793/32.0)*0.36
+    let frame: [f32;48] = [0.0;48]
+    frame[19] = s.ticks.to_f32()/60.0
+    frame[20] = s.x.to_f32()
+    frame[21] = s.z.to_f32()
+    frame[22] = jump.to_f32()
+    let q = Queue {}
+    q.add(0,transform(camera[0],camera[1],camera[2],0.0,42.0),73.0)
+    q.add(1,transform(0.0,0.0,0.0,0.0,1.0),2.2)
+    q.add(3,transform(0.0,0.0,0.0,0.0,1.0),2.0)
+    q.add(2,transform(s.x,jump-0.014,s.z,s.yaw,1.0),1.2)
+    if !submit(q,camera,mut frame) { return false }
+    let key = (s.passes%1000000).to_i32()*2 + paused
+    if s.width != width || s.height != height || key != s.hud {
+        if Host.mesh(4,readings(s,width,height,paused)) == 0 { return false }
+        s.hud = key
+        s.width = width
+        s.height = height
+        Host.title("SAND HOPPER   W hop   S slide   A/D turn   C camera   P pause   R reset")
+    }
+    Host.draw(4,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}
+
+test "sand measurements and controls remain in bounds on desktop and compact views" {
+    let s = Scene {}
+    start_trail(mut s)
+    for size in [(320i32,210i32), (480,270), (768,1024), (1920,1080)] {
+        for paused in 0i32..2 {
+            let m = readings(s,size.0,size.1,paused)
+            assert m.len() > 0 && m.len() % 30 == 0
+            for i in 0u64..m.len()/10 {
+                assert std.f32.abs(m[i*10]) <= 1.0 && std.f32.abs(m[i*10+1]) <= 1.0
+                assert m[i*10+9] == 4.0
+            }
+        }
+    }
+}

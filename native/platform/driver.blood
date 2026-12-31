@@ -10,8 +10,18 @@ extern service Host {
     fn present() -> () = "roina_present"
     fn close() -> () = "roina_close"
     fn now() -> f64 = "roina_now"
-    // Drawable pixel width, height, quit, forward, reverse, left, right, pause, R, C.
+    // At length 16: drawable width, height, quit, arrows up/down/left/right, Space,
+    // two reserved zeros, pad connected, left stick X/Y (-32767..32767, up negative),
+    // standard button bits, then A..Z held and tapped bits (A = bit 0).
+    // Legacy 10-word input folds W/S/A/D/P/R/C into slots 3..9.
     fn input(mut keys: [i32]) -> () = "roina_input"
+    // Interleaved 48 kHz stereo. An empty slice flushes pending playback.
+    // Returns 0 when unavailable or when the 250 ms queue cannot take the block.
+    fn sound(pcm: [f32]) -> i32 = "roina_sound"
+    // Optional ordered startup jobs. Native PoolTasks returns meshes directly.
+    fn job_result(data: [f32]) -> i32 = "roina_job_result"
+    fn job_size() -> i32 = "roina_job_size"
+    fn job_read(mut data: [f32]) -> i32 = "roina_job_read"
     fn title(text: [u8]) -> () = "roina_title"
     fn capture() -> i32 = "roina_capture"
 }

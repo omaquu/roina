@@ -1,0 +1,104 @@
+"""Integration checks for the JSON interface. Run with python3 tools/test-modules.py."""
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import blood
+import modules
+
+
+def cli(*args):
+    return subprocess.run([sys.executable, str(Path(modules.__file__).resolve()), *args],
+                          capture_output=True, text=True)
+
+
+class HeadlessModules(unittest.TestCase):
+    def invoke(self, name, **options):
+        run = cli("call", name, json.dumps(options))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        packet = json.loads(run.stdout)
+        self.assertEqual(packet["api"], 1)
+        self.assertEqual(packet["module"], name)
+        self.assertEqual(packet["result"].keys(), modules.MODULES[name]["outputs"].keys())
+        self.assertTrue(all(map(math.isfinite, packet["result"].values())))
+        return packet["result"]
+
+    def test_catalog_lists_accepted_defaults(self):
+        run = cli("catalog")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        catalog = json.loads(run.stdout)
+        self.assertEqual((catalog["api"], catalog["blood"]), (1, blood.VERSION))
+        self.assertEqual(catalog["modules"].keys(), {"sand", "ocean", "audio"})
+        for name, spec in catalog["modules"].items():
+            self.assertTrue((blood.ROOT / spec["source"]).is_file())
+            defaults = [entry["default"] for entry in spec["inputs"].values()]
+            self.assertEqual(defaults, modules.arguments(name, {}))
+
+    def test_no_game_or_host_sources(self):
+        for name, source in [("sand", "sand"), ("ocean", "sampler"), ("audio", "mixer")]:
+            with tempfile.TemporaryDirectory() as directory:
+                dest = Path(directory)
+                modules.stage(dest, name)
+                self.assertEqual({p.name for p in dest.iterdir()},
+                                 {"package.blood", "call.blood", source + ".blood"})
+                self.assertNotIn("@export", (dest / (source + ".blood")).read_text(encoding="utf-8"))
+
+    def test_bad_pin_blocks_sand_before_staging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory)
+            with patch.object(blood, "pinned", side_effect=SystemExit("bad pin")):
+                with self.assertRaisesRegex(SystemExit, "bad pin"):
+                    modules.stage(dest, "sand")
+            self.assertFalse(any(dest.iterdir()))
+
+    def test_validation_precedes_build(self):
+        with patch.object(subprocess, "check_output", side_effect=AssertionError("ran compiler")):
+            for name, payload in [
+                ("../ocean", {}), ("sand", []), ("sand", {"kind": False}),
+                ("sand", {"steps": 0}), ("sand", {"steps": 129}), ("sand", {"talus": 1.5}),
+                ("audio", {"kind": -1}), ("audio", {"gain": 0}), ("audio", {"pan": 1.5}),
+                ("ocean", {"x": math.inf}), ("ocean", {"t": math.nan}), ("ocean", {"z": "1"}),
+                ("ocean", {"script": "path"}),
+            ]:
+                with self.subTest(name=name, payload=payload), self.assertRaises(ValueError):
+                    modules.call(name, payload)
+        for payload in ["{", "null", '{"steps": 5000000}', '{"kind":0,"kind":1}']:
+            run = cli("call", "sand", payload)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertEqual(run.stdout, "")
+            self.assertNotIn("Traceback", run.stderr)
+
+    def test_sand_settles_without_loss(self):
+        mark = self.invoke("sand", kind=0, steps=3)
+        settled = self.invoke("sand", kind=0, steps=128)
+        self.assertEqual(mark["depth_mm"], 63)
+        self.assertEqual(mark["balance_ml"], 0)
+        self.assertEqual(settled["balance_ml"], 0)
+        self.assertGreater(mark["rim_mm"], settled["rim_mm"])
+        self.assertGreater(mark["last_flow_ml"], settled["last_flow_ml"])
+        self.assertEqual(settled["last_flow_ml"], 0)
+        self.assertEqual(mark["displaced_ml"], settled["displaced_ml"])
+
+    def test_ocean_normal_and_phase(self):
+        start = self.invoke("ocean")
+        later = self.invoke("ocean", x=7.5, z=-3, t=5)
+        self.assertEqual(start["height_m"], 0)
+        self.assertAlmostEqual(later["height_m"], 0.10679748612940473)
+        self.assertGreater(later["ny"], 0)
+        self.assertAlmostEqual(sum(later[k] ** 2 for k in ("nx", "ny", "nz")), 1)
+
+    def test_audio_pan_and_gain(self):
+        left = self.invoke("audio", kind=1, gain=0.25, pan=-1)
+        right = self.invoke("audio", kind=1, gain=0.5, pan=1)
+        self.assertEqual((left["peak_r"], right["peak_l"]), (0, 0))
+        self.assertTrue(0 < right["peak_r"] <= 1)
+        self.assertAlmostEqual(left["peak_l"] * 2, right["peak_r"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,133 @@
+namespace roina
+
+// The closed 2.56 m bed has a 40 mm sample interval. The fixed-size field
+// belongs to this playthrough on both targets and is cleared by Runtime reset.
+@repr(C)
+pub struct Scene {
+    height_mm: [i32;4225] = [0;4225]
+    x: f64 = 0.19
+    z: f64 = -0.24
+    yaw: f64 = 0.64
+    distance: f64 = 0.0
+    slide: f64 = 0.0
+    flight: i32 = 0
+    ticks: u64 = 0
+    passes: u32 = 0
+    depth: i32 = 0
+    rim: i32 = 0
+    flow: i32 = 0
+    width: i32 = 0
+    height: i32 = 0
+    hud: i32 = -1
+    dirty: i32 = 1
+}
+
+// Place each rotated stencil about its nearest vertex, preserving the
+// fractional offset. Stencils are clipped against the sides of the tray.
+priv fn foot(mut pressure: [i32], x: f64, z: f64, fx: f64, fz: f64, kind: u32) -> bool {
+    let cx = std.f64.floor(x * 25.0 + 0.5).to_i32()
+    let cz = std.f64.floor(z * 25.0 + 0.5).to_i32()
+    let stamp: Vec<i32> = Vec.filled(1089, 0)
+    if sand.imprint(mut stamp, x - cx.to_f64()*0.04, z - cz.to_f64()*0.04, fx, fz, kind) != 1089 { return false }
+    for i in 0u64..1089 {
+        let a = cx + 16 + (i % 33).to_i32()
+        let b = cz + 16 + (i / 33).to_i32()
+        if a < 0 || b < 0 || a > 64 || b > 64 || stamp[i] == 0 { continue }
+        let j = (a + b*65).to_u64()
+        if pressure[j] == 0 || stamp[i] > 0 { pressure[j] = stamp[i] }
+    }
+    true
+}
+
+// On each contact or relaxation pass, the kernel reports the exact transfer.
+// A millimetre crossing one cell edge here corresponds to 1.6 mL.
+priv fn press(mut s: Scene, x: f64, z: f64, yaw: f64, kind: u32) {
+    let bed: Vec<i32> = Vec.filled(4225, 0)
+    let pressure: Vec<i32> = Vec.filled(4225, 0)
+    let report: [i32;3] = [0;3]
+    if kind <= 2 {
+        let sn = std.f64.sin(yaw)
+        let cs = std.f64.cos(yaw)
+        for side in [-0.172f64,0.172] {
+            let placed = foot(mut pressure, x+side*cs, z+side*sn, sn, -cs, kind)
+            assert placed
+        }
+    }
+    let count = sand.step(bed, mut s.height_mm, pressure, mut report, 65, 20, s.passes % 2)
+    assert count == 4225
+    s.passes += 1
+    s.flow = report[1]
+    if report[0] + report[1] == 0 { return }
+    s.depth = 0
+    s.rim = 0
+    for mm in s.height_mm {
+        s.depth = std.num.max(s.depth, -mm)
+        s.rim = std.num.max(s.rim, mm)
+    }
+    s.dirty = 1
+}
+
+// Three earlier landings illustrate pressure before the first input, even
+// on a zero-duration capture. Each mark is computed by the same solver.
+priv fn start_trail(mut s: Scene) {
+    if s.passes != 0 { return }
+    press(mut s,-0.59,0.77,0.65,0)
+    press(mut s,-0.19,0.27,0.65,0)
+    press(mut s,s.x,s.z,s.yaw,1)
+}
+
+priv fn travel(mut s: Scene, d: f64) -> f64 {
+    let x = s.x
+    let z = s.z
+    s.x = std.f64.clamp(x + std.f64.sin(s.yaw)*d, -0.84, 0.84)
+    s.z = std.f64.clamp(z - std.f64.cos(s.yaw)*d, -0.84, 0.84)
+    let step = std.f64.sqrt((x-s.x)*(x-s.x) + (z-s.z)*(z-s.z))
+    s.distance += step
+    step
+}
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    start_trail(mut s)
+    s.ticks += 1
+    let before = s.passes
+    s.yaw += (keys[6] - keys[5]).to_f64() * 0.046
+    if s.flight == 0 && keys[3] != 0 { s.flight = 32 }
+    if s.flight > 0 {
+        travel(mut s,0.019)
+        s.flight -= 1
+        if s.flight == 0 { press(mut s,s.x,s.z,s.yaw,1) }
+        s.slide = 0.0
+    } else if keys[4] != 0 {
+        let moved = travel(mut s,-0.015)
+        s.slide += moved
+        if s.slide >= 0.075 {
+            press(mut s,s.x,s.z,s.yaw,2)
+            s.slide -= 0.075
+        }
+    } else { s.slide = 0.0 }
+    // Slow the loose-grain clock so the settling rim is easy to inspect.
+    if s.flow > 0 && before == s.passes && s.ticks % 8 == 0 { press(mut s,0.0,0.0,0.0,3) }
+}
+
+pub fn game_metric(s: Scene) -> f64 { s.distance }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys: [i32;10] = [0;10]
+    keys[3] = 1
+    for _ in 0..32 { game_tick(mut s,keys) }
+    if s.distance < 0.59 || s.depth < 40 || s.rim < 8 || s.flow == 0 { return false }
+    keys[3] = 0
+    keys[4] = 1
+    for _ in 0..60 { game_tick(mut s,keys) }
+    if s.passes < 12 { return false }
+    keys[4] = 0
+    for _ in 0..600 { game_tick(mut s,keys) }
+    let sum = 0i32
+    for mm in s.height_mm { sum += mm }
+    sum == 0 && s.flow == 0 && s.depth > 20
+}
+
+test "landing and reverse tracks conserve sand and settle to rest" {
+    assert game_test()
+}

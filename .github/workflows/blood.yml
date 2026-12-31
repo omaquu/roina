@@ -8,10 +8,13 @@ on:
       - 'engine/**/build.json'
       - 'tools/*blood*'
       - 'tools/qa-water.mjs'
+      - 'tools/qa-audio.mjs'
+      - 'tools/*modules.py'
+      - 'tools/qa-jobs.py'
       - '.github/workflows/blood.yml'
   push:
     branches: [develop]
-    paths: ['native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/qa-water.mjs', '.github/workflows/blood.yml']
+    paths: ['native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', '.github/workflows/blood.yml']
 permissions:
   contents: read
 
@@ -24,9 +27,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Compile natively and exercise both packaged games
+      - name: Compile natively and exercise all four packaged clients
         shell: pwsh
-        run: ./native/windows.ps1 -Game both
+        run: ./native/windows.ps1 -Game all
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: roina-windows-x64
@@ -40,6 +43,9 @@ jobs:
     timeout-minutes: 15
     env:
       BLOOD_CPU: generic
+      BLOOD_THREADS: '4'
+      BLOOD_NO_VERDICT_CACHE: '1'
+      SDL_AUDIODRIVER: dummy
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -62,7 +68,12 @@ jobs:
       - name: Test native modules and both exports
         run: |
           python3 tools/test-blood.py
-          for game in sund probe; do
+          python3 tools/test-modules.py
+          cc -std=c11 -Wall -Wextra -Werror tools/qa-blood-host.c $(sdl2-config --cflags --libs) -o "$RUNNER_TEMP/qa-host"
+          "$RUNNER_TEMP/qa-host"
+          python3 tools/qa-jobs.py
+          BLOOD_THREADS=1 python3 tools/blood.py test probe
+          for game in sund probe sand echo; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -71,13 +82,15 @@ jobs:
             mv "dist-native/$game/roina.ppm" "$RUNNER_TEMP/$game.ppm"
             cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game"/
           done
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci
           npx playwright install --with-deps chromium
           node tools/qa-blood.mjs
           node tools/qa-water.mjs
+          node tools/qa-audio.mjs
+          node tools/qa-blood-workers.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: roina-html

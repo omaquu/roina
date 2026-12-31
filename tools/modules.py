@@ -1,0 +1,154 @@
+"""List and call self-contained Blood modules with JSON. No game or display required."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import blood
+
+API = blood.SRC / "api"
+
+
+def number(default, low, high, description, kind="number"):
+    return {"type": kind, "default": default, "minimum": low, "maximum": high,
+            "description": description}
+
+
+# The field order here is also the argument and result order of each wrapper.
+MODULES = {
+    "sand": {
+        "source": "engine/sand/sand.blood",
+        "description": "One pressure imprint followed by settling on a closed 33 x 33 bed.",
+        "inputs": {
+            "kind": number(0, 0, 2, "0 step, 1 landing, 2 slide", "integer"),
+            "steps": number(1, 1, 128, "Passes including the initial contact", "integer"),
+            "talus": number(20, 1, 100, "Stable height difference in mm per 40 mm cell", "integer"),
+            "heading": number(0, -math.tau, math.tau, "Radians from -Z toward +X"),
+        },
+        "outputs": {
+            "depth_mm": "Maximum remaining depression",
+            "rim_mm": "Maximum remaining raised edge",
+            "displaced_ml": "Volume moved by the initial contact",
+            "last_flow_ml": "Total edge transfer during the last pass",
+            "balance_ml": "Final volume change across the entire bed",
+        },
+    },
+    "ocean": {
+        "source": "native/modules/ocean/sampler.blood",
+        "description": "Three travelling waves sampled at a world point.",
+        "inputs": {
+            "x": number(0, -100000, 100000, "World X in metres"),
+            "z": number(0, -100000, 100000, "World Z in metres"),
+            "t": number(0, 0, 100000, "Elapsed seconds"),
+        },
+        "outputs": {
+            "height_m": "Surface elevation above the mean",
+            "nx": "Unit normal X", "ny": "Unit normal Y, up", "nz": "Unit normal Z",
+        },
+    },
+    "audio": {
+        "source": "native/modules/audio/mixer.blood",
+        "description": "One deterministic noise effect through the 48 kHz stereo mixer.",
+        "inputs": {
+            "kind": number(0, 0, 2, "0 impact, 1 snap, 2 spray", "integer"),
+            "gain": number(0.5, 0.000001, 1, "Linear gain"),
+            "pan": number(0, -1, 1, "-1 left, 0 centre, 1 right"),
+        },
+        "outputs": {"peak_l": "Left peak magnitude, 0..1", "peak_r": "Right peak magnitude, 0..1"},
+    },
+}
+
+
+def stage(folder, name):
+    """Select a single kernel and wrapper. Keep games, hosts and other modules out."""
+    if name not in MODULES:
+        raise ValueError(f"Unknown module {name!r}")
+    if name == "sand":
+        # Blood 0.0.28 disallows direct calls to ABI exports. Match blood.stage
+        # and verify the pin before removing just the two host annotations.
+        source = blood.pinned(name).read_text(encoding="utf-8")
+        source = re.sub(r'^@export\("roina_(?:sole|sand)"\)$', "", source, flags=re.M)
+        (folder / "sand.blood").write_text(source, encoding="utf-8")
+    else:
+        source = blood.ROOT / MODULES[name]["source"]
+        shutil.copyfile(source, folder / source.name)
+    shutil.copyfile(API / "headless.manifest", folder / "package.blood")
+    shutil.copyfile(API / (name + ".blood"), folder / "call.blood")
+
+
+def arguments(name, payload):
+    if name not in MODULES:
+        raise ValueError(f"Unknown module {name!r}")
+    if not isinstance(payload, dict):
+        raise ValueError("Expected a JSON object")
+    inputs = MODULES[name]["inputs"]
+    for field in payload:
+        if field not in inputs:
+            raise ValueError(f"Unexpected {name} field {field!r}")
+    values = []
+    for field, spec in inputs.items():
+        value = payload.get(field, spec["default"])
+        low, high = spec["minimum"], spec["maximum"]
+        types = (int,) if spec["type"] == "integer" else (int, float)
+        if type(value) not in types or not low <= value <= high:
+            raise ValueError(f"Expected {spec['type']} in [{low}, {high}] for {field}")
+        values.append(value)
+    return values
+
+
+def call(name, payload):
+    args = arguments(name, payload)
+    outputs = MODULES[name]["outputs"]
+    version = subprocess.check_output(["blood", "--version"], text=True).split()
+    if version[:2] != ["blood", blood.VERSION]:
+        raise ValueError(f"Use Blood {blood.VERSION}")
+    with tempfile.TemporaryDirectory(prefix="roina-api-") as directory:
+        folder = Path(directory)
+        stage(folder, name)
+        subprocess.run(["blood", "build", "roina", "--emit", "cdylib", "--target",
+                        "wasm32-unknown", "--release", "-o", "module.wasm"],
+                       cwd=folder, check=True, stdout=subprocess.PIPE,
+                       env={**os.environ, "BLOOD_CPU": "generic"})
+        result = subprocess.check_output(
+            ["node", str(API / "run.mjs")], cwd=folder, text=True, timeout=10,
+            input=json.dumps({"args": args, "count": len(outputs)}, allow_nan=False))
+    return dict(zip(outputs, json.loads(result), strict=True))
+
+
+def unique_fields(pairs):
+    data = {}
+    for key, value in pairs:
+        if key in data:
+            raise ValueError(f"Duplicate field {key!r}")
+        data[key] = value
+    return data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="action", required=True)
+    modes.add_parser("catalog", help="Describe the available arguments, bounds and results")
+    invoke = modes.add_parser("call", help="Run one isolated Blood computation")
+    invoke.add_argument("module", choices=MODULES)
+    invoke.add_argument("payload", help="JSON object. Omitted fields use catalog defaults")
+    args = parser.parse_args()
+    if args.action == "catalog":
+        data = {"api": 1, "blood": blood.VERSION, "modules": MODULES}
+    else:
+        data = {"api": 1, "module": args.module,
+                "result": call(args.module, json.loads(args.payload, object_pairs_hook=unique_fields))}
+    print(json.dumps(data, allow_nan=False))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, RecursionError, OSError, subprocess.SubprocessError) as error:
+        print(f"Module call failed. {error}", file=sys.stderr)
+        sys.exit(1)

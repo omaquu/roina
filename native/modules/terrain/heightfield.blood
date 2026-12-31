@@ -1,0 +1,60 @@
+namespace terrain
+
+// Regular row-major signed millimetres. Column +X, row +Z, heights +Y.
+// Sampling at an outside edge uses the first or last real interval.
+priv fn slope(mm: [i32], a: u64, b: u64, span: f32) -> f32 {
+    (mm[a].to_f32() - mm[b].to_f32()) * 0.001 / span
+}
+
+// Centred, unindexed Roina mesh. A malformed record returns an empty buffer.
+// Any consumer can supply its own material tag and linear RGB tint.
+pub fn heightfield(mm: [i32], width: u32, pitch: f32, rgb: [f32;3], kind: u32) -> Vec<f32> {
+    let w = width.to_u64()
+    let n = mm.len()
+    if w < 2 || n < 2 * w || n > 65536 || n % w != 0 { return [] }
+    if !(pitch >= 0.001 && pitch <= 1000.0) { return [] }
+    for value in rgb { if !(value >= 0.0 && value <= 1.0) { return [] } }
+    let h = n / w
+    let nodes = Vec.with_capacity<[f32;6]>(n)
+    for i in 0u64..n {
+        let x = i % w
+        let z = i / w
+        let left = if x == 0 { i } else { i - 1 }
+        let right = if x + 1 == w { i } else { i + 1 }
+        let back = if z == 0 { i } else { i - w }
+        let front = if z + 1 == h { i } else { i + w }
+        let nx = slope(mm, left, right, pitch * (right - left).to_f32())
+        let nz = slope(mm, back, front, pitch * ((front - back) / w).to_f32())
+        let k = 1.0f32 / std.f32.sqrt(nx * nx + nz * nz + 1.0)
+        nodes.push([(x.to_f32() - (w-1).to_f32()*0.5)*pitch, mm[i].to_f32()*0.001,
+            (z.to_f32() - (h-1).to_f32()*0.5)*pitch, nx*k, k, nz*k])
+    }
+    let mesh = Vec.with_capacity<f32>((w-1)*(h-1)*60)
+    for z in 0u64..(h-1) {
+        for x in 0u64..(w-1) {
+            let i = x + w*z
+            for j in [i,i+w,i+1,i+1,i+w,i+w+1] {
+                for f in nodes[j] { mesh.push(f) }
+                for f in rgb { mesh.push(f) }
+                mesh.push(kind.to_f32())
+            }
+        }
+    }
+    mesh
+}
+
+test "rectangular ramp has metre coordinates and the same normals at all four edges" {
+    let rgb: [f32;3] = [0.2,0.3,1.0]
+    let m = heightfield([0,20,40,-10,10,30], 3, 0.04, rgb, 5)
+    assert m.len() == 120
+    assert m[0] == -0.04 && m[2] == -0.02 && m[110] == 0.04 && m[112] == 0.02
+    for i in 0u64..12 {
+        let p = i*10
+        assert std.f32.abs(m[p+3] + 0.5 * m[p+4]) < 0.00001
+        assert std.f32.abs(m[p+5] - 0.25 * m[p+4]) < 0.00001
+        assert m[p+4] > 0.87 && m[p+4] < 0.88 && m[p+9] == 5.0
+    }
+    assert heightfield([1,2,3],0,0.04,rgb,0).len() == 0
+    assert heightfield([1,2,3,4,5],2,0.04,rgb,0).len() == 0
+    assert heightfield([1,2,3,4],2,std.f32.NAN,rgb,0).len() == 0
+}

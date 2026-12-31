@@ -1,58 +1,94 @@
 # Roina Blood engine · API 1
 
-Games here are executable tests of reusable modules. Start with the [Blood runtime](../native/engine/runtime.blood), [draw queue](../native/engine/renderer.blood) and [host interface](../native/platform/driver.blood). The older JavaScript lab of 20 games remains available independently. No game from that lab is required to build the new runtime.
+Games here are executable tests of reusable modules. Start with the [runtime](../native/engine/runtime.blood), [draw queue](../native/engine/renderer.blood) and [host interface](../native/platform/driver.blood). The [20-game browser lab](LAB.md) is independent. A clean package needs only its selected modules and one client.
 
 ## Get the builds
 
-Open **Actions → Roina Blood exports** at the desired code commit. The [first verified build](https://github.com/omaquu/roina/actions/runs/52950340171) is from 0205ce1. Documentation-only commits can reuse a previous build. The read-only workflow creates three downloads for 14 days.
+Open **Actions → Roina Blood exports** at the desired code commit. The read-only workflow creates three downloads for 14 days. The [first two-client build](https://github.com/omaquu/roina/actions/runs/52950340171) is from 0205ce1.
 
 | Artifact | Launch |
 |---|---|
-| roina-html | Extract and open either HTML file in a desktop browser with WebGL 2 and WebAssembly. Works offline. |
-| roina-windows-x64 | Extract the whole archive. Launch Roina.exe in either sample folder. Keep SDL2.dll and notices alongside it. Requires OpenGL 3.3 and the x64 Visual C++ runtime (VCRUNTIME140.dll). |
-| roina-linux-x64 | Extract the inner tar.gz to retain execute bits. Run ./Roina inside either sample folder. Requires x86-64 Linux, glibc compatible with the Ubuntu 24.04 build, SDL2 and OpenGL 3.3. |
+| roina-html | Extract and open a single HTML file in a desktop browser with WebGL 2 and WebAssembly. Works offline. |
+| roina-windows-x64 | Extract the whole archive. Launch Roina.exe in a sample folder. Keep SDL2.dll and notices alongside it. Requires OpenGL 3.3 and the x64 Visual C++ runtime (VCRUNTIME140.dll). |
+| roina-linux-x64 | Extract the inner tar.gz to retain execute bits. Run ./Roina inside a sample folder. Requires x86-64 Linux, glibc compatible with the Ubuntu 24.04 build, SDL2 and OpenGL 3.3. |
 
 Each desktop folder is a possible depot input. Choose the executable inside that folder as the launch target. No Steam credentials, Steamworks features, store listing, uploader or deployment are included. Verify graphics, controller support, redistributables and clean-machine startup on the intended platforms before release. Windows CI runs the binary without opening a window. Linux CI captures a frame with software GL.
 
-**Sund Passage** tests three-wave displacement, normals, floating transforms, hull collision and five gates. Hold W for forward speed or S for reverse. Steer with A/D. Pass between the two tall markers in order toward negative Z. Turn around and approach again if you miss a gate.
+## Test clients
 
-**Voxel Citadel** exercises nine adjacent fields with one shared Blood face-mask implementation. Turn with A/D and zoom with W/S. Both samples accept arrow keys, C for view, P or Space for pause, R for reset and Escape to exit.
+| Sample | What to exercise |
+|---|---|
+| [sand](../native/samples/sand/game.json) · Sand Hopper | W hops, S slides backwards and A/D turn. Inspect the depressions, rims and settling on a 65×65 bed. C cycles overview, detail and overhead. This uses the same [sand kernel](../engine/sand/sand.blood) as the earlier Dune experiment. |
+| [sund](../native/samples/sund/game.json) · Sund Passage | W/S forward and reverse, A/D steering. Sail through five gates toward negative Z. It exercises three travelling waves, normals, floating transforms and hull collision. |
+| [echo](../native/samples/echo/game.json) · Echo Station | Use stereo headphones. Click the canvas to unlock browser audio. Press W to play or replay a sound. A/D select left, centre or right. S commits a guess. Five rounds. C switches between blind, direction and channel gain hints. |
+| [probe](../native/samples/probe/game.json) · Voxel Citadel | Turn with A/D, zoom with W/S. Nine adjacent fields test parallel geometry generation with the shared face-mask kernel. |
+
+All accept arrow keys, C for view or help, P or Space for pause, R for reset and Escape to exit. With a standard gamepad use the D-pad or left stick. A/B also map to W/S, Start pauses, Y resets and X changes the view. Text hints show the default keyboard mapping.
+
+## Call a module from an agent
+
+```sh
+python3 tools/modules.py catalog
+python3 tools/modules.py call sand '{"kind":0,"steps":3}'
+python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
+python3 tools/modules.py call audio '{"kind":0,"gain":0.5,"pan":-1}'
+```
+
+The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the three headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
+
+The sand example places one mark and runs two additional settling passes. Its result has `depth_mm=63`, `rim_mm=34` and `balance_ml=0`. Ocean reports elevation in metres and the unit surface normal for the same profile used by Sund. Audio returns stereo peak levels for a short effect. It does not open a device.
 
 ## Build from source
 
 Use [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on PATH and Python 3.10+. Linux CI uses Clang and lld 19, including wasm-ld, and libsdl2-dev. A standalone HTML build only needs the compiler, linker and Python. Windows packaging uses PowerShell 7, Python, Clang, lld-link, the Visual Studio C++ tools and Windows SDK. The script downloads the pinned Windows compiler and SDL2 development archive and verifies both digests. The exact Linux setup is in [the workflow](../.github/workflows/blood.yml).
 
 ```sh
-python3 tools/blood.py build sund html
-python3 tools/blood.py build probe native
+python3 tools/blood.py build sand html
+python3 tools/blood.py build echo native
 python3 tools/blood.py build sund both
-pwsh -File native/windows.ps1 -Game both
+pwsh -File native/windows.ps1 -Game all
 ```
 
-The [packager](../tools/blood.py) assembles a fresh temporary package for each target. Output goes to dist-web/NAME.html or dist-native/NAME/. Python and Node are absent from the shipped runtime. The native executable has no JavaScript, WASM or browser dependency. The HTML embeds the Blood WASM and a small adapter for browser events, memory, frame scheduling and WebGL 2 calls. The desktop C adapter binds SDL2, the clock and GL calls. GLSL executes on the graphics device. Blood creates the shaders and controls state, camera, fixed simulation, culling, meshes, HUD and submissions. No Three.js or simulated GPU service is used by these targets.
+The [packager](../tools/blood.py) assembles a fresh temporary package for each target. Output goes to dist-web/NAME.html or dist-native/NAME/. Python and Node are absent from the shipped runtime. The native executable has no JavaScript, WASM or browser dependency. The HTML embeds Blood WASM with a JavaScript adapter for browser APIs. The desktop C adapter binds SDL2, the clock and GL calls. GLSL executes on the graphics device. Blood creates the shaders and controls state, camera, fixed simulation, culling, meshes, HUD, mixing and submissions. No Three.js or simulated GPU service is used by these targets.
+
+## Threading and ownership
+
+The [jobs module](../native/modules/jobs/ordered.blood) accepts shareable inputs and portable, owned results. `ordered_jobs` uses `std.tasks.par_map_dynamic` with one item per claim and joins before returning results in submission order. Only the caller touches the scene and graphics context. Use `BLOOD_THREADS=1` for a serial native reference and `BLOOD_THREADS=4` for a four-lane pool. `roina_pool_width` reports capacity, not measured thread utilization. A one-item batch runs inline.
+
+Voxel Citadel uses this pool to build nine chunks at startup. The HTML build has a single lane per WASM instance. Its [browser adapter](../native/platform/web.js) starts at most four local Blob workers for optional `roina_job_count` and `roina_job` exports. Each runs the same compiled Blood function in private memory and transfers its own float array. No shared memory or cross-origin isolation headers are needed. The host allows 256 jobs, 16 MiB per result, 64 MiB retained, one job in flight per worker and a 15 s timeout. A blocked worker or failed job discards the batch. Workers terminate before drawing starts.
+
+[Blood validates](../native/modules/jobs/preload.blood) the count, record stride and finite values before the client checks its own geometry. The sample falls back to local generation on invalid or missing data. For this fixed map the client expects 7,270 quads. If changing the map, review that count and the serial comparison together. Open probe.html?qa and inspect `roina.workers` for the number of workers that completed startup. The simulation, audio mixing and draw submission still run on the calling thread. There is no continuous background world streaming in this runtime yet.
 
 ## Add a sample or reusable module
 
-1. Put a new test in native/samples/NAME with its own game.json. Copy the [voxel descriptor](../native/samples/probe/game.json) as a starting point. The build accepts API 1 and includes only the selected module names. Give source files distinct basenames.
+1. Put a new test in native/samples/NAME with its own game.json. Copy a descriptor from the clients above. The build accepts API 1 and includes only the selected module names. Give source files distinct basenames.
 2. In namespace roina, provide a flat @repr(C) Scene with defaults. Supply game_setup, game_tick, game_draw, game_test and game_metric with the signatures in [the sample](../native/samples/probe/probe.blood). Supply vertex_shader and fragment_shader directly or through a module. The build checks these hooks at compile time. Keep reusable features out of the samples.
 3. For an optional shared feature add native/modules/NAME/*.blood. Avoid collisions with the existing portable modules voxel, sight, pacing, sand, descent and anime. These six are loaded from their existing source paths after checking compiler, ABI and digest. The packager removes the foreign export attributes only in its temporary copy so ordinary Blood functions may call the kernels. The original source and WASM remain intact.
 4. Maintain the [driver contract](../native/platform/driver.blood). A vertex holds ten f32 values for XYZ, normal and linear RGB plus material kind. Submit complete triangles, 0–255 mesh IDs, a column-major model transform and a world-space bounding radius in metres. The camera looks along negative Z with Y up. The projection uses depth 0–1, remapped to GL clip space by the vertex shader. The first 16 floats of the 48-float frame block are the matrix, the next three hold the eye position. The shader owns the rest. Replacing a mesh reuses its slot. Closing the context releases all resources.
-5. The host samples drawable dimensions, quit and keys. Tick receives W, S, A and D at indices 3–6. The engine owns pause, reset and camera edges. Simulation runs at 60 Hz with a 15-tick catch-up cap. Use a fresh instance per run and keep persistent scene fields free of borrowed addresses. Games use no network services.
+5. The host samples drawable dimensions, quit and raw input into 16 words. [Blood controls](../native/engine/controls.blood) map directions to indices 3–6. Tick at 60 Hz with a 15-tick catch-up cap. Use a fresh instance per run and keep persistent scene fields free of borrowed addresses. Games use no network services.
+6. To use [audio](../native/modules/audio/mixer.blood), select `audio` and include `mixer: Mixer = Mixer {}` and `output: i32 = -1` in Scene. Call `mixer_play` with pan or `mixer_at` with listener-relative X/Z metres. Up to eight voices share one 48 kHz stereo bus. The runtime renders 800 frames per active tick and offers a bounded block to the host. Output is 1 on acceptance and 0 on device or queue rejection. Pause and reset flush pending playback. Removing audio from a client also requires removing its mixer fields and calls. The packager selects a silent transport for other clients.
+7. For [terrain](../native/modules/terrain/heightfield.blood) pass row-major signed millimetres, width, pitch in metres, linear RGB and material kind. The output is a centred triangle mesh with slope-derived normals. It needs no sand or device APIs.
+
+The public rebinding entry point `roina_bind(state, action, letter)` accepts actions 0–6 in forward, back, left, right, pause, reset, view order. Letters are A=0 through Z=25. A duplicate swaps assignments. The function returns 1 for success or 0 for an invalid index. Bindings survive a scene reset. There is no settings screen or disk persistence yet.
 
 ## Evidence and regression checks
 
 ```sh
 python3 tools/test-blood.py
-python3 tools/blood.py test sund
-python3 tools/blood.py test probe
-python3 tools/blood.py build sund both
-python3 tools/blood.py build probe both
-dist-native/sund/Roina --self-test
-dist-native/probe/Roina --self-test
+python3 tools/test-modules.py
+python3 tools/qa-jobs.py
+BLOOD_THREADS=1 python3 tools/blood.py test probe
+for game in sund probe sand echo; do
+  BLOOD_THREADS=4 python3 tools/blood.py test "$game"
+  python3 tools/blood.py build "$game" both
+  dist-native/"$game"/Roina --self-test
+done
 npm ci
 npx playwright install chromium
 node tools/qa-blood.mjs
+node tools/qa-blood-workers.mjs
 node tools/qa-water.mjs
+node tools/qa-audio.mjs
 ```
 
-Run a desktop binary with --capture in a writable directory to write roina.ppm. The Linux runner uses Xvfb. The [isolation tests](../tools/test-blood.py) build the voxel sample with the ocean and sailing sample physically absent, reject a changed pin and test all six pre-existing modules together. [Chromium checks](../tools/qa-blood.mjs) exercise real keyboard input, pause, resize, reset, exit, context loss and restart. [Water QA](../tools/qa-water.mjs) reads the shipped vertex shader with transform feedback. Across 588 samples the allowed height error is 0.2 mm and the unit-normal vector tolerance is 0.0001. A deliberately wrong amplitude must fail. Software-rendering correctness results do not measure gaming performance.
+Run a desktop binary with --capture in a writable directory to write roina.ppm. The Linux runner uses Xvfb. [Isolation tests](../tools/test-blood.py) omit the ocean and sailing sample physically, reject a changed pin and test all six pre-existing modules together. [Linux tracing](../tools/qa-jobs.py) instruments a temporary copy of the dispatched closure to record OS thread IDs and compare full geometry bytes. [Browser job QA](../tools/qa-blood-workers.mjs) compares uploads with workers available, denied, deliberately recoloured and corrupted. [Chromium checks](../tools/qa-blood.mjs) exercise real keyboard input, pause, resize, reset, exit, context loss and restart. [Water QA](../tools/qa-water.mjs) reads the shipped vertex shader with transform feedback. Across 588 samples the allowed height error is 0.2 mm and the unit-normal vector tolerance is 0.0001. [Audio QA](../tools/qa-audio.mjs) checks the actual WASM samples against scheduled stereo buffers. [Native device QA](../tools/qa-blood-host.c) uses a virtual controller and dummy audio. Software rendering and byte parity establish correctness only.

@@ -1,0 +1,29 @@
+namespace roina
+
+// Optional browser handoff. The host concatenates completed jobs in input
+// order. Never retain a worker view or allocate from an unchecked length.
+priv fn job_shape(words: i32, stride: i32, limit: i32) -> bool {
+    words > 0 && words <= limit && stride > 0 && words % stride == 0
+}
+
+// Empty means no usable batch. The caller can rerun the same pure jobs with
+// ordered_jobs, including native builds and browsers without worker support.
+pub fn read_job_batch(stride: i32, limit: i32) -> Vec<f32> needs { Host } {
+    let count = Host.job_size()
+    if !job_shape(count, stride, limit) { return [] }
+    let data: Vec<f32> = Vec.filled(count.to_u64(), std.f32.NAN)
+    if Host.job_read(mut data) != 1 { return [] }
+    for value in data {
+        if !std.f32.is_finite(value) { return [] }
+    }
+    move data
+}
+
+test "job handoff bounds the allocation and requires complete records" {
+    assert job_shape(240, 60, 240)
+    assert !job_shape(-60, 60, 240)
+    assert !job_shape(0, 60, 240)
+    assert !job_shape(120, 0, 240)
+    assert !job_shape(239, 60, 240)
+    assert !job_shape(300, 60, 240)
+}

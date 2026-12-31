@@ -5,6 +5,9 @@ namespace roina
 @repr(C)
 pub struct Runtime {
     scene: Scene = Scene {}
+    bindings: Bindings = Bindings {}
+    pending: [i32;4] = [0;4]
+    pool_width: i32 = 1
     ticks: u64 = 0
     previous: i32 = 0
     paused: i32 = 0
@@ -14,22 +17,38 @@ pub struct Runtime {
 
 // Edges and presentation are processed once per frame. Use a fixed 60 Hz
 // simulation with bounded catch-up so restoring a window cannot fast-forward.
-pub fn advance(mut app: Runtime, keys: [i32], elapsed: f64) {
+priv fn advance(mut app: Runtime, keys: [i32;10], elapsed: f64) {
+    let discard: Vec<f32> = []
+    simulate(mut app,keys,elapsed,mut discard)
+}
+
+priv fn simulate(mut app: Runtime, keys: [i32;10], elapsed: f64, mut pcm: Vec<f32>) {
     let held = keys[7] + keys[8]*2 + keys[9]*4
     let edge = held & ~app.previous
     app.previous = held
     if (edge & 2) != 0 {
-        app = Runtime { previous: held }
+        app = Runtime { previous: held, bindings: app.bindings, pool_width: app.pool_width }
         return
     }
     if (edge & 1) != 0 { app.paused = 1 - app.paused }
     if (edge & 4) != 0 { app.view = (app.view + 1) % 3 }
-    if app.paused != 0 || !std.f64.is_finite(elapsed) { return }
+    if app.paused != 0 || !std.f64.is_finite(elapsed) {
+        app.pending = [0;4]
+        return
+    }
+    let actions = keys
+    for i in 0u64..4 {
+        app.pending[i] |= keys[i+3]
+        actions[i+3] = app.pending[i]
+    }
     app.lag += std.f64.clamp(elapsed, 0.0, 0.25)
     for _ in 0..15 {
         if app.lag + 0.000000001 < 1.0 / 60.0 { break }
         app.lag -= 1.0 / 60.0
-        game_tick(mut app.scene, keys)
+        game_tick(mut app.scene, actions)
+        sound_tick(mut app.scene,mut pcm)
+        actions = keys
+        app.pending = [0;4]
         app.ticks += 1
     }
 }
@@ -40,9 +59,21 @@ pub fn state_size() -> u32 { std.mem.size_of<Runtime>().to_u32() }
 @export("roina_metric")
 pub fn metric(app: Runtime) -> f64 { game_metric(app.scene) }
 
+@export("roina_pool_width")
+pub fn pool_width(app: Runtime) -> i32 { app.pool_width }
+
+@export("roina_bind")
+pub fn change_binding(mut app: Runtime, action: i32, letter: i32) -> i32 {
+    if rebind(mut app.bindings,action,letter) { 1 } else { 0 }
+}
+
 @export("roina_start")
-pub fn start(mut app: Runtime) -> i32 needs { Host } {
-    app = Runtime {}
+pub fn start(mut app: Runtime) -> i32 {
+    provide { Host, std.tasks.PoolTasks } { startup(mut app) }
+}
+
+priv fn startup(mut app: Runtime) -> i32 needs { Host, std.tasks.Tasks } {
+    app = Runtime { pool_width: std.tasks.Tasks.width().to_i32() }
     if Host.open(1280,720,vertex_shader(),fragment_shader()) != 1 { return 0 }
     if !game_setup() {
         Host.close()
@@ -53,11 +84,16 @@ pub fn start(mut app: Runtime) -> i32 needs { Host } {
 
 @export("roina_step")
 pub fn step(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host } {
-    let keys: [i32;10] = [0;10]
-    Host.input(mut keys)
+    let raw: [i32;16] = [0;16]
+    Host.input(mut raw)
+    let keys = controls(app.bindings,raw)
     if keys[2] != 0 { return 1 }
     if keys[0] <= 0 || keys[1] <= 0 { return if snapshot != 0 { -1 } else { 0 } }
-    advance(mut app, keys, dt)
+    let clear = (keys[8] != 0 && (app.previous & 2) == 0) ||
+        (keys[7] != 0 && (app.previous & 1) == 0 && app.paused == 0)
+    let pcm: Vec<f32> = []
+    simulate(mut app,keys,dt,mut pcm)
+    sound_submit(mut app.scene,pcm,clear)
     if !game_draw(mut app.scene,keys[0],keys[1],app.paused,app.view) { return -1 }
     if snapshot != 0 && Host.capture() != 1 { return -1 }
     Host.present()
@@ -68,7 +104,9 @@ pub fn step(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host } {
 pub fn stop() needs { Host } { Host.close() }
 
 @export("roina_test")
-pub fn run_test() -> i32 { if game_test() { 1 } else { 0 } }
+pub fn run_test() -> i32 {
+    provide { std.tasks.PoolTasks } { if game_test() { 1 } else { 0 } }
+}
 
 test "key edges do not repeat and restart resets even when paused" {
     let game = Runtime {}
@@ -92,4 +130,27 @@ test "30 and 120 Hz presentation produce an identical 60 Hz trajectory" {
     for _ in 0..60 { advance(mut a,keys,1.0/30.0) }
     for _ in 0..240 { advance(mut b,keys,1.0/120.0) }
     assert a.ticks == 120 && a.ticks == b.ticks && metric(a) == metric(b)
+}
+
+test "reset preserves custom assignments and pool configuration" {
+    let a = Runtime { pool_width: 4 }
+    assert rebind(mut a.bindings,0,8)
+    let k: [i32;10] = [0;10]
+    k[8] = 1
+    advance(mut a,k,0.0)
+    assert a.bindings.letters[0] == 8 && a.pool_width == 4 && a.ticks == 0
+}
+
+test "a press between simulation ticks is delivered once" {
+    let a = Runtime {}
+    let b = Runtime {}
+    let k: [i32;10] = [0;10]
+    k[3] = 1
+    advance(mut a,k,1.0/120.0)
+    assert a.pending[0] == 1 && a.ticks == 0
+    advance(mut b,k,1.0/60.0)
+    k[3] = 0
+    advance(mut a,k,1.0/40.0)
+    advance(mut b,k,1.0/60.0)
+    assert a.pending[0] == 0 && a.ticks == 2 && metric(a) == metric(b)
 }

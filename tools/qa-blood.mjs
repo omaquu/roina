@@ -1,4 +1,4 @@
-// Exercise both standalone exports with physical keyboard events. The QA port
+// Exercise all standalone exports with physical keyboard events. The QA port
 // only reads the running Blood instance. No scene mutations or simulated ticks.
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
@@ -26,7 +26,8 @@ async function exercise(id) {
   const errors = [];
   page.setDefaultTimeout(60000);
   page.on("request", (r) => {
-    if (r.url() !== url && !r.url().startsWith("data:")) errors.push(r.url());
+    if (r.url() !== url && !/^(data:|blob:)/.test(r.url()))
+      errors.push(r.url());
   });
   page.on("websocket", (ws) => errors.push(ws.url()));
   page.on("console", (m) => {
@@ -98,17 +99,24 @@ async function exercise(id) {
     assert.ok(Number.isFinite(paused) && paused !== initial);
     await page.keyboard.up("p");
     await page.keyboard.up("w");
+
+    // Echo counts sound replays. S locks an answer instead of moving.
     await page.keyboard.down("s");
     await frames(4);
     assert.equal(
       await metric(),
       paused,
-      "reverse input must not advance a paused game",
+      "input must not advance a paused game",
     );
     await page.keyboard.down("p");
+    if (id === "echo") {
+      await frames(3);
+      await page.keyboard.up("s");
+      await page.keyboard.press("w");
+    }
     await page.waitForFunction((x) => roina.metric() !== x, paused);
     await page.keyboard.up("p");
-    await page.keyboard.up("s");
+    if (id !== "echo") await page.keyboard.up("s");
     await page.keyboard.down("r");
     await frames(3);
     await page.keyboard.up("r");
@@ -156,7 +164,7 @@ async function exercise(id) {
 
 try {
   await mkdir("checks", { recursive: true });
-  for (const id of ["sund", "probe"]) await exercise(id);
+  for (const id of ["sund", "probe", "sand", "echo"]) await exercise(id);
   console.log(
     "Offline Blood browser checks passed on Chromium",
     browser.version(),

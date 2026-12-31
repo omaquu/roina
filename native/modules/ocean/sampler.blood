@@ -1,5 +1,10 @@
 namespace roina
 
+// Default three-wave profile shared by the standalone sampler and rendering.
+pub fn sea_state() -> [f64;12] {
+    [0.26,0.44,0.31,1.52, -0.56,0.38,0.15,1.94, 0.95,0.78,0.061,-2.36]
+}
+
 // Three [kx,kz,amplitude,omega] rows in rad/m, metres and rad/s.
 // Return height and the unit surface normal (nx,ny,nz) at world (x,z)
 // and time t in seconds. Zero words written on invalid input.
