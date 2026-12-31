@@ -1,0 +1,42 @@
+namespace svt
+
+// Import-free WebGL fixture. The headless harness compiles only the pure
+// functions, their shaders and these two entry points.
+@export("roina_svt_shader")
+pub fn get_shader(kind: i32, mut out: [u8]) -> i32 {
+    let source = shader(kind)
+    if source.len() > out.len() { return 0 }
+    for i in 0u64..source.len() { out[i] = source.byte(i) }
+    source.len().to_i32()
+}
+
+@export("roina_svt_resolve")
+pub fn process(rgba: [u8], mut out: [u32], mut slots: [u8]) -> i32 {
+    let l = Layout { width: 256, height: 256, cols: 2 }
+    if out.len() < page_count(l).to_u64() || slots.len() != 4*tile_bytes(l).to_u64() { return 0 }
+    let c = create(l,4) catch { std.Malformed { .. } => return 0 }
+    let batch = schedule(mut c,rgba,4,4*tile_bytes(l))
+    for req in batch {
+        let p = decode(l,req.id)
+        let w = mip_width(l,p.mip)
+        let h = mip_height(l,p.mip)
+        let source = Vec.with_capacity<u8>((4*w*h).to_u64())
+        for _ in 0i32..h {
+            for x in 0i32..w {
+                if p.mip == 2 { source.push_bytes([255u8,255,255,255]) }
+                else if p.mip == 1 { source.push_bytes([0u8,0,255,255]) }
+                else if x < l.tile { source.push_bytes([255u8,0,0,255]) }
+                else { source.push_bytes([0u8,255,0,255]) }
+            }
+        }
+        let data = extract_tile(l,p.x,p.y,p.mip,source) catch { std.Malformed { .. } => return 0 }
+        let update = install(mut c,req.id,move data)
+        if update.slot < 0 { return 0 }
+        let bytes = pixels(c,update.slot)
+        let offset = update.slot.to_u64()*bytes.len()
+        for i in 0u64..bytes.len() { slots[offset+i] = bytes[i] }
+    }
+    let table = page_table(c)
+    for i in 0u64..table.len() { out[i] = table[i] }
+    table.len().to_i32()
+}

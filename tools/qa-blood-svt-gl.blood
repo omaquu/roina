@@ -1,0 +1,12 @@
+namespace svt
+
+// Compile with the same resolver and shader exports as the WebGL fixture.
+extern service DesktopCheck {
+    fn check() -> i32 = "roina_check_svt"
+}
+
+pub fn main() -> u8 {
+    provide { DesktopCheck } {
+        if DesktopCheck.check() == 1 { 0 } else { 1 }
+    }
+}

@@ -22,6 +22,36 @@ def number(default, low, high, description, kind="number"):
 
 # The field order here is also the argument and result order of each wrapper.
 MODULES = {
+    "svt": {
+        "source": "native/modules/svt/layout.blood",
+        "description": "Locate an RSVT page. Use powers of two per UDIM and a combined extent up to 131072.",
+        "inputs": {
+            "width": number(256, 128, 131072, "Per-UDIM width in pixels", "integer"),
+            "height": number(256, 128, 131072, "Per-UDIM height in pixels", "integer"),
+            "cols": number(2, 1, 10, "UDIM columns", "integer"),
+            "rows": number(1, 1, 100, "UDIM rows", "integer"),
+            "tile": number(128, 128, 256, "128 or 256 pixels", "integer"),
+            "border": number(2, 0, 16, "Gutter width in pixels", "integer"),
+            "udim": number(1001, 1001, 2000, "1001 + column + 10 * row", "integer"),
+            "u": number(0, 0, math.nextafter(1, 0), "Local horizontal coordinate in [0,1)"),
+            "v": number(0, 0, math.nextafter(1, 0), "Local vertical coordinate in [0,1)"),
+            "mip": number(0, 0, 10, "Mip level through the single root", "integer"),
+        },
+        "outputs": {"page_id": "Flat feedback ID", "x": "Tile column", "y": "Tile row",
+                    "pages": "Total page count", "last_mip": "Root level", "bytes": "Padded RGBA8 bytes"},
+    },
+    "world": {
+        "source": "native/modules/world/world_grid.blood",
+        "description": "Sample one vertex of a procedural 32 m terrain cell.",
+        "inputs": {
+            "seed": number(0, 0, 2**53-1, "World seed", "integer"),
+            "cx": number(0, 1-2**53, 2**53-1, "Signed cell X", "integer"),
+            "cz": number(0, 1-2**53, 2**53-1, "Signed cell Z", "integer"),
+            "x": number(0, 0, 32, "Local X in metres", "integer"),
+            "z": number(0, 0, 32, "Local Z in metres", "integer"),
+        },
+        "outputs": {"height_mm": "Elevation in millimetres"},
+    },
     "sand": {
         "source": "engine/sand/sand.blood",
         "description": "One pressure imprint followed by settling on a closed 33 x 33 bed.",

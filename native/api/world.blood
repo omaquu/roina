@@ -1,0 +1,13 @@
+namespace roina
+
+// JSON accepts the exact integer subset of the full Blood key space.
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 5 || output.len() != 1 { return 0 }
+    let key = world.Key { x:args[1].to_i64(), z:args[2].to_i64() }
+    let mm = world.height_mm(args[0].to_u64(),key,args[3].to_i32(),args[4].to_i32()) catch {
+        std.Malformed { .. } => return 0
+    }
+    output[0] = mm.to_f64()
+    1
+}

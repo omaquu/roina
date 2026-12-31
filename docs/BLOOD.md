@@ -2,6 +2,8 @@
 
 Games here are executable tests of reusable modules. Start with the [runtime](../native/engine/runtime.blood), [draw queue](../native/engine/renderer.blood) and [host interface](../native/platform/driver.blood). The [20-game browser lab](LAB.md) is independent. A clean package needs only its selected modules and one client.
 
+The [spatial modules](BLOOD-SVT.md) add two more agent calls for texture addresses and world vertices. They also provide bounded virtual texture residency, GPU feedback and distance-based mesh selection.
+
 ## Get the builds
 
 Open **Actions → Roina Blood exports** at the desired code commit. The read-only workflow creates four downloads for 14 days. The [first two-client build](https://github.com/omaquu/roina/actions/runs/52950340171) is from 0205ce1.
@@ -31,6 +33,8 @@ All accept arrow keys, C for view or help, P or Space for pause, R for reset and
 ## Call a module from an agent
 
 ```sh
+python3 tools/modules.py call svt '{"udim":1002,"v":0.5}'
+python3 tools/modules.py call world '{"seed":17,"cx":-1,"x":32}'
 python3 tools/modules.py catalog
 python3 tools/modules.py call sand '{"kind":0,"steps":3}'
 python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'

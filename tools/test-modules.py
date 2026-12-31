@@ -32,6 +32,17 @@ class HeadlessModules(unittest.TestCase):
         run = cli("catalog")
         self.assertEqual(run.returncode, 0, run.stderr)
         catalog = json.loads(run.stdout)
+        # Stateless spatial queries have their own source isolation checks.
+        for name, kernel in (("svt", "layout"), ("world", "world_grid")):
+            spec = catalog["modules"].pop(name)
+            self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
+            with tempfile.TemporaryDirectory() as directory:
+                dest = Path(directory)
+                modules.stage(dest, name)
+                self.assertEqual({p.name for p in dest.iterdir()},
+                                 {"package.blood", "call.blood", kernel + ".blood"})
+                self.assertEqual((dest / (kernel + ".blood")).read_bytes(),
+                                 (blood.ROOT / spec["source"]).read_bytes())
         self.assertEqual((catalog["api"], catalog["blood"]), (1, blood.VERSION))
         self.assertEqual(catalog["modules"].keys(), {"sand", "ocean", "audio"})
         for name, spec in catalog["modules"].items():
@@ -47,6 +58,13 @@ class HeadlessModules(unittest.TestCase):
                 self.assertEqual({p.name for p in dest.iterdir()},
                                  {"package.blood", "call.blood", source + ".blood"})
                 self.assertNotIn("@export", (dest / (source + ".blood")).read_text(encoding="utf-8"))
+
+    def test_spatial_queries(self):
+        self.assertEqual(self.invoke("svt", udim=1002, v=0.5),
+                         dict(page_id=6, x=2, y=1, pages=11, last_mip=2, bytes=69696))
+        self.assertNotEqual(cli("call", "svt", '{"width": 129}').returncode, 0)
+        self.assertEqual(self.invoke("world", seed=17, cx=-1, x=32, z=17),
+                         self.invoke("world", seed=17, cx=0, x=0, z=17))
 
     def test_bad_pin_blocks_sand_before_staging(self):
         with tempfile.TemporaryDirectory() as directory:
