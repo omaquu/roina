@@ -1,12 +1,14 @@
 # ROINA ENGINE
 
+**[Atlas · Ridge Pass](docs/ATLAS.md#ridge-pass)** · Open `atlas-ridge.html` or run the desktop client in `atlas-ridge/`. Press **C** to fly above the ridge and reveal the slopes behind it. The optional Blood module discards completely hidden terrain before both GPU passes.
+
 **[Atlas · Glacial Reach](docs/ATLAS.md)** · Explore three levels of terrain detail across two UDIMs on desktop or in a single offline HTML file. Blood streams [fine geometry](docs/ATLAS.md#geometry-pages) into 16 reusable slots and shares one visible patch list between shading and virtual texture feedback.
 
 [Streaming virtual textures, UDIM and large worlds](docs/BLOOD-SVT.md) · Try the additional `svt` and `world` agent calls. The optional Blood modules include CPU visibility and detail budgets.
 
 **[Blood engine and dual exports](docs/BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
 
-[Agent module calls](docs/BLOOD.md#call-a-module-from-an-agent) · Run `python3 tools/modules.py catalog` to discover eight headless Blood calls, including the [terrain planner](docs/BLOOD-STREAMING.md#call-the-planner-without-a-game). See the [Blood profiler and replay guide](docs/PROFILER.md), [parallel job ownership](docs/BLOOD.md#threading-and-ownership) and [the engine roadmap](docs/GEN2.md#blood-engine-roadmap).
+[Agent module calls](docs/BLOOD.md#call-a-module-from-an-agent) · Run `python3 tools/modules.py catalog` to discover nine headless Blood calls, including the [terrain planner](docs/BLOOD-STREAMING.md#call-the-planner-without-a-game). See the [Blood profiler and replay guide](docs/PROFILER.md), [parallel job ownership](docs/BLOOD.md#threading-and-ownership) and [the engine roadmap](docs/GEN2.md#blood-engine-roadmap).
 
 **Generation 2 development · `develop`** — [Continue here](HANDOFF.md) · [Agent instructions](AGENTS.md) · [Engine architecture, Blood setup and benchmarks](docs/GEN2.md)
 

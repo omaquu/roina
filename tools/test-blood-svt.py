@@ -24,7 +24,7 @@ def package(folder, name, extra=""):
 
 def check_modules(folder):
     package(folder, "svt")
-    for module in ("svt", "visibility", "world", "clusterlod", "clustergrid", "clusterpages"):
+    for module in ("svt", "visibility", "world", "clusterlod", "clustergrid", "clusterpages", "occlusion"):
         for path in (MODULES / module).rglob("*.blood"):
             shutil.copyfile(path, folder / path.name)
     shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")

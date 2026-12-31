@@ -34,7 +34,7 @@ priv fn overlay(width: i32, height: i32, state: vt.Live, paused: i32, view: i32)
             if i < 7 { ui.rect(24-i,27+i,2*i+1,1,0xffcf78) }
         }
         ui.label(50,19,2,"ATLAS",0xfff4dd)
-        ui.label(50,35,1,"GLACIAL REACH",0x91e5dc)
+        ui.label(50,35,1,area_name(),0x91e5dc)
         let x = w-131
         ui.panel(x,11,120,36)
         let count = state.resident
@@ -47,7 +47,7 @@ priv fn overlay(width: i32, height: i32, state: vt.Live, paused: i32, view: i32)
         if w >= 405 {
             ui.panel(11,h-36,340,26)
             ui.key(18,h-30,"WASD","PAN")
-            ui.key(85,h-30,"C",if view == 0 { "CLOSE" } else if view == 1 { "MAP" } else { "SURVEY" })
+            ui.key(85,h-30,"C",next_view(view))
             ui.key(156,h-30,"P",if paused != 0 { "RESUME" } else { "PAUSE" })
             ui.key(229,h-30,"R","RESET")
             ui.key(292,h-30,"ESC","EXIT")
@@ -69,11 +69,7 @@ pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i
         s.anchor_z = s.z
     }
     if !vt.update(mut s.material,changed) { return false }
-    let distance = if view == 0 { 19.0 } else if view == 1 { 12.0 } else { 43.0 }
-    let back = if view == 0 { 14.0 } else if view == 1 { 9.5 } else { 0.2 }
-    let aspect = width.to_f64()/height.to_f64()
-    let x = s.x+1.7*std.f64.sin(s.t*0.18)
-    let camera: [f64] = [x,distance,s.z+back,s.x,0.8,s.z,0.43,aspect,0.2,400.0]
+    let camera = atlas_camera(s,view,width.to_f64()/height.to_f64())
     let identity = transform(0.0,0.0,0.0,0.0,1.0)
     let frame: [f32;48] = [0.0;48]
     frame[19] = s.t.to_f32()
@@ -93,7 +89,7 @@ pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i
         }
         Host.draw(2,identity)
     }
-    if s.width == 0 { Host.title("ATLAS  /  GLACIAL REACH    WASD pan    C view    P pause    R reset") }
+    if s.width == 0 { Host.title("ATLAS  /  ${area_name()}    WASD pan    C view    P pause    R reset") }
     s.width = width
     s.height = height
     s.view = view

@@ -22,6 +22,32 @@ priv fn leaf_pages() -> Vec<u8> {
     move bytes
 }
 
+// All three LODs lie on a common 2 m grid. No triangle straddles
+// one of its lines. Each X section is piecewise linear between a subset
+// of these five heights, so their extrema also bound the simplified edges.
+priv fn sections(vertices: [[f32;10]]) -> str {
+    let source = "namespace roina\n\npriv fn ridge_sections() -> [u16;2080] {\n    [\n"
+    for plane in 0u64..65 {
+        for strip in 0u64..32 {
+            let low = 255u16
+            let high = 0u16
+            for i in 0u64..5 {
+                let h = vertices[(strip*4+i)*257+plane*4][1].to_f64()*10.0
+                assert h >= 0.0 && h < 254.0
+                low = std.num.min(low,std.f64.floor(h).to_u16())
+                high = std.num.max(high,std.f64.ceil(h).to_u16())
+            }
+            // Widen by a further decimetre for target-specific rounding.
+            if low > 0 { low -= 1 }
+            let packed = low | ((high+1)<<8)
+            source.push("$packed,")
+        }
+        source.push("\n")
+    }
+    source.push("    ]\n}\n")
+    source
+}
+
 // Bake one topology per level. Meshes continue to share the original
 // terrain samples and normals across all levels and both UDIMs.
 pub fn main() fails { std.sys.IoError } {
@@ -88,6 +114,7 @@ pub fn main() fails { std.sys.IoError } {
     }
     source.push("    ]\n}\n")
     provide { std.sys.Host } {
+        std.sys.Fs.write_atomic("atlas-sections.blood",std.bytes.of_str(sections(vertices)))?
         std.sys.Fs.write_atomic("atlas.rgeo",pages)?
         std.sys.Fs.write_atomic("atlas-patterns.blood",std.bytes.of_str(source))?
     }

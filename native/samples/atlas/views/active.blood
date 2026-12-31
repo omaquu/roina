@@ -1,0 +1,79 @@
+namespace roina
+
+priv const SECTION_BYTES: i32 = 65*32*2
+
+priv fn ridge_mask(ids: [i32], bounds: [f64], camera: [f64]) -> [u8;32] {
+    let mask: [u8;32] = [0;32]
+    if ids.len() > 32 || bounds.len() != 672 { return mask }
+    let sections = ridge_sections()
+    let kept = 0i32
+    for i in 0u64..ids.len() {
+        let id = ids[i]
+        if id < 0 || id >= 168 { return [0;32] }
+        let half = if id < 8 { 16.0 } else if id < 40 { 8.0 } else { 4.0 }
+        let offset = id.to_u64()*4
+        let x = bounds[offset]
+        let z = bounds[offset+2]
+        let top = bounds[offset+1]*2.0
+        let box: [f64] = [x-half,0.0,z-half,x+half,top,z+half]
+        if occlusion.hidden(camera,sections,box) { mask[i] = 1 }
+        else { kept += 1 }
+    }
+    if kept == 0 { return [0;32] }
+    mask
+}
+
+test "every rendered edge on a witness plane is covered by its cooked strip" {
+    let sections = ridge_sections()
+    let vertices = atlas_vertices()
+    for plane in 0u64..65 {
+        for strip in 0u64..32 {
+            let code = sections[plane*32+strip]
+            for i in 0u64..5 {
+                let v = vertices[(strip*4+i)*257+plane*4]
+                assert v[0] == plane.to_f32()*2.0-64.0
+                assert v[2] == (strip*4+i).to_f32()*0.5-32.0
+                let h = v[1].to_f64()*10.0
+                assert (code&255).to_f64() <= h && h <= (code>>8).to_f64()
+            }
+        }
+    }
+    // A triangle spanning two cells could cross a section at an
+    // interpolated height outside the five sampled values.
+    for level in 0u64..3 {
+        let pattern = cluster_pattern(level.to_i32())
+        let width = [65i32,33,17][level]
+        for face in 0u64..(pattern.len()/3) {
+            let a = pattern[face*3]
+            let b = pattern[face*3+1]
+            let c = pattern[face*3+2]
+            let x = std.num.min(a%width,std.num.min(b%width,c%width))
+            let z = std.num.min(a/width,std.num.min(b/width,c/width))
+            for id in [a,b,c] {
+                assert id%width <= x/4*4+4
+                assert id/width <= z/4*4+4
+            }
+        }
+    }
+}
+
+test "the current eye and logical cut alone determine ridge visibility" {
+    let geometry = AtlasGeometry {}
+    let ready: [u8;171] = [1;171]
+    let bytes = 0i32
+    let low = atlas_camera(Scene {},0,16.0/9.0)
+    let high = atlas_camera(Scene {},1,16.0/9.0)
+    let cut = atlas_cut(mut geometry,low,360,ready,mut bytes)
+    assert cut.valid && cut.ids.len() <= 32
+    let first = ridge_mask(cut.ids,geometry.bounds,low)
+    let next = ridge_mask(cut.ids,geometry.bounds,high)
+    let saved = 0i32
+    for i in 0u64..cut.ids.len() {
+        saved += first[i].to_i32()
+        assert next[i] == 0
+    }
+    assert saved > 0 && saved < cut.ids.len().to_i32()
+    // A malformed list or a cut missing every occluder must fail open.
+    assert ridge_mask([118,168],geometry.bounds,low)[0] == 0
+    assert ridge_mask([118],geometry.bounds,low)[0] == 0
+}

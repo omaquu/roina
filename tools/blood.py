@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,8 @@ SRC = ROOT / "native"
 HOST = SRC / "platform"
 NOTICE = ROOT / "engine/voxel/LICENSE-Blood"
 VERSION = "0.0.28"
+RIDGE = ("atlas-ridge", "atlas-ridge-control")
+ATLAS = ("atlas", "atlas-static", "atlas-reference", *RIDGE)
 PORTABLE = {"voxel": "faces", "pacing": "pacing", "sight": "sight", "descent": "descent",
             "sand": "sand", "anime": "anime"}
 
@@ -32,8 +35,14 @@ def pinned(module):
 def source_set(name):
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
         raise SystemExit("Invalid sample name")
-    sample = SRC / "samples" / ("atlas" if name in ("atlas-reference", "atlas-static") else name)
+    sample = SRC / "samples" / ("atlas" if name in ATLAS else name)
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
+    if name in RIDGE:
+        if not {"clusterlod", "clusterpages", "vtlive"} <= set(config["modules"]):
+            raise SystemExit("The ridge comparison needs the streamed Atlas hierarchy")
+        config["title"] = "Atlas · Ridge Pass"
+        if name == "atlas-ridge" and "occlusion" not in config["modules"]:
+            config["modules"].append("occlusion")
     if name == "atlas-reference":
         config["modules"] = [m for m in config["modules"] if m != "clusterlod"]
     if sample.name == "atlas" and (name == "atlas-static" or "clusterlod" not in config["modules"]):
@@ -58,6 +67,10 @@ def source_set(name):
             files.extend(extra)
     files.extend(sorted(sample.glob("*.blood")))
     if sample.name == "atlas":
+        views = sample / "views"
+        files.append(views / ("ridge.blood" if name in RIDGE else "survey.blood"))
+        if name in RIDGE:
+            files.append(views / ("active.blood" if name == "atlas-ridge" else "control.blood"))
         variant = "reference"
         if "clusterlod" in config["modules"]:
             files.append(sample / "geometry/detail.blood")
@@ -95,8 +108,8 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
-    if name in ("atlas", "atlas-static") and "clusterlod" in config["modules"]:
-        patterns, pages = cook_grid()
+    if name in ATLAS and "clusterlod" in config["modules"]:
+        patterns, pages = cook_grid(folder if name == "atlas-ridge" else None)
         (folder / "atlas-patterns.blood").write_bytes(patterns)
         if "clusterpages" in config["modules"]:
             if len(pages) != 32 * 12288:
@@ -115,9 +128,9 @@ def stage(folder, name, target):
     return config
 
 
-def cook_grid():
+def cook_grid(ridge=None):
     """Generate matching topology, node bounds and grouped leaf index pages."""
-    return cook("atlas-grid.blood", "clustergrid", "atlas-patterns.blood", "atlas.rgeo")
+    return cook("atlas-grid.blood", "clustergrid", "atlas-patterns.blood", "atlas.rgeo", ridge)
 
 
 def cook_atlas():
@@ -127,7 +140,7 @@ def cook_atlas():
     return pack
 
 
-def cook(entry, module, output, secondary=None):
+def cook(entry, module, output, secondary=None, ridge=None):
     """Run the pinned Blood cooker in isolation. Only its output ships."""
     with tempfile.TemporaryDirectory(prefix="roina-cook-") as directory:
         folder = Path(directory)
@@ -137,8 +150,11 @@ def cook(entry, module, output, secondary=None):
         (folder / "package.blood").write_text(
             f'Package {{ name: "roina", version: "0.1.0", toolchain: "{VERSION}" }}\n', encoding="utf-8")
         exe = folder / ("cook.exe" if os.name == "nt" else "cook")
-        subprocess.run(["blood", "build", "roina.main", "--release", "-o", str(exe)], cwd=folder, check=True)
+        subprocess.run(["blood", "build", "roina.main", "--release", "-o", str(exe)],
+                       cwd=folder, check=True, stdout=sys.stderr)
         subprocess.run([str(exe)], cwd=folder, check=True)
+        if ridge is not None:
+            shutil.copyfile(folder / "atlas-sections.blood", ridge / "atlas-sections.blood")
         result = (folder / output).read_bytes()
         return (result, (folder / secondary).read_bytes()) if secondary else result
 
@@ -173,7 +189,7 @@ def build(name, target, test, pack=None):
             return
         if "vtlive" in config["modules"] and pack is None:
             pack = cook_atlas()
-        pages = (folder / "atlas.rgeo").read_bytes() if name == "atlas" and "clusterpages" in config["modules"] else None
+        pages = (folder / "atlas.rgeo").read_bytes() if name in ATLAS and "clusterpages" in config["modules"] else None
         if target == "native":
             dest = ROOT / "dist-native" / name
             dest.mkdir(exist_ok=True, parents=True)
