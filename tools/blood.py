@@ -76,7 +76,9 @@ def stage(folder, name, target):
         dest = folder / path.name
         if dest.exists():
             raise SystemExit(f"Conflicting source file {path.name}")
-        if path.parent.parent == ROOT / "engine":
+        if path == HOST / "host.c" and "streaming" in config["modules"]:
+            dest.write_text("#define ROINA_STREAM_WORKERS 1\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+        elif path.parent.parent == ROOT / "engine":
             # 0.0.28 disallows calling a foreign ABI export from regular functions.
             # Remove only its host annotation, after verifying the original bytes.
             text = path.read_text(encoding="utf-8")

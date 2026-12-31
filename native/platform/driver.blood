@@ -5,6 +5,7 @@ namespace roina
 extern service Host {
     fn open(width: i32, height: i32, vertex: [u8], fragment: [u8]) -> i32 = "roina_open"
     fn mesh(id: i32, vertices: [f32]) -> i32 = "roina_mesh"
+    fn mesh_release(id: i32) -> () = "roina_mesh_release"
     fn begin(frame: [f32]) -> () = "roina_begin"
     fn draw(id: i32, model: [f32]) -> () = "roina_draw"
     fn present() -> () = "roina_present"
@@ -25,6 +26,8 @@ extern service Host {
     // A positive revision identifies exactly one immutable set of samples.
     // 1 accepted/ready, 0 unavailable/failure, -1 busy/pending.
     fn live_submit(revision: i32, count: i32, data: [i32]) -> i32 = "roina_live_submit"
+    // Stream transport borrows its snapshot only until submission returns.
+    fn stream_submit(revision: i32, count: i32, data: [i32], width: i32) -> i32 = "roina_stream_submit"
     fn live_poll(revision: i32) -> i32 = "roina_live_poll"
     fn live_cancel() -> () = "roina_live_cancel"
     // GPU times are asynchronous. Frame zero measures startup only.
@@ -43,13 +46,34 @@ extern service Host {
 }
 
 // Completed job result bytes for one immutable snapshot, before upload.
-// Backend tags 0 none, 1 serial, 2 native pool, 3 browser workers.
+// Backend tags 0 none, 1 serial, 2 native pool, 3 browser workers, 4 async desktop workers.
 @repr(C)
-@derive(Copy)
 pub struct Work {
     enabled: i32 = 0
     jobs: i32 = 0
     buffered: i32 = 0
     duration: f64 = 0.0
+    dispatch: f64 = 0.0
+    stream: StreamSample = StreamSample {}
     backend: i32 = 0
+}
+
+// All optional counters are per presentation frame. A zero revision omits
+// the stream object entirely for clients without a streaming module.
+@repr(C)
+@derive(Copy)
+pub struct StreamSample {
+    revision: i32 = 0
+    x: i32 = 0
+    z: i32 = 0
+    missing: i32 = 0
+    inflight: i32 = 0
+    uploads: i32 = 0
+    budget: i32 = 0
+    resident_bytes: i32 = 0
+    stale: i32 = 0
+    evicted: i32 = 0
+    fallback: i32 = 0
+    queue: f64 = 0.0
+    digest: u32 = 0
 }

@@ -34,12 +34,16 @@ Times ending in `_us` are integer microseconds. Browser clock precision may prod
 | draw_us, present_us | Scene work including any synchronous meshing, uploads and command submission, followed by time spent presenting. |
 | upload_bytes, upload_us, draws | Successful vertex buffer uploads, CPU time spent uploading and draw call count. |
 | gpu_timer, gpu_us, gpu_frame | Timer support and an asynchronous result for an **earlier** frame. Pair by gpu_frame. Both result fields are null when unavailable, pending or invalid. |
-| backend, jobs | Accepted CPU work for this sample. `none`, `serial`, `pool` or `web`. Sand builds one full mesh serially or eight bands in parallel. Probe builds nine chunks during startup. |
+| backend, jobs | Accepted CPU work for this sample. `none`, `serial`, `pool`, `web` or `async`. Sand builds one full mesh serially or eight bands in parallel. Probe builds the nine landmark pieces during startup and streams groups of up to three cells during play. |
 | pool_width, lanes | Blood pool capacity and useful lane capacity for the batch. Each WASM instance has one lane. Browser workers are counted separately in lanes. Use OS tracing to check actual thread usage. |
-| jobs_us, dispatch_us | Native and local jobs include execution through the ordered join. Separate native dispatch time is unavailable. Web jobs measure submission to final response and report dispatch separately. They can span frames and exceed total_us. |
+| jobs_us, dispatch_us | Scoped native and local jobs include execution through the ordered join. The scoped pool cannot report dispatch separately. Desktop `async` measures from request until the owner reads and checks a completed batch, including polling delay. It reports dispatch separately and can span frames. Web jobs measure submission to final response and report dispatch separately. They can span frames and exceed total_us. |
 | buffered_bytes | Accepted result payload for the batch. Excludes snapshots, temporary allocations, rejected work and graphics memory. |
 | summary | Up to 120 frames ending at `end`. Nearest-rank p50, p95 and p99 of total_us exclude startup. The first window includes startup payload in peak_buffered_bytes, the largest single accepted batch. A partial window flushes on normal exit. |
-| result | Final simulation state for replay or benchmark. |
+| result | Final simulation state for replay or benchmark. Streaming adds terrain_missing and terrain_digest for comparison after settlement. |
+
+### Optional stream record
+
+The [stream window](BLOOD-STREAMING.md) adds a nested `stream` object to each Probe frame. `x` and `z` are the requested center in world cells. `revision` advances on a center change. `missing` counts absent target cells, including work in flight. `inflight` counts outstanding jobs after this frame. `queue_us` is elapsed time from the current revision request to submission of this batch or local processing. Other frames report zero. `uploads`, `evicted` and `stale` count installations, replacements and superseded results discarded this frame. `budget` limits terrain uploads per frame. `fallback` is one when a multi-cell batch was built locally. `resident_bytes` is current streamed vertex payload. `digest` covers geometry and cell positions in stable slot order. Compare it only at the same settled center.
 
 Both graphics backends cap outstanding measurements at four. [Desktop](../native/platform/host.c) uses pairs of GL timestamps. [WebGL](../native/platform/web.js) checks EXT_disjoint_timer_query_webgl2 and rejects disjoint measurements. Read only completed queries. A missed measurement leaves a gap. The range begins with rendering and ends before swap. Escaping or losing the context can discard pending measurements.
 

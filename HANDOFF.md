@@ -32,40 +32,42 @@ Build any of the four pre-existing clients without vtlive. To remove the adapter
 
 # Roina · Blood engine handoff
 
-**Resume branch:** `feature/r-011-blood-profiler` · **Checkpoint:** R-011 · **Updated:** 2026-12-31
+**Resume branch:** `feature/r-012-citadel-islands` · **Checkpoint:** R-012 · **Updated:** 2026-12-31
 
 Start with [AGENTS.md](AGENTS.md), [Blood engine and exports](docs/BLOOD.md) and [the architecture notes](docs/GEN2.md). The owner's goal is a modular Blood engine with independent native and single-file browser builds. Games are test clients. Keep engine behavior in Blood and use platform adapters only for device and OS APIs. The original 20-game browser lab remains a compatibility baseline. Do not deploy.
 
 [Atelier #6](https://github.com/omaquu/roina/pull/6) landed in develop at 5bf3f44. [Forge #7](https://github.com/omaquu/roina/pull/7) is a separate optional Dune integration. Continue that work on its own branch while open. Retain the Blood engine priorities and both verification histories when integrating the two handoffs.
 
-[R-008 #8](https://github.com/omaquu/roina/pull/8) landed in develop at 4af07f2. [R-010 #9](https://github.com/omaquu/roina/pull/9) landed in develop at 77f3ade. Continue R-011 on its branch until merged. Run `python3 tools/modules.py catalog` for [agent calls](docs/BLOOD.md#call-a-module-from-an-agent). See [profiling and replay](docs/PROFILER.md) for all four independent clients. R-009 remains a separate compiler experiment. Keep the 0.0.28 pin.
+[R-008 #8](https://github.com/omaquu/roina/pull/8) landed in develop at 4af07f2. [R-010 #9](https://github.com/omaquu/roina/pull/9) landed in develop at 77f3ade. [R-011 #10](https://github.com/omaquu/roina/pull/10) landed in develop at 6fc5f88. Continue R-012 on its branch until merged. Run `python3 tools/modules.py catalog` for [agent calls](docs/BLOOD.md#call-a-module-from-an-agent). See [streaming](docs/BLOOD-STREAMING.md) and [profiling](docs/PROFILER.md). Keep the 0.0.28 pin. R-009 remains a separate compiler experiment.
 
-## Next task: R-012 — stream visible terrain chunks under a bounded frame budget
+## Next task: R-013 — choose the streaming batch size from measured cost
 
-Use the existing Voxel Citadel client to move across chunk boundaries during the recorded route. Implement the reusable request, revision, eviction and upload policy in Blood. Keep startup and live terrain job behavior covered. See the [roadmap](docs/GEN2.md#blood-engine-roadmap).
+Use Voxel Citadel and the shared stream module. Measure the crossover between inline and background work for several chunk densities and travel speeds before selecting a policy. Maintain a deterministic fixed-policy mode for regression tests. See [the roadmap](docs/GEN2.md#blood-engine-roadmap).
 
 ## Acceptance
 
-- Give the caller explicit limits for in-flight jobs, resident bytes and uploads per frame. Exercise reversals, fast motion and superseded requests. Keep the last valid mesh until replacement and release evicted resources.
-- Compare visible geometry after settlement and simulation state across one and four native lanes, browser workers and denied-worker fallback. Trace queue delay, stale results and upload budget alongside the R-011 frame metrics. Verify cancellation on reset, exit and WebGL loss.
-- Build all four clients on both targets and run the [existing checks](docs/BLOOD.md#evidence-and-regression-checks). Preserve the earlier browser lab. No deployment.
+- Record queue delay, submission, CPU job time, readback and upload separately. Compare the same camera tape on one and four native lanes, with browser workers and with workers unavailable. Include sparse, dense and rapidly reversing routes and report frame tails and time to settlement.
+- Add a caller-selected terrain byte allowance per frame. Keep the existing hard limits on resident payload, uploads and outstanding work, guarantee progress and retain the prior mesh until replacement. Compare settled geometry and gameplay state across policies. Keep the headless planner synchronized.
+- Repeat the [build checks](docs/BLOOD.md#evidence-and-regression-checks) and [stream checks](docs/BLOOD-STREAMING.md#verify-the-built-files). Document hardware coverage. No deployment.
 
 ## Verified
 
-R-011 starts at 77f3ade. Blood 0.0.28, Clang 19, Linux x64 and offline Chromium 158. Sand (33) and Probe (22) passed at one and four lanes. Echo (18) and Sund (22) passed at four. The six portable kernels passed 56 tests together. Five packaging and seven JSON tests passed. All four desktop self-tests and first-frame comparisons passed with software GL. The offline suite covered input, water, mixer and device checks, startup jobs and repeated live work.
+R-012 starts at 6fc5f88. Blood 0.0.28 and Clang 19. Linux x64 Probe passed 30 tests at one and four lanes. Sand passed 33 at each width, Sund 22 and Echo 18 at four. The combined portable suite passed 64 tests. Five packaging and nine headless checks passed. The Probe startup payload retains the R-010 digest. An isolated comparison across 81 garden cells yielded byte-identical native and WASM geometry. The device harness exercised real background threads, snapshot ownership, cancellation and ordered results.
 
-Linux tracing observed multiple OS threads on the live sand job. Serial and parallel output matched at 0, 32, 64 and 96 ticks. The concatenated 3,932,160 bytes have SHA-256 de19db39c668386ec7dec006283ef9f8748dfa522710731f5e7d7cc9110d9a48. Replay and benchmark agreed on the final state of Sand, Probe and Echo. The browser checks compare actual uploads, deny workers, delay and corrupt results, exercise reset and loss and check teardown. See [trace semantics and reproduction](docs/PROFILER.md).
+Offline Chromium 158 settled at cell (3, −6) with digest 2935126432 and equal per-cell WebGL buffer SHA-256 values across five scenarios. Workers available, denied, nonfinite output, reordered packets and stalled workers all passed. The test also verified old GPU resource deletion, stale reversal, pause, reset, context loss and restart. The legacy npm run verify passed with 465 unit tests and an unchanged build digest.
 
 ## Limitations
 
-Native terrain work joins before upload. Browser rendering can lag the current surface by several frames. Simulation, mixing and GPU submission stay on the owner thread. Payload size excludes transient memory. Software GL results establish correctness only. Browser GPU timing was unavailable locally. Delayed and disjoint WebGL timer paths used controlled results. No physical GPU, speaker, gamepad or Windows graphics verification here. No Steamworks, persistent saves or release testing.
+The main landmark, HUD, sky and CPU staging are outside the streamed vertex limit. The current policy uses local generation for one cell and a bounded asynchronous batch for larger requests where available. This threshold is provisional. The eight-frame fallback bounds waiting in polls. It cannot guarantee a CPU or GPU deadline. Reset and exit join desktop callbacks. A sample with its own live batch format must coordinate use of the shared transport. Physical graphics hardware, Windows graphics, Steamworks, release packaging and saves remain unverified.
 
 ## Rollback
 
-Return to R-010 at 77f3ade. For a serial native reference use BLOOD_THREADS=1. Omit profiling flags for ordinary play. Browser clients can rebuild locally with workers disabled. API 1 clients retain their original hooks. No saved data migration or site rollback is needed.
+Return to R-011 at 6fc5f88. Set BLOOD_THREADS=1 for the desktop serial reference. Denying Worker exercises browser recovery. Remove the streaming manifest entry and hooks together to opt out. No deployment or data migration.
 
 ## History
 
+- **R-012 · 2026-12-31** · [Bounded terrain streaming](docs/BLOOD-STREAMING.md), asynchronous desktop and browser workers, garden windows, residency counters, eviction and a headless planner. Based on R-011.
+- **R-011 evidence** · R-011 starts at 77f3ade. Blood 0.0.28, Clang 19, Linux x64 and offline Chromium 158. Sand (33) and Probe (22) passed at one and four lanes. Echo (18) and Sund (22) passed at four. The six portable kernels passed 56 tests together. Five packaging and seven JSON tests passed. All four desktop self-tests and first-frame comparisons passed with software GL. The offline suite covered input, water, mixer and device checks, startup jobs and repeated live work. Linux tracing observed multiple OS threads on the live sand job. Serial and parallel output matched at 0, 32, 64 and 96 ticks. The concatenated 3,932,160 bytes have SHA-256 de19db39c668386ec7dec006283ef9f8748dfa522710731f5e7d7cc9110d9a48. Replay and benchmark agreed on the final state of Sand, Probe and Echo. The browser checks compare actual uploads, deny workers, delay and corrupt results, exercise reset and loss and check teardown. See [trace semantics and reproduction](docs/PROFILER.md).
 - **R-011 · 2026-12-31** · [Blood frame profiler](docs/PROFILER.md), deterministic replay, async GPU queries and repeated terrain meshing on desktop and browser workers. Based on R-010.
 - **R-010 evidence** · R-010 starts at 4af07f2. Local Linux x64 and offline Chromium 158, Blood 0.0.28, Clang 19. Native release suites passed for sand (24), sund (19), echo (15) and probe (19 at each width). The six original kernels together passed 53 tests. All four native self-tests and Mesa software GL captures succeeded. Four packaging tests and seven headless JSON tests passed. The browser suite exercised input, reset and context restoration. The 588 water readbacks stayed within 0.2 mm. Stereo buffer samples matched the WASM mixer. SDL virtual controller, dummy audio, device denial and simulated browser gamepad tests passed. Linux tracing observed multiple OS threads for the nine chunks with BLOOD_THREADS=4. Both widths produced 1,744,800 bytes with SHA-256 6fd8a9ec3b52cfabc0d5db316eb5925b41eee7367cc0a2539bc1229f58ae00e1. Four browser workers, worker denial and invalid-result recovery produced identical uploads. A valid test colour change altered the upload as expected. This proves consumption and byte parity. It does not show speedup.
 - **R-010 · 2026-12-31** · [Blood module guide](docs/BLOOD.md), sand and echo clients, stereo mixer, controls, terrain mesh, ordered CPU jobs and JSON calls. Based on R-008.

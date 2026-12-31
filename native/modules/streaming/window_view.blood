@@ -1,0 +1,35 @@
+namespace roina
+
+priv fn trace_window(w: StreamWindow, l: StreamLimits, mut st: StreamSample) {
+    let todo: [i32;6] = [0;6]
+    st.x = w.x
+    st.z = w.z
+    st.revision = w.revision
+    st.inflight = w.count
+    st.budget = l.uploads
+    st.missing = missing_cells(w,mut todo)
+    let h = 2166136261u32
+    for i in 0u64..9 {
+        st.resident_bytes += w.bytes[i]
+        h = (h ^ w.marks[i]).wrapping_mul(16777619)
+        h = (h ^ (w.cols[i]+2048).to_u32()).wrapping_mul(16777619)
+        h = (h ^ (w.rows[i]+2048).to_u32()).wrapping_mul(16777619)
+    }
+    st.digest = h
+}
+
+pub fn stream_draw(w: StreamWindow, mut q: Queue, spacing: f64, radius: f64) {
+    for i in 0u64..9 {
+        if w.bytes[i] == 0 { continue }
+        q.add(w.ids[i],transform(w.cols[i].to_f64()*spacing,0.0,w.rows[i].to_f64()*spacing,0.0,1.0),radius)
+    }
+}
+
+test "stream trace records resident bytes even when old cells need replacement" {
+    let w = StreamWindow { bytes: [240;9] }
+    retarget(mut w,2047,-2047,1.0)
+    let st = StreamSample {}
+    trace_window(w,StreamLimits {},mut st)
+    assert st.resident_bytes == 2160 && st.missing == 9
+    assert st.x == 2047 && st.z == -2047 && st.revision == 1
+}

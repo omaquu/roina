@@ -4,6 +4,7 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 DIST = Path(__file__).resolve().parents[1] / "dist-native"
 FRAMES = 96
@@ -35,10 +36,27 @@ def counters(row, *keys):
 
 def check_jobs(game, row, lanes):
     counters(row, "jobs", "jobs_us", "buffered_bytes", "upload_us", "upload_bytes", "total_us")
-    assert row["dispatch_us"] is None and row["pool_width"] == lanes, row
-    assert row["lanes"] == (lanes if row["jobs"] else 0), row
-    assert row["total_us"] >= max(row["jobs_us"], row["upload_us"]), row
+    assert row["pool_width"] == lanes, row
     assert row["upload_bytes"] >= row["buffered_bytes"], row
+    assert row["total_us"] >= row["upload_us"], row
+    if row["backend"] == "async":
+        assert lanes > 1 and game == "probe" and row["frame"] > 0, row
+        assert row["lanes"] == min(lanes-1, row["jobs"]), row
+        assert row["jobs_us"] >= row["dispatch_us"] >= 0, row
+    else:
+        assert row["dispatch_us"] is None and row["total_us"] >= row["jobs_us"], row
+        assert row["lanes"] == (lanes if row["backend"] == "pool" else int(row["jobs"] > 0)), row
+    if game == "probe" and row["frame"]:
+        st = row["stream"]
+        counters(st, "evicted", "stale", "resident_bytes", "queue_us", "missing", "inflight", "uploads")
+        assert st["inflight"] <= 3 and st["uploads"] <= st["budget"] == 3, row
+        assert st["missing"] <= 9 and st["resident_bytes"] <= 7864320, row
+        assert st["uploads"] == row["jobs"] and st["evicted"] <= st["uploads"], row
+        if row["jobs"]:
+            assert row["backend"] in {"async", "serial"} and row["buffered_bytes"] > 0, row
+        else:
+            assert row["backend"] == "none" and row["buffered_bytes"] == 0, row
+        return
     if game == "probe" and row["frame"] == 0:
         expected = 9, ISLAND_BYTES
     elif game == "sand" and row["frame"] and row["jobs"]:
@@ -84,6 +102,13 @@ def benchmark(game, lanes):
 
     if game == "sand":
         assert batches >= 2, "No sand updates after the initial mesh"
+    elif game == "probe":
+        st = frames[-1]["stream"]
+        assert (st["x"], st["z"], st["missing"], st["inflight"]) == (0, -2, 0, 0), st
+        assert st["digest"] == result["terrain_digest"] and result["terrain_missing"] == 0
+        assert st["revision"] >= 5 and batches >= 4
+        assert any(r["stream"]["evicted"] > 0 for r in frames)
+        assert any(r["backend"] == "async" for r in frames) == (lanes > 1)
     else:
         assert batches == 0, (game, batches)
     assert result["ticks"] == frames[-1]["ticks"], result
@@ -98,7 +123,28 @@ def benchmark(game, lanes):
     return result
 
 
-if __name__ == "__main__":
+def compare_stream():
+    # Compare delivered geometry after settlement, independent of how fast
+    # a worker completed or which presentation accepted a given batch.
+    reference = None
+    for name in ("linux-probe-1", "linux-probe-4", "web-probe-blocked", "web-probe-profiled"):
+        path = DIST.parent / "checks/profiles" / (name + ".jsonl")
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        end = rows[-1]
+        assert end["type"] == "result" and end["terrain_missing"] == 0
+        assert rows[-3]["stream"]["digest"] == end["terrain_digest"]
+        assert rows[-3]["stream"]["inflight"] == 0
+        if reference is None:
+            reference = end
+        assert reference == end, (name, end, reference)
+        frames = [r for r in rows if r["type"] == "frame"]
+        print(name, end, "replacements", sum(r["stream"]["evicted"] for r in frames),
+              "peak bytes", max(r["stream"]["resident_bytes"] for r in frames))
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--compare-stream"]:
+    compare_stream()
+elif __name__ == "__main__":
     for game in ("probe", "sand", "echo"):
         reference = run(game, 1, "--replay")
         assert len(reference) == 1, "Profiling disabled must emit only the final result"

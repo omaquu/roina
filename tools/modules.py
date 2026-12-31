@@ -92,6 +92,26 @@ MODULES = {
         },
         "outputs": {"peak_l": "Left peak magnitude, 0..1", "peak_r": "Right peak magnitude, 0..1"},
     },
+    "stream": {
+        "source": "native/modules/streaming/window.blood",
+        "description": "Predict the next batch after moving a settled 3 x 3 terrain window.",
+        "inputs": {
+            "previous_x": number(0, -2047, 2047, "Settled centre X in cells", "integer"),
+            "previous_z": number(0, -2047, 2047, "Settled centre Z in cells", "integer"),
+            "x": number(0, -2047, 2047, "Requested centre X in cells", "integer"),
+            "z": number(0, -2047, 2047, "Requested centre Z in cells", "integer"),
+            "max_inflight": number(3, 1, 3, "Maximum outstanding cell jobs", "integer"),
+            "uploads": number(3, 1, 3, "Maximum cell uploads per frame", "integer"),
+        },
+        "outputs": {
+            "missing": "Requested cells absent from the previous window",
+            "retained": "Cells shared between both windows",
+            "jobs": "Cells in the first batch after both limits apply",
+            "first_x": "X of the first scheduled cell, or 0 when jobs is 0",
+            "first_z": "Z of the first scheduled cell, or 0 when jobs is 0",
+            "minimum_frames": "Minimum upload frames for all missing cells, excluding worker delays",
+        },
+    },
 }
 
 
