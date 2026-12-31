@@ -1,0 +1,113 @@
+namespace roina
+
+// A 3x3 neighbourhood plus one temporary mesh slot for replacement. No
+// address, scene reference or GPU handle is ever copied to a worker.
+@repr(C)
+@derive(Copy)
+pub struct StreamLimits {
+    first_mesh: i32 = 3
+    max_inflight: i32 = 3
+    uploads: i32 = 3
+    resident_bytes: i32 = 7864320
+    wait_frames: i32 = 8
+}
+
+@repr(C)
+pub struct StreamWindow {
+    revision: i32 = 0
+    x: i32 = 0
+    z: i32 = 0
+    ids: [i32;9] = [0;9]
+    cols: [i32;9] = [0;9]
+    rows: [i32;9] = [0;9]
+    bytes: [i32;9] = [0;9]
+    marks: [u32;9] = [0;9]
+    spare: i32 = 0
+    since: f64 = 0.0
+    pending: i32 = 0
+    count: i32 = 0
+    targets: [i32;6] = [0;6]
+    age: i32 = 0
+    sent: f64 = 0.0
+    dispatch: f64 = 0.0
+    local_only: i32 = 0
+}
+
+priv fn valid_limits(l: StreamLimits) -> bool {
+    l.first_mesh >= 0 && l.first_mesh <= 245 &&
+    l.max_inflight >= 1 && l.max_inflight <= 3 && l.uploads >= 1 && l.uploads <= 3 &&
+    l.resident_bytes >= 2400 && l.resident_bytes <= 10483200 &&
+    l.wait_frames > 0 && l.wait_frames <= 120
+}
+
+// World cells map to stable slots across motion in either direction.
+priv fn slot(x: i32, z: i32) -> u64 {
+    (((x%3+3)%3) + ((z%3+3)%3)*3).to_u64()
+}
+
+priv fn retarget(mut w: StreamWindow, x: i32, z: i32, now: f64) {
+    if w.revision == 0 || w.x != x || w.z != z {
+        w.revision = if w.revision == 2147483647 { 1 } else { w.revision+1 }
+        w.x = x
+        w.z = z
+        w.since = now
+    }
+}
+
+// Centre first, followed by edges, then corners. A revision never appends
+// requests to an old queue. Reconstruct the short list from current residency.
+priv fn missing_cells(w: StreamWindow, mut out: [i32;6]) -> i32 {
+    let n = 0i32
+    for cell in [4i32,1,3,5,7,0,2,6,8] {
+        let x = w.x + cell%3 - 1
+        let z = w.z + cell/3 - 1
+        let i = slot(x,z)
+        if w.bytes[i] != 0 && w.cols[i] == x && w.rows[i] == z { continue }
+        if n < 3 {
+            out[n.to_u64()*2] = x
+            out[n.to_u64()*2+1] = z
+        }
+        n += 1
+    }
+    n
+}
+
+// Issue only what can also be installed in one presentation.
+priv fn stream_batch_size(missing: i32, limits: StreamLimits) -> i32 {
+    std.num.min(missing,std.num.min(limits.max_inflight,limits.uploads))
+}
+
+test "stream residency survives reversals, negative cells and jumps" {
+    let w = StreamWindow {}
+    let todo: [i32;6] = [0;6]
+    retarget(mut w,-1,0,0.0)
+    assert missing_cells(w,mut todo) == 9
+    assert todo[0] == -1 && todo[1] == 0
+    for n in 0i32..9 {
+        let x = n%3-2
+        let z = n/3-1
+        let i = slot(x,z)
+        assert w.bytes[i] == 0
+        w.cols[i] = x
+        w.rows[i] = z
+        w.bytes[i] = 240
+    }
+    assert missing_cells(w,mut todo) == 0
+    retarget(mut w,-2,0,1.0)
+    assert missing_cells(w,mut todo) == 3 && todo[0] == -3
+    retarget(mut w,-1,0,2.0)
+    assert missing_cells(w,mut todo) == 0 && w.revision == 3
+    retarget(mut w,2047,-2047,3.0)
+    assert missing_cells(w,mut todo) == 9
+    retarget(mut w,2047,-2047,4.0)
+    assert w.revision == 4 && w.since == 3.0
+}
+
+test "reserve the profiler slot and a full spare before any upload" {
+    assert valid_limits(StreamLimits { max_inflight: 1, uploads: 1, first_mesh: 245 })
+    assert !valid_limits(StreamLimits { first_mesh: 246 })
+    assert !valid_limits(StreamLimits { max_inflight: 4 })
+    assert !valid_limits(StreamLimits { resident_bytes: 2399 })
+    assert !valid_limits(StreamLimits { uploads: 0 })
+    assert !valid_limits(StreamLimits { wait_frames: 0 })
+}

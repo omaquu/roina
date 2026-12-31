@@ -82,6 +82,8 @@ async function exercise(id) {
     assert.equal(await page.evaluate(() => roina.test()), 1);
     const initial = await metric();
     assert.ok(Number.isFinite(initial));
+    // Capture the neighbourhood once the first three live batches can land.
+    if (id === "probe") await frames(14);
     await shot();
     await page.setViewportSize({ width: 480, height: 270 });
     await frames(2);

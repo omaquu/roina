@@ -33,14 +33,15 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         catalog = json.loads(run.stdout)
         self.assertEqual((catalog["api"], catalog["blood"]), (1, blood.VERSION))
-        self.assertEqual(catalog["modules"].keys(), {"sand", "ocean", "audio"})
+        self.assertEqual(catalog["modules"].keys(), {"sand", "ocean", "audio", "stream"})
         for name, spec in catalog["modules"].items():
             self.assertTrue((blood.ROOT / spec["source"]).is_file())
             defaults = [entry["default"] for entry in spec["inputs"].values()]
             self.assertEqual(defaults, modules.arguments(name, {}))
 
     def test_no_game_or_host_sources(self):
-        for name, source in [("sand", "sand"), ("ocean", "sampler"), ("audio", "mixer")]:
+        for name, source in [("sand", "sand"), ("ocean", "sampler"), ("audio", "mixer"),
+                             ("stream", "window")]:
             with tempfile.TemporaryDirectory() as directory:
                 dest = Path(directory)
                 modules.stage(dest, name)
@@ -64,6 +65,10 @@ class HeadlessModules(unittest.TestCase):
                 ("audio", {"kind": -1}), ("audio", {"gain": 0}), ("audio", {"pan": 1.5}),
                 ("ocean", {"x": math.inf}), ("ocean", {"t": math.nan}), ("ocean", {"z": "1"}),
                 ("ocean", {"script": "path"}),
+                ("stream", {"previous_z": -2048}), ("stream", {"previous_x": 2048}),
+                ("stream", {"x": -2048}), ("stream", {"z": 1.5}),
+                ("stream", {"uploads": 0}), ("stream", {"uploads": True}),
+                ("stream", {"max_inflight": 4}), ("stream", {"max_inflight": -1}),
             ]:
                 with self.subTest(name=name, payload=payload), self.assertRaises(ValueError):
                     modules.call(name, payload)
@@ -98,6 +103,25 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual((left["peak_r"], right["peak_l"]), (0, 0))
         self.assertTrue(0 < right["peak_r"] <= 1)
         self.assertAlmostEqual(left["peak_l"] * 2, right["peak_r"])
+
+    def test_stream_settled_window_and_reversal(self):
+        still = self.invoke("stream", previous_x=-5, x=-5)
+        self.assertEqual(still, dict(missing=0, retained=9, jobs=0, first_x=0,
+                                     first_z=0, minimum_frames=0))
+        outward = self.invoke("stream", x=1)
+        self.assertEqual(outward, dict(missing=3, retained=6, jobs=3, first_x=2,
+                                       first_z=0, minimum_frames=1))
+        back = self.invoke("stream", previous_x=1)
+        self.assertEqual(back, dict(outward, first_x=-1))
+
+    def test_stream_limits_and_jump(self):
+        diagonal = self.invoke("stream", x=-1, z=1, max_inflight=2)
+        self.assertEqual(diagonal, dict(missing=5, retained=4, jobs=2, first_x=-2,
+                                        first_z=1, minimum_frames=3))
+        jump = self.invoke("stream", previous_x=2047, previous_z=-2047,
+                           x=-2047, z=2047, uploads=1)
+        self.assertEqual(jump, dict(missing=9, retained=0, jobs=1, first_x=-2047,
+                                    first_z=2047, minimum_frames=9))
 
 
 if __name__ == "__main__":

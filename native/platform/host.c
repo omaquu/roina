@@ -38,11 +38,13 @@
     X(GLint, GetUniformLocation, (GLuint, const GLchar *)) \
     X(void, UniformMatrix4fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
     X(void, GenBuffers, (GLsizei, GLuint *)) \
+    X(void, DeleteBuffers, (GLsizei, const GLuint *)) \
     X(void, BindBuffer, (GLenum, GLuint)) \
     X(void, BindBufferBase, (GLenum, GLuint, GLuint)) \
     X(void, BufferData, (GLenum, GLsizeiptr, const void *, GLenum)) \
     X(void, BufferSubData, (GLenum, GLintptr, GLsizeiptr, const void *)) \
     X(void, GenVertexArrays, (GLsizei, GLuint *)) \
+    X(void, DeleteVertexArrays, (GLsizei, const GLuint *)) \
     X(void, BindVertexArray, (GLuint)) \
     X(void, EnableVertexAttribArray, (GLuint)) \
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
@@ -246,7 +248,10 @@ static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) 
     return gl_ok("pipeline");
 }
 
+void roina_live_cancel(void);
+
 void roina_close(void) {
+    roina_live_cancel();
     if (host.audio) SDL_CloseAudioDevice(host.audio);
     if (host.pad) SDL_GameControllerClose(host.pad);
     if (host.profile.supported) pDeleteQueries(2*QUERY_SLOTS, host.profile.queries);
@@ -284,6 +289,13 @@ fail:
     fprintf(stderr, "SDL startup: %s\n", SDL_GetError());
     roina_close();
     return 0;
+}
+
+void roina_mesh_release(int32_t id) {
+    if (!host.context || id < 0 || id >= MESH_LIMIT) return;
+    if (host.mesh[id].vao) pDeleteVertexArrays(1, &host.mesh[id].vao);
+    if (host.mesh[id].vbo) pDeleteBuffers(1, &host.mesh[id].vbo);
+    memset(&host.mesh[id], 0, sizeof host.mesh[id]);
 }
 
 int32_t roina_mesh(int32_t id, const float *data, size_t n) {
@@ -475,13 +487,174 @@ int32_t roina_capture(void) {
     return ok;
 }
 
-// Native builds use Blood's task pool directly. No worker message bridge.
-int32_t roina_job_result(const float *data, size_t n) { (void)data; (void)n; return 0; }
-int32_t roina_job_size(void) { return 0; }
-int32_t roina_job_read(float *data, size_t n) { (void)data; (void)n; return 0; }
+// Sand uses the scoped Blood pool directly on desktop.
 int32_t roina_live_submit(int32_t revision, int32_t count, const int32_t *data, size_t n) {
     (void)revision; (void)count; (void)data; (void)n;
     return 0;
 }
+
+#ifdef ROINA_STREAM_WORKERS
+// One copied snapshot per batch. Only Blood decides which jobs to submit,
+// which revision to accept and when to upload. Device calls stay on the owner.
+enum { WORKER_LIMIT = 3, SNAPSHOT_WORDS = 64, RESULT_WORDS = 256 * 1024 };
+extern int32_t roina_stream_job(int32_t id, const int32_t *data, size_t n);
+typedef struct {
+    float *data;
+    size_t words;
+} JobResult;
+typedef struct {
+    SDL_Thread *thread;
+    SDL_sem *wake;
+    _Atomic int done;
+    int index;
+} Worker;
+static struct {
+    Worker workers[WORKER_LIMIT];
+    _Atomic int stop;
+    int active, count, discard;
+    int32_t revision, snapshot[SNAPSHOT_WORDS];
+    size_t words, ready;
+    JobResult results[WORKER_LIMIT];
+} stream;
+
+// Each export invocation has one output slot. Blood owns the source slice
+// only until this call returns. Keep the copy private until the completion flag.
+static _Thread_local JobResult *destination;
+int32_t roina_job_result(const float *data, size_t n) {
+    JobResult *out = destination;
+    if (!out || !data || !n || n > RESULT_WORDS || out->data) return 0;
+    out->data = malloc(n * sizeof(float));
+    if (!out->data) return 0;
+    memcpy(out->data, data, n * sizeof(float));
+    out->words = n;
+    return 1;
+}
+
+static int SDLCALL run_jobs(void *arg) {
+    Worker *lane = arg;
+    while (!stream.stop) {
+        if (SDL_SemWait(lane->wake) != 0) continue;
+        if (stream.stop) return 0;
+        for (int id = lane->index; id < stream.count; id += stream.active) {
+            if (stream.stop) return 0;
+            destination = &stream.results[id];
+            if (roina_stream_job(id, stream.snapshot, stream.words) != 1)
+                destination->words = 0;
+            destination = NULL;
+        }
+        lane->done = 1;
+    }
+    return 0;
+}
+
+// Only clear after every participating lane has published or joined.
+static void clear_batch(void) {
+    for (int i = 0; i < stream.count; ++i) {
+        free(stream.results[i].data);
+        stream.results[i] = (JobResult){0};
+    }
+    stream.active = stream.count = stream.discard = stream.revision = 0;
+    stream.ready = 0;
+}
+
+void roina_live_cancel(void) {
+    stream.stop = 1;
+    for (int i = 0; i < WORKER_LIMIT; ++i) {
+        Worker *lane = &stream.workers[i];
+        if (lane->thread) SDL_SemPost(lane->wake);
+    }
+    for (int i = 0; i < WORKER_LIMIT; ++i) {
+        Worker *lane = &stream.workers[i];
+        if (lane->thread) SDL_WaitThread(lane->thread, NULL);
+        if (lane->wake) SDL_DestroySemaphore(lane->wake);
+    }
+    clear_batch();
+    memset(&stream, 0, sizeof stream);
+}
+
+static int finished(void) {
+    for (int i = 0; i < stream.active; ++i)
+        if (!stream.workers[i].done) return 0;
+    return 1;
+}
+
+int32_t roina_stream_submit(int32_t revision, int32_t count, const int32_t *data,
+                            size_t n, int32_t lanes) {
+    if (stream.discard && finished()) clear_batch();
+    if (stream.count) return -1;
+    if (revision < 1 || count < 1 || count > WORKER_LIMIT || lanes < 2 ||
+        !data || !n || n > SNAPSHOT_WORDS) return 0;
+    int active = lanes - 1 < count ? lanes - 1 : count;
+    for (int i = 0; i < active; ++i) {
+        Worker *lane = &stream.workers[i];
+        if (lane->thread) continue;
+        lane->index = i;
+        lane->wake = SDL_CreateSemaphore(0);
+        if (lane->wake) lane->thread = SDL_CreateThread(run_jobs, "Blood stream", lane);
+        if (!lane->thread) {
+            roina_live_cancel();
+            return 0;
+        }
+    }
+    stream.revision = revision;
+    stream.active = active;
+    stream.count = count;
+    stream.words = n;
+    memcpy(stream.snapshot, data, n * sizeof(int32_t));
+    for (int i = 0; i < active; ++i) {
+        stream.workers[i].done = 0;
+        if (SDL_SemPost(stream.workers[i].wake) != 0) {
+            roina_live_cancel();
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int32_t roina_live_poll(int32_t revision) {
+    if (!stream.count) return 0;
+    if (revision != stream.revision) stream.discard = 1;
+    if (!finished()) return stream.discard ? 0 : -1;
+    if (stream.discard) {
+        clear_batch();
+        return 0;
+    }
+    size_t words = 0;
+    for (int i = 0; i < stream.count; ++i) {
+        if (!stream.results[i].words) {
+            clear_batch();
+            return 0;
+        }
+        words += stream.results[i].words;
+    }
+    stream.ready = words;
+    return 1;
+}
+
+int32_t roina_job_size(void) { return (int32_t)stream.ready; }
+
+int32_t roina_job_read(float *data, size_t n) {
+    if (!stream.ready) return 0;
+    int ok = data && n == stream.ready;
+    if (ok) {
+        for (int i = 0; i < stream.count; ++i) {
+            JobResult *part = &stream.results[i];
+            memcpy(data, part->data, part->words * sizeof(float));
+            data += part->words;
+        }
+    }
+    clear_batch();
+    return ok;
+}
+#else
+int32_t roina_job_result(const float *data, size_t n) { (void)data; (void)n; return 0; }
+int32_t roina_job_size(void) { return 0; }
+int32_t roina_job_read(float *data, size_t n) { (void)data; (void)n; return 0; }
+int32_t roina_stream_submit(int32_t revision, int32_t count, const int32_t *data,
+                            size_t n, int32_t lanes) {
+    (void)revision; (void)count; (void)data; (void)n; (void)lanes;
+    return 0;
+}
 int32_t roina_live_poll(int32_t revision) { (void)revision; return 0; }
 void roina_live_cancel(void) {}
+#endif

@@ -154,6 +154,10 @@ async function run(game, mode) {
     assert.equal(result.ticks, 90);
     assert.equal(result.paused, 1);
     assert.equal(result.view, 1);
+    if (game === "probe") {
+      assert.equal(result.terrain_missing, 0);
+      assert.ok(Number.isInteger(result.terrain_digest));
+    }
     if (mode === "plain") {
       assert.equal(rows.length, 0);
     } else {
@@ -183,9 +187,14 @@ async function run(game, mode) {
           );
         if (r.backend === "web") {
           batches++;
-          assert.equal(r.lanes, 4);
-          assert.equal(r.jobs, game === "probe" ? 9 : 8);
-          assert.equal(r.buffered_bytes, bytes[game]);
+          if (game === "probe" && i) {
+            assert.equal(r.lanes, r.jobs);
+            assert.ok(r.jobs >= 2 && r.jobs <= 3 && r.buffered_bytes > 0);
+          } else {
+            assert.equal(r.lanes, 4);
+            assert.equal(r.jobs, game === "probe" ? 9 : 8);
+            assert.equal(r.buffered_bytes, bytes[game]);
+          }
           assert.ok(r.jobs_us >= r.dispatch_us && r.dispatch_us >= 0);
         } else {
           assert.equal(r.dispatch_us, null);
@@ -199,8 +208,21 @@ async function run(game, mode) {
         }
       }
       if (mode === "blocked" || game === "echo") assert.equal(batches, 0);
-      else if (game === "probe") assert.equal(batches, 1);
+      else if (game === "probe") assert.ok(batches >= 2);
       else assert.ok(batches > 0);
+      if (game === "probe") {
+        const last = rows.at(-1).stream;
+        assert.equal(last.digest, result.terrain_digest);
+        assert.deepEqual(
+          [last.x, last.z, last.missing, last.inflight],
+          [0, -2, 0, 0],
+        );
+        assert.ok(rows.some((r) => r.stream.evicted > 0));
+        for (const { stream: s, jobs } of rows) {
+          assert.ok(s.resident_bytes <= 7864320 && s.inflight <= 3);
+          assert.ok(s.uploads === jobs && jobs <= s.budget && s.budget === 3);
+        }
+      }
       console.log(
         game,
         mode,

@@ -42,7 +42,11 @@ priv fn simulate(mut app: Runtime, keys: [i32;10], elapsed: f64, mut pcm: Vec<f3
         app.pending = [0;4]
         return
     }
-    let actions = keys
+    // Append the resolved view for the current tick, including every catch-up
+    // step. The first ten words keep the established action layout.
+    let actions: [i32;11] = [0;11]
+    for i in 0u64..10 { actions[i] = keys[i] }
+    actions[10] = app.view
     for i in 0u64..4 {
         app.pending[i] |= keys[i+3]
         actions[i+3] = app.pending[i]
@@ -53,7 +57,7 @@ priv fn simulate(mut app: Runtime, keys: [i32;10], elapsed: f64, mut pcm: Vec<f3
         app.lag -= 1.0 / 60.0
         game_tick(mut app.scene, actions)
         sound_tick(mut app.scene,mut pcm)
-        actions = keys
+        for i in 0u64..4 { actions[i+3] = keys[i+3] }
         app.pending = [0;4]
         app.ticks += 1
     }
@@ -154,7 +158,11 @@ priv fn draw_frame(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host
     }
     if app.profile.replay != 0 && app.profile.frame == 96 {
         flush_profile(mut app.profile)
-        let result = "{\"type\":\"result\",\"ticks\":${app.ticks},\"metric\":${game_metric(app.scene)},\"paused\":${app.paused},\"view\":${app.view}}"
+        let result = "{\"type\":\"result\",\"ticks\":${app.ticks},\"metric\":${game_metric(app.scene)},\"paused\":${app.paused},\"view\":${app.view}"
+        if work.stream.revision > 0 {
+            result.push(",\"terrain_digest\":${work.stream.digest},\"terrain_missing\":${work.stream.missing}")
+        }
+        result.push("}")
         Host.trace(result)
         return 2
     }

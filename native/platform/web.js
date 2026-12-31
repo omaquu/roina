@@ -471,6 +471,12 @@ export function createHost(canvas, onTrace) {
         return 0;
       return dispatch(liveModule, count, revision, ptr, n, !!stats, null);
     },
+    roina_stream_submit(revision, count, ptr, n, _width) {
+      // The owner supplies lane capacity on desktop. Here every WASM
+      // instance is single-threaded and hardwareConcurrency caps dispatch.
+      if (count < 1 || count > 3 || n < 1 || n > 64) return 0;
+      return imports.roina_live_submit(revision, count, ptr, n);
+    },
     roina_live_poll(revision) {
       if (batch?.revision == null) return 0;
       if (batch.revision !== revision) {
@@ -570,6 +576,15 @@ export function createHost(canvas, onTrace) {
       if (stats && n === 11)
         new Float64Array(memory.buffer, ptr >>> 0, n).set(stats);
       stats = null;
+    },
+    roina_mesh_release(id) {
+      const mesh = meshes.get(id);
+      if (!mesh) return;
+      if (gl && !lost) {
+        gl.deleteVertexArray(mesh.vao);
+        gl.deleteBuffer(mesh.vbo);
+      }
+      meshes.delete(id);
     },
     roina_mesh(id, ptr, n) {
       if (!gl || lost || id < 0 || id >= 256 || n <= 0 || n % 30) return 0;

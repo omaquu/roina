@@ -39,6 +39,9 @@ async function capture(mode) {
     WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
       construct(target, args) {
         const env = args[1].env;
+        // Isolate startup counters from the later archipelago batches.
+        // qa-stream-blood.mjs exercises that independent worker lifetime.
+        env.roina_stream_submit = () => 0;
         const { roina_job_read, roina_mesh } = env;
         const bytes = (p, n) =>
           instance.exports.memory.buffer.slice(p, p + 4 * n);

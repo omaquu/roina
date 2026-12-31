@@ -1,0 +1,145 @@
+namespace roina
+
+// The central landmark is permanent. Each surrounding 40 m cell carries
+// its own smaller garden, with isolated mossy rocks in the margin. All
+// material choices use integer coordinates so job order never changes them.
+priv fn garden_cell(x: i32, y: i32, z: i32, form: i32, seed: i32) -> u8 {
+    let a = magnitude(x)
+    let b = magnitude(z)
+    let d = a*a + b*b
+    let fleck = (seed + (x+7)*(z+9)*19 + 17*(y+10)) % 31
+    if y <= 0 {
+        // A grass lip over a tapered basalt column, with ochre seams.
+        let reach = if form >= 4 { 4 + y } else { 8 + y }
+        let edge = if form >= 4 { 3 + fleck%2 } else { 23 + fleck%7 }
+        let depth = if form >= 4 { 4 } else { 8 }
+        if d*depth > edge*reach { return 0 }
+        if y == 0 { return if fleck < 12 { 2 } else { 1 } }
+        if y == -1 || (y >= -3 && fleck < 6) { return 3 }
+        return if fleck < 11 { 12 } else { 11 }
+    }
+    if form == 4 {
+        // A lantern with a gilt finial, visible even at distant crossings.
+        if a == 0 && b == 0 && y <= 6 {
+            return if y == 6 { 9 } else if y == 4 { 10 } else { 5 }
+        }
+        if y == 5 && d == 1 { return 7 }
+        if y == 1 && d == 1 { return 12 }
+        return 0
+    }
+    if form == 5 {
+        // Crystal clusters break up the skyline between the larger islands.
+        if d == 0 && y <= 5 { return if y == 5 { 10 } else { 8 } }
+        if d == 1 && y <= 2 + fleck%2 { return 7 }
+        return 0
+    }
+    if form == 0 {
+        // Vermilion gate, two crossbars, curled cap and hanging bells.
+        if b == 0 {
+            if a == 3 && y <= 6 { return if y == 1 { 11 } else { 6 } }
+            if a == 0 && y == 6 { return 9 }
+            if (a <= 4 && y == 5) || (a <= 5 && y == 7) { return 6 }
+            if a == 5 && y == 8 { return 9 }
+            if a == 4 && y == 4 { return 10 }
+        }
+        if b <= 1 && y == 8 && a <= 4 { return 7 }
+        if y == 1 && a <= 1 && b <= 4 { return 4 }
+    } else if form == 1 {
+        // A forked cherry tree. Offset the two canopies vertically.
+        if d == 0 && y <= 6 { return 5 }
+        if a <= 2 && b == 0 && y == 4 + a { return 5 }
+        let h = y - (if x < 0 { 7 } else { 9 })
+        if (a-2)*(a-2) + b*b + 2*h*h < 10 + fleck%5 {
+            return if fleck < 10 { 13 } else { 14 }
+        }
+    } else if form == 2 {
+        // Match the keep's eaves on the small watchtowers.
+        if y <= 7 { return pavilion(a,b,y-1,2) }
+        if y <= 14 { return pavilion(a,b,y-8,1) }
+        if y <= 16 && d == 0 { return 9 }
+    } else {
+        // A bell suspended under a teal roof on four stone piers.
+        if y == 1 && a <= 3 && b <= 3 { return 12 }
+        if a == 2 && b == 2 && y <= 7 { return 5 }
+        if y == 7 && a <= 3 && b <= 3 { return 6 }
+        if y >= 8 && y <= 10 { return pavilion(a,b,y-4,2) }
+        if d == 0 && y == 6 { return 5 }
+        if (y == 5 && d <= 1) || (y == 4 && a <= 1 && b <= 1) { return 9 }
+        if y == 3 && d == 0 { return 10 }
+    }
+    if y == 1 && d >= 10 && d <= 21 && fleck < 6 {
+        return if fleck < 3 { 14 } else { 10 }
+    }
+    0
+}
+
+// One 12 m patch fits the existing padded face-mask kernel. Leave a
+// one-voxel empty halo on all sides for corner occlusion and outward faces.
+priv fn garden_patch(mut mesh: Vec<f32>, ox: i32, oy: i32, oz: i32, form: i32, seed: i32) {
+    let field: Vec<u8> = Vec.filled(10976,0)
+    let masks: Vec<u8> = Vec.filled(10976,0)
+    let side: i32 = if form >= 4 { 2 } else { 5 }
+    for y in -8i32..17 {
+        for z in -side..(side+1) {
+            for x in -side..(side+1) {
+                let idx = ((y+10)*196 + (z+6)*14 + x+6).to_u64()
+                field[idx] = if seed/51%2 == 0 { garden_cell(x,y,z,form,seed) }
+                    else { garden_cell(z,y,x,form,seed) }
+            }
+        }
+    }
+    let _ = voxel.faces(field,mut masks)
+    for i in 0u64..10976 {
+        if masks[i] == 0 { continue }
+        let center = [(ox + (i%14).to_i32() - 6).to_f32(),
+            (oy + (i/196).to_i32() - 10).to_f32(),
+            (oz + (i/14%14).to_i32() - 6).to_f32()]
+        for direction in 0u64..6 {
+            if masks[i] & (1u8 << direction.to_u8()) != 0 {
+                face(mut mesh,field,i,direction,center)
+            }
+        }
+    }
+}
+
+pub fn garden_chunk(cx: i32, cz: i32) -> Vec<f32> {
+    if cx < -2048 || cx > 2048 || cz < -2048 || cz > 2048 { return [] }
+    let x = cx + 2048
+    let z = cz + 2048
+    let seed = x*x*5 + z*z*11 + x*z*17 + x*113 + z*97
+    let home = cx == 0 && cz == 0
+    let mesh = Vec.with_capacity<f32>(if home { 12000 } else { 72000 })
+    if !home {
+        garden_patch(mut mesh,seed%7-3,seed/7%13-6,seed/91%7-3,seed/637%4,seed)
+    }
+    let offset = if home { 14 } else { 12 }
+    let drift = if home { 14 } else { seed/53%21-10 }
+    garden_patch(mut mesh,-offset,seed%9-6,drift,4,seed)
+    garden_patch(mut mesh,offset,seed/13%10-7,-drift,5,seed+11)
+    move mesh
+}
+
+test "garden chunks stay bounded across motifs and world edges" {
+    for cell in [(0i32,0i32),(-2048,2048),(2048,2048),(-2048,-2048),(2048,-2048),
+        (1,0),(0,1),(-1,0),(0,-1),(2,1),(-2,3)] {
+        let m = garden_chunk(cell.0,cell.1)
+        assert m.len() > 0 && m.len()%60 == 0 && m.len()*4 <= 786432
+        for i in 0u64..(m.len()/10) {
+            let k = i*10
+            assert std.f32.abs(m[k]) <= 17.0 && std.f32.abs(m[k+2]) <= 17.0
+            assert m[k+1] >= -18.0 && m[k+1] <= 26.0
+            assert m[k+3]*m[k+3] + m[k+4]*m[k+4] + m[k+5]*m[k+5] == 1.0
+            assert m[k+9] == 0.0
+            if cell.0 == 0 && cell.1 == 0 { assert m[k]*m[k] + m[k+2]*m[k+2] > 289.0 }
+        }
+    }
+    assert garden_chunk(2049,0).len() == 0
+    assert garden_chunk(0,-2049).len() == 0
+}
+
+test "rebuilding a garden after eviction preserves its geometry" {
+    let a = garden_chunk(-5,12)
+    let b = garden_chunk(-5,12)
+    assert a.len() == b.len()
+    for i in 0u64..a.len() { assert a[i].to_bits() == b[i].to_bits() }
+}

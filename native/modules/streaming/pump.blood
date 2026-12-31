@@ -1,0 +1,111 @@
+namespace roina
+
+// One call per presentation. Only complete current results get uploaded.
+// Each issued batch fits both the in-flight and upload limits. The caller
+// keeps the same limits and slot range until the next reset.
+pub fn stream_step(mut w: StreamWindow, l: StreamLimits, x: i32, z: i32, paused: i32,
+    mut work: Work, build: [i32;2] -> Vec<f32> from {}) -> bool needs { Host, std.tasks.Tasks } {
+    if !valid_limits(l) || x < -2047 || x > 2047 || z < -2047 || z > 2047 { return false }
+    let fresh = w.revision == 0
+    retarget(mut w,x,z,clock_if(work.enabled))
+    if fresh {
+        // Reset replaces the flat Scene, while a device keeps its buffers.
+        // Releasing an empty slot is a no-op on both devices.
+        for i in 0u64..9 {
+            w.ids[i] = l.first_mesh+i.to_i32()
+            Host.mesh_release(w.ids[i])
+        }
+        w.spare = l.first_mesh+9
+        Host.mesh_release(w.spare)
+    } else {
+        if !pump(mut w,l,paused,mut work,build) { return false }
+    }
+    trace_window(w,l,mut work.stream)
+    true
+}
+
+priv fn pump(mut w: StreamWindow, l: StreamLimits, paused: i32, mut work: Work,
+    build: [i32;2] -> Vec<f32> from {}) -> bool needs { Host, std.tasks.Tasks } {
+    let width = std.tasks.Tasks.width().to_i32()
+    // Reserve room for all nine meshes plus one temporary replacement,
+    // even if all ten reach the maximum payload simultaneously.
+    let limit = l.resident_bytes / 40
+    let local = paused != 0 || w.local_only != 0
+    if w.pending != 0 {
+        w.age += 1
+        let status = Host.live_poll(w.pending)
+        if status == -1 && w.age < l.wait_frames && paused == 0 { return true }
+        let count = w.count
+        let stale = w.pending != w.revision
+        w.count = 0
+        w.pending = 0
+        if stale { work.stream.stale = count }
+        if status == 1 && stale {
+            let _ = Host.live_poll(w.revision)
+        } else {
+            if status == 1 {
+                let data = read_job_batch(1,count*(limit+5))
+                let ends: [u64;3] = [0;3]
+                let marks: [u32;3] = [0;3]
+                if decode_cells(data,w.targets[..count.to_u64()*2],limit,mut ends,mut marks) {
+                    work.jobs = count
+                    work.backend = if width == 1 { 3 } else { 4 }
+                    work.duration = clock_if(work.enabled)-w.sent
+                    work.dispatch = w.dispatch
+                    let at = 0u64
+                    for i in 0u64..count.to_u64() {
+                        let cx = w.targets[i*2]
+                        let cz = w.targets[i*2+1]
+                        if !install_cell(mut w,cx,cz,data[at+5..ends[i]],marks[i],mut work) { return false }
+                        at = ends[i]
+                    }
+                    return true
+                }
+            }
+            // Incomplete, invalid or overdue. A paused frame can settle
+            // locally without permanently disabling future worker batches.
+            // Revision zero tells the desktop transport to retire a late
+            // batch without joining it on this draw. Reset and exit join.
+            if width > 1 && status == -1 { let _ = Host.live_poll(0) }
+            else { Host.live_cancel() }
+            if paused == 0 { w.local_only = 1 }
+            local = true
+        }
+    }
+
+    let todo: [i32;6] = [0;6]
+    let n = missing_cells(w,mut todo)
+    if n == 0 { return true }
+    let count = stream_batch_size(n,l)
+    let start = clock_if(work.enabled)
+    work.stream.queue = start-w.since
+    // A single cell is cheaper to prepare directly. Width 1 also selects the
+    // local path on desktop. Browser workers each own a one-lane instance.
+    if !local && count > 1 {
+        let status = Host.stream_submit(w.revision,count,todo[..count.to_u64()*2],width)
+        if status == 1 {
+            w.pending = w.revision
+            w.count = count
+            w.age = 0
+            w.targets = todo
+            w.sent = start
+            w.dispatch = clock_if(work.enabled)-start
+            return true
+        }
+        if status == 0 { w.local_only = 1 }
+    }
+    work.stream.fallback = if count > 1 { 1 } else { 0 }
+    work.backend = 1
+    work.jobs = count
+    for i in 0u64..count.to_u64() {
+        let cx = todo[i*2]
+        let cz = todo[i*2+1]
+        let before = clock_if(work.enabled)
+        let mesh = build([cx,cz])
+        if mesh.len() == 0 || mesh.len()%30 != 0 || mesh.len() > limit.to_u64() { return false }
+        let mark = mesh_mark(mesh)
+        work.duration += clock_if(work.enabled)-before
+        if !install_cell(mut w,cx,cz,mesh,mark,mut work) { return false }
+    }
+    true
+}

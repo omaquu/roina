@@ -40,7 +40,8 @@ priv fn scope_mesh(p: Profiler, width: i32, height: i32) -> Vec<f32> {
     h.label(x+10,y+68,1,"GPU  $g",blue)
     h.label(x+85,y+68,1,"60 HZ LINE",blue)
     h.rect(x+10,y+80,143,1,0x254058)
-    let source = if p.last_backend == 3 { "WEB" } else if p.last_backend == 2 { "POOL" }
+    let source = if p.last_backend == 3 { "WEB" } else if p.last_backend == 4 { "ASYNC" }
+        else if p.last_backend == 2 { "POOL" }
         else if p.last_backend == 1 { "SERIAL" } else { "NONE" }
     let kb = p.last_bytes/1024
     let lane_label = if lanes == 1 { "LANE" } else { "LANES" }

@@ -13,7 +13,7 @@ class Packages(unittest.TestCase):
     def test_omit_ocean_physically(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for path in ("engine", "modules/hud", "modules/jobs", "platform", "samples/probe"):
+            for path in ("engine", "modules/hud", "modules/jobs", "modules/streaming", "platform", "samples/probe"):
                 shutil.copytree(blood.SRC / path, root / path)
             out = root / "probe"
             out.mkdir()
