@@ -1,0 +1,74 @@
+namespace visibility
+
+priv fn test_camera() -> [f64;10] {
+    [0.0,0.0,0.0, 0.0,0.0,-1.0, 1.0,1.0, 0.1,10000.0]
+}
+
+test "behind, offscreen and distant spheres are culled but a grazing sphere survives" {
+    let levels: [Level;4] = [Level { coarse:10, fine:40, error_m:0.1 };4]
+    let bounds: [f64] = [0.0,0.0,2.0,1.0, 20.0,0.0,-10.0,1.0,
+        0.0,0.0,-10002.0,1.0, 11.0,0.0,-10.0,1.0]
+    let out = select(test_camera(),bounds,levels,Limit {})
+    assert out.valid && out.visible == 1 && out.draws.len() == 1
+    assert out.draws[0].index == 3
+}
+
+test "projected error changes with height, near plane and camera rotation" {
+    let levels: [Level;2] = [Level { coarse:8, fine:80, error_m:0.05 };2]
+    let camera = test_camera()
+    camera[4] = 1.0
+    camera[5] = 0.0
+    let bounds: [f64] = [0.0,10.0,0.0,1.0, 0.0,0.0,0.0,1.0]
+    let low = select(camera,bounds,levels,Limit { height:360 })
+    let high = select(camera,bounds,levels,Limit { height:1080 })
+    assert low.draws.len() == 2 && low.draws[0].index == 1
+    assert low.draws[0].fine && !low.draws[1].fine && low.triangles == 88
+    assert high.draws[1].fine && high.triangles == 160
+}
+
+test "coarse coverage comes first and nearest detail gets the remainder" {
+    let levels: [Level;3] = [Level { coarse:10, fine:30, error_m:1.0 };3]
+    let bounds: [f64] = [0.0,0.0,-8.0,1.0, 0.0,0.0,-4.0,1.0, 0.0,0.0,-4.0,1.0]
+    let out = select(test_camera(),bounds,levels,Limit { triangles:50 })
+    assert out.valid && out.triangles == 50 && out.draws.len() == 3
+    assert out.draws[0].index == 1 && out.draws[0].fine
+    assert out.draws[1].index == 2 && !out.draws[1].fine && !out.draws[2].fine
+    levels[1].coarse = 25
+    let small = select(test_camera(),bounds,levels,Limit { draws:1, triangles:10 })
+    assert small.visible == 3 && small.draws.len() == 1 && small.draws[0].index == 2
+    assert select(test_camera(),bounds,levels,Limit { draws:0 }).draws.len() == 0
+    assert select(test_camera(),bounds,levels,Limit { triangles:0 }).draws.len() == 0
+}
+
+test "12289 candidates use a single global priority order including the final partial page" {
+    let levels = Vec.filled<Level>(12289,Level { coarse:16, fine:32, error_m:1.0 })
+    let bounds = Vec.filled<f64>(12289*4,0.0)
+    for i in 0u64..12289 {
+        let j = 4*i
+        bounds[j+2] = (i/4).to_f64()-3074.0
+        bounds[j+3] = 1.0
+        if i%4 == 1 { bounds[j+2] = 10.0 }
+        if i%4 == 2 { bounds[j] = 21000.0 }
+        if i%4 == 3 { bounds[j+2] = -11000.0 }
+    }
+    let out = select(test_camera(),bounds,levels,Limit { draws:192, triangles:3152 })
+    assert out.valid && out.visible == 3073 && out.draws.len() == 192
+    assert out.triangles == 3152
+    for i in 0u64..192 {
+        assert out.draws[i].index == 12288-4*i && out.draws[i].fine == (i < 5)
+    }
+    bounds[12288*4+3] = -1.0
+    let bad = select(test_camera(),bounds,levels,Limit {})
+    assert !bad.valid && bad.draws.len() == 0
+}
+
+test "invalid inputs have no partial plan and cadence is independent of culling" {
+    let camera = test_camera()
+    let broken = Level { coarse:8, fine:1, error_m:0.1 }
+    assert !select(camera,[0.0,0.0,-2.0,1.0],[broken],Limit {}).valid
+    assert !select(camera,[],[broken],Limit {}).valid
+    assert !select(camera,[],[],Limit { error_px:std.f64.NAN }).valid
+    assert select(camera,[],[],Limit {}).valid && !select([],[],[],Limit {}).valid
+    assert tick_stride(14.9) == 1 && tick_stride(15.0) == 4
+    assert tick_stride(50.0) == 12 && tick_stride(120.0) == 60
+}

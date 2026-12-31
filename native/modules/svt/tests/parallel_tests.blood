@@ -1,0 +1,46 @@
+namespace svt
+
+test "batch extraction keeps both axes of gutters, page order and repeated requests" {
+    provide { std.tasks.PoolTasks } {
+        let l = Layout { width:256, height:256, cols:2, rows:2, border:2 }
+        let source = Vec.with_capacity<u8>(256*256*4)
+        for y in 0u64..256 {
+            for x in 0u64..256 { source.push_bytes([x.to_u8(),y.to_u8(),42u8,255u8]) }
+        }
+        let a = page_id(l,0,0,1)
+        let ids = [a+3,a,a+1,a+2,a+3,a+1,a,a+2,a+2,a,a+3,a+1,a,a+2,a+3,a]
+        let larger: Vec<i32> = []
+        for _ in 0i32..2 { for id in ids { larger.push(id) } }
+        let tiles = extract_batch(l,1,source,larger)?
+        assert tiles.len() == larger.len()
+        for i in 0u64..larger.len() {
+            let p = decode(l,larger[i])
+            assert tiles[i] == extract_tile(l,p.x,p.y,1,source)?
+        }
+        assert tiles[0][0] == 126 && tiles[0][1] == 126
+        tiles[0][0] = 9
+        assert tiles[4][0] == 126 && source[4*(126*256+126)] == 126
+        assert extract_batch(l,1,source,[])?.len() == 0
+        assert extract_batch(l,1,source,[a])?[0] == tiles[1]
+    }
+}
+
+test "batch admission checks every ID, the source mip and total padded bytes" {
+    provide { std.tasks.PoolTasks } {
+        let l = Layout { width:256, height:256, tile:256, border:16 }
+        let source = Vec.filled<u8>(256*256*4,7)
+        let too_many = Vec.filled<i32>(BATCH_BYTES/tile_bytes(l).to_u64()+1,0)
+        let rejected = try { let _ = extract_batch(l,0,source,too_many)?; false } catch {
+            std.Malformed { .. } => true
+        }
+        assert rejected
+        assert (extract_batch(l,0,source,[0,0,-1]) ?? []).is_empty()
+        assert (extract_batch(l,0,[],[0]) ?? []).is_empty()
+        let other = Layout { width:512, height:512, tile:256 }
+        assert (extract_batch(other,1,source,[4,0]) ?? []).is_empty()
+        assert (extract_batch(other,2,source,[0]) ?? []).is_empty()
+        assert !parallel_batch(16,65536,1) && !parallel_batch(1,331776,4)
+        assert !parallel_batch(16,69696,4) && parallel_batch(32,69696,4)
+        assert !parallel_batch(4,270400,4) && parallel_batch(8,270400,4)
+    }
+}

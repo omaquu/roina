@@ -1,0 +1,127 @@
+namespace svt
+
+// Physical slots form an intrusive doubly linked list. The least recent
+// slot is first. No timestamps, wraparound or per-eviction scan is needed.
+priv struct Slot {
+    id: i32 = -1
+    prev: i32 = -1
+    next: i32 = -1
+    rgba: Vec<u8> = []
+}
+
+pub struct Cache {
+    priv layout: Layout
+    priv table: Vec<u32> = []
+    priv slots: Vec<Slot> = []
+    priv oldest: i32 = -1
+    priv newest: i32 = -1
+    priv used: i32 = 0
+    // Lazy, at most one byte per virtual page. Only stream() uses this.
+    priv deferred: Vec<u8> = []
+}
+
+// Use the old ID to invalidate the GPU entry before reusing its slot.
+// Upload the new texels before publishing table[id] = slot+1.
+@derive(Copy)
+pub struct Update { id: i32 = -1, slot: i32 = -1, evicted: i32 = -1 }
+
+pub fn create(l: Layout, capacity: i32) -> Cache fails { std.Malformed } {
+    let count = page_count(l)
+    if capacity < 1 || capacity > count || capacity > 4096 ||
+        capacity.to_i64()*tile_bytes(l).to_i64() > 268435456 { fail std.Malformed { at: 0 } }
+    Cache {
+        layout: l
+        table: Vec.filled(count.to_u64(),0u32)
+        slots: Vec.filled(capacity.to_u64(),Slot {})
+    }
+}
+
+pub fn page_table(c: Cache) -> [u32] { c.table.view_of() }
+pub fn capacity(c: Cache) -> i32 { c.slots.len().to_i32() }
+pub fn resident_bytes(c: Cache) -> i32 { c.used*tile_bytes(c.layout) }
+pub fn pixels(c: Cache, slot: i32) -> [u8] {
+    if slot < 0 || slot >= c.used { return [] }
+    c.slots[slot.to_u64()].rgba.view_of()
+}
+
+pub fn lookup(c: Cache, id: i32) -> i32 {
+    if id < 0 || id.to_u64() >= c.table.len() { return -1 }
+    c.table[id.to_u64()].to_i32()-1
+}
+
+priv fn recent(mut c: Cache, slot: i32) {
+    if slot == c.newest { return }
+    let i = slot.to_u64()
+    let a = c.slots[i].prev
+    let b = c.slots[i].next
+    if a >= 0 { c.slots[a.to_u64()].next = b }
+    if b >= 0 { c.slots[b.to_u64()].prev = a }
+    if slot == c.oldest { c.oldest = b }
+    if c.newest >= 0 { c.slots[c.newest.to_u64()].next = slot }
+    c.slots[i].prev = c.newest
+    c.slots[i].next = -1
+    c.newest = slot
+    if c.oldest < 0 { c.oldest = slot }
+}
+
+pub fn touch(mut c: Cache, id: i32) -> i32 {
+    let slot = lookup(c,id)
+    if slot >= 0 { recent(mut c,slot) }
+    slot
+}
+
+// Failure is atomic. The caller must pass one complete padded RGBA8 tile.
+pub fn install(mut c: Cache, id: i32, move rgba: Vec<u8>) -> Update {
+    if id < 0 || id.to_u64() >= c.table.len() ||
+        rgba.len() != tile_bytes(c.layout).to_u64() { return Update {} }
+    let slot = lookup(c,id)
+    if slot < 0 {
+        if c.used == capacity(c) { slot = c.oldest }
+        else {
+            slot = c.used
+            c.used += 1
+        }
+    }
+    let i = slot.to_u64()
+    let evicted = c.slots[i].id
+    if evicted >= 0 { c.table[evicted.to_u64()] = 0 }
+    c.slots[i].id = id
+    c.slots[i].rgba = move rgba
+    c.table[id.to_u64()] = slot.to_u32()+1
+    recent(mut c,slot)
+    Update { id, slot, evicted: if evicted == id { -1 } else { evicted } }
+}
+
+// Walk the same aligned pyramid as the fragment shader. No residency or
+// recency changes on misses. The returned ID identifies the resolved mip.
+pub fn resolve(mut c: Cache, requested: i32) -> i32 {
+    let p = decode(c.layout,requested)
+    if p.mip < 0 { return -1 }
+    for m in p.mip..(last_mip(c.layout)+1) {
+        let id = page_id(c.layout,p.x,p.y,m)
+        if touch(mut c,id) >= 0 { return id }
+        p.x /= 2
+        p.y /= 2
+    }
+    -1
+}
+
+// Touch current hits in reverse priority order. Protect the best capacity
+// entries before issuing misses. A larger feedback set cannot thrash a
+// smaller cache by evicting an earlier request in this same pass.
+pub fn schedule(mut c: Cache, rgba: [u8], max_uploads: i32, max_bytes: i32) -> Vec<Request> {
+    let ordered = requests(c.layout,rgba)
+    choose(mut c,ordered,max_uploads,max_bytes)
+}
+
+priv fn choose(mut c: Cache, ordered: [Request], max_uploads: i32, max_bytes: i32) -> Vec<Request> {
+    let n = std.num.min(ordered.len(),c.slots.len())
+    for i in 0u64..n { let _ = touch(mut c,ordered[n-1-i].id) }
+    let limit = std.num.min(max_uploads,max_bytes/tile_bytes(c.layout))
+    let out: Vec<Request> = []
+    for i in 0u64..n {
+        if out.len().to_i32() >= limit { break }
+        if lookup(c,ordered[i].id) < 0 { out.push(ordered[i]) }
+    }
+    move out
+}

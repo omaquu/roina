@@ -1,0 +1,123 @@
+namespace svt
+
+// Per-UDIM dimensions in texels. The combined rectangle, including all
+// UDIMs, is capped at 128 Ki texels per axis. The first row starts at 1001.
+@derive(Copy)
+pub struct Layout {
+    width: i32
+    height: i32
+    tile: i32 = 128
+    border: i32 = 2
+    cols: i32 = 1
+    rows: i32 = 1
+}
+
+@derive(Copy)
+pub struct Page {
+    x: i32 = -1
+    y: i32 = -1
+    mip: i32 = -1
+}
+
+pub fn valid(l: Layout) -> bool {
+    if l.cols < 1 || l.cols > 10 || l.rows < 1 || l.rows > 100 ||
+        (l.tile != 128 && l.tile != 256) || l.border < 0 || l.border > 16 { return false }
+    l.width >= l.tile && l.width <= 131072/l.cols && (l.width & (l.width-1)) == 0 &&
+    l.height >= l.tile && l.height <= 131072/l.rows && (l.height & (l.height-1)) == 0
+}
+
+pub fn tile_bytes(l: Layout) -> i32 {
+    if !valid(l) { return 0 }
+    let stride = l.tile+2*l.border
+    4*stride*stride
+}
+
+pub fn last_mip(l: Layout) -> i32 {
+    if !valid(l) { return -1 }
+    let extent = std.num.max(l.width*l.cols,l.height*l.rows)
+    let mip = 0i32
+    while extent > l.tile {
+        extent = (extent+1)/2
+        mip += 1
+    }
+    mip
+}
+
+pub fn mip_width(l: Layout, mip: i32) -> i32 {
+    if mip < 0 || mip > last_mip(l) { return 0 }
+    let step = 1i32 << mip
+    (l.width*l.cols+step-1)/step
+}
+
+pub fn mip_height(l: Layout, mip: i32) -> i32 {
+    if mip < 0 || mip > last_mip(l) { return 0 }
+    let step = 1i32 << mip
+    (l.height*l.rows+step-1)/step
+}
+
+pub fn level_width(l: Layout, mip: i32) -> i32 {
+    let n = mip_width(l,mip)
+    if n == 0 { 0 } else { (n+l.tile-1)/l.tile }
+}
+
+pub fn level_height(l: Layout, mip: i32) -> i32 {
+    let n = mip_height(l,mip)
+    if n == 0 { 0 } else { (n+l.tile-1)/l.tile }
+}
+
+// Dense R32UI table. ID zero belongs to the lower left of mip zero.
+// The last page always covers the entire atlas. Invalid addresses use -1.
+pub fn page_count(l: Layout) -> i32 {
+    if !valid(l) { return 0 }
+    let w = l.width/l.tile*l.cols
+    let h = l.height/l.tile*l.rows
+    let sum = 0i32
+    loop {
+        sum += w*h
+        if w == 1 && h == 1 { return sum }
+        w = (w+1)/2
+        h = (h+1)/2
+    }
+}
+
+pub fn page_id(l: Layout, x: i32, y: i32, mip: i32) -> i32 {
+    if !valid(l) || x < 0 || y < 0 || mip < 0 || mip > 10 { return -1 }
+    let w = l.width/l.tile*l.cols
+    let h = l.height/l.tile*l.rows
+    let offset = 0i32
+    for _ in 0i32..mip {
+        if w == 1 && h == 1 { return -1 }
+        offset += w*h
+        w = (w+1)/2
+        h = (h+1)/2
+    }
+    if x < w && y < h { offset + y*w + x } else { -1 }
+}
+
+pub fn decode(l: Layout, id: i32) -> Page {
+    if !valid(l) || id < 0 { return Page {} }
+    let w = l.width/l.tile*l.cols
+    let h = l.height/l.tile*l.rows
+    let rest = id
+    for mip in 0i32..11 {
+        if rest < w*h { return Page { x: rest%w, y: rest/w, mip } }
+        if w == 1 && h == 1 { break }
+        rest -= w*h
+        w = (w+1)/2
+        h = (h+1)/2
+    }
+    Page {}
+}
+
+// Local UVs are half-open. The caller chooses the UDIM explicitly, avoiding
+// accidental wrap at UV=1 or mapping holes in a row onto another asset.
+pub fn udim_page(l: Layout, udim: i32, u: f64, v: f64, mip: i32) -> i32 {
+    if !valid(l) || udim < 1001 || udim > 2000 || mip < 0 || mip > 10 ||
+        !(u >= 0.0 && u < 1.0 && v >= 0.0 && v < 1.0) { return -1 }
+    let col = (udim-1001)%10
+    let row = (udim-1001)/10
+    if col >= l.cols || row >= l.rows { return -1 }
+    let x = col*l.width + (u*l.width.to_f64()).to_i32()
+    let y = row*l.height + (v*l.height.to_f64()).to_i32()
+    page_id(l,(x/l.tile)>>mip,(y/l.tile)>>mip,mip)
+}

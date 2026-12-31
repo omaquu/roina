@@ -25,6 +25,10 @@ R-011 adds [frame traces and deterministic replay](PROFILER.md) and the first re
 
 A possible 60 Hz target is 16.67 ms per presented frame on a named reference machine. Collect actual p95 and p99 results before setting a performance gate. A startup geometry digest or software-rendered screenshot is insufficient for a frame rate claim.
 
+## Spatial module contracts
+
+[R-014](BLOOD-SVT.md) adds opt-in virtual textures, CPU cluster selection and seeded world cells. The cache owner alone changes page mappings and the render owner applies GPU updates between draws. File operations require Fs. The spatial agent calls query a page or a terrain vertex independently of any client. Sample manifests and the frame ABI remain unchanged.
+
 ## Existing browser lab
 
 The hub, simulation and WebGL 2 renderer are still the shared Roina application. BlockCraft streams terrain using [JobPool](../engine/jobs/pool.js). It is the first consumer, not a requirement for other games. The target architecture is a versioned game API over interchangeable modules, not a big-bang rewrite.

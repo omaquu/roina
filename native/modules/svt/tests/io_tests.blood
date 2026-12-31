@@ -1,0 +1,130 @@
+namespace svt
+
+test "manifest and individual page files round trip with replacement" {
+    provide { std.sys.MemFs } {
+        let l = Layout { width: 8192, height: 4096, cols: 2, rows: 3, tile: 256, border: 16 }
+        write_header("atlas",l)?
+        let r = read_header("atlas")?
+        assert r.width == 8192 && r.height == 4096 && r.cols == 2 && r.rows == 3
+        assert r.tile == 256 && r.border == 16 && tile_bytes(r) == 331776
+        let data = Vec.filled<u8>(tile_bytes(r).to_u64(),123)
+        let id = page_count(r)-1
+        write_tile("atlas",r,id,data)?
+        write_tile("atlas",r,0,data)?
+        data[0] = 9
+        data[data.len()-1] = 7
+        write_tile("atlas",r,id,data)?
+        let found = read_tile("atlas",r,id)?
+        assert found == data
+        let original = read_tile("atlas",r,0)?
+        assert original[0] == 123 && original[original.len()-1] == 123
+        assert tile_path("atlas",256) == "atlas/tiles/1/256.rgba"
+    }
+}
+
+test "invalid page reads and writes never replace a good tile" {
+    provide { std.sys.MemFs } {
+        let l = Layout { width: 131072, height: 131072, border: 0 }
+        let missing = try { let _ = read_tile("a",l,0)?; false } catch {
+            std.sys.IoError { kind, .. } => kind == .NotFound
+            _ => ?
+        }
+        assert missing
+        let id = page_count(l)-1
+        let data = Vec.filled<u8>(65536,255)
+        write_tile("a",l,id,data)?
+        let invalid = try { write_tile("a",l,id,[1u8])?; false } catch {
+            std.Malformed { .. } => true
+            _ => ?
+        }
+        assert invalid && read_tile("a",l,id)? == data
+        for bad in [-1i32,id+1] {
+            let outside = try { let _ = read_tile("a",l,bad)?; false } catch {
+                std.Malformed { .. } => true
+                _ => ?
+            }
+            assert outside
+        }
+        for n in [0u64,65535,65537,2097152] {
+            std.sys.Fs.write(tile_path("a",id),Vec.filled<u8>(n,0))?
+            let rejected = try { let _ = read_tile("a",l,id)?; false } catch {
+                std.Malformed { .. } => true
+                _ => ?
+            }
+            assert rejected
+        }
+    }
+}
+
+test "reject short manifests and unsupported magic, version, format or dimensions" {
+    provide { std.sys.MemFs } {
+        let l = Layout { width: 128, height: 128 }
+        for at in [0u64,4,8,12,16,20,24,28,32,36] {
+            write_header("mat",l)?
+            let bytes = std.sys.Fs.read("mat/asset.svt")?
+            assert bytes.len() == 36
+            if at == 36 { bytes.clear() } else { bytes[at] = 255 }
+            std.sys.Fs.write("mat/asset.svt",bytes)?
+            let rejected = try { let _ = read_header("mat")?; false } catch {
+                std.Malformed { .. } => true
+                _ => ?
+            }
+            assert rejected
+        }
+    }
+}
+
+test "borders sample adjacent UDIMs in both axes and clamp the outer edges" {
+    let l = Layout { width: 128, height: 128, cols: 2, rows: 2, border: 2 }
+    let pixels = Vec.with_capacity<u8>(256*256*4)
+    for y in 0u64..256 {
+        for x in 0u64..256 { pixels.push_bytes([x.to_u8(),y.to_u8(),42u8,255u8]) }
+    }
+    for tx in 0i32..2 {
+        for ty in 0i32..2 {
+            let tile = extract_tile(l,tx,ty,0,pixels)?
+            assert tile.len() == tile_bytes(l).to_u64()
+            for y in 0i32..132 {
+                for x in 0i32..132 {
+                    let i = (y*132+x).to_u64()*4
+                    assert tile[i].to_i32() == std.num.max(0,std.num.min(255,x+tx*128-2))
+                    assert tile[i+1].to_i32() == std.num.max(0,std.num.min(255,y+ty*128-2))
+                    assert tile[i+2] == 42 && tile[i+3] == 255
+                }
+            }
+        }
+    }
+}
+
+test "partial mip pages pad the final row and column, reject short inputs" {
+    let l = Layout { width: 128, height: 128, cols: 3, border: 0 }
+    let pixels = Vec.filled<u8>(96*32*4,0)
+    pixels[pixels.len()-1] = 31
+    let page = extract_tile(l,0,0,2,pixels)?
+    assert page[page.len()-1] == 31 && page[0] == 0
+    assert (extract_tile(l,1,0,2,pixels) ?? []).is_empty()
+    assert (extract_tile(l,0,0,2,[]) ?? []).is_empty()
+}
+
+test "bounded file extraction matches the in-memory path on full and partial mip pages" {
+    provide { std.sys.MemFs } {
+        let l = Layout { width:128, height:128, cols:3, border:16 }
+        for mip in 0i32..3 {
+            let n = 4*mip_width(l,mip).to_u64()*mip_height(l,mip).to_u64()
+            let data = Vec.with_capacity<u8>(n)
+            for i in 0u64..n { data.push((i%251).to_u8()) }
+            std.sys.Fs.write_atomic("source",data)?
+            for x in 0i32..level_width(l,mip) {
+                let read = read_source_tile("source",l,page_id(l,x,0,mip))?
+                assert read == extract_tile(l,x,0,mip,data)?
+            }
+        }
+        for id in [0i32,-1] {
+            let rejected = try { let _ = read_source_tile("source",l,id)?; false } catch {
+                std.Malformed { .. } => true
+                _ => ?
+            }
+            assert rejected
+        }
+    }
+}

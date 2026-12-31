@@ -1,3 +1,29 @@
+# Roina · Spatial modules handoff
+
+**Spatial modules · R-014 · 2026-12-31** — Resume `feature/r-014-blood-svt` until merged. [R-011 #10](https://github.com/omaquu/roina/pull/10) landed at 6fc5f88. [R-012 #11](https://github.com/omaquu/roina/pull/11) is an independent terrain PR. Continue texture work here and keep that PR's handoff for its terrain work. Do not deploy.
+
+## Next task: R-015 — run the virtual texture material in a moving client
+
+## Acceptance
+
+Integrate [RSVT](docs/BLOOD-SVT.md) in one opt-in terrain material on both exports. Use delayed feedback, a bounded asynchronous read queue, revision checks and GPU upload limits. Trace misses, fallback, resident bytes and p95/p99 frame times. Cover lost contexts, rapid movement, absent files and an offline HTML package. Keep the existing clients usable without these modules.
+
+## Verified
+
+Blood 0.0.28 on Linux x64. The spatial suite passed 29 native tests at both pool widths and under guard, three properties at 32 seeds, a sparse 64 GiB final-page round trip, and desktop OpenGL 3.3 and offline Chromium WebGL 2 pixel tests. Check and lint were clean. Eight headless tests and npm run verify passed. See the [reproduction guide](docs/BLOOD-SVT.md#reproduce).
+
+## Limitations
+
+Software rendering only. The optional selector consumes supplied mesh levels. A world grid and draw budgets do not implement a crowd simulator or full virtual geometry. Current fixtures close the feedback loop independently of games. The local sandbox blocks LeakSanitizer process inspection. The Linux workflow includes a sanitizer run.
+
+## Rollback
+
+Omit the three optional modules and the two spatial agent calls, or revert this change. No game manifest, public site or save migration is involved.
+
+## History of spatial work
+
+- **R-014** adds RSVT assets, UDIM, feedback and sampling, bounded read and eviction, parallel tile extraction, camera-relative procedural grids and CPU visibility budgets.
+
 # Roina · Blood engine handoff
 
 **Resume branch:** `feature/r-011-blood-profiler` · **Checkpoint:** R-011 · **Updated:** 2026-12-31
