@@ -1,0 +1,47 @@
+namespace roina
+
+// Warm a real pool, then simulate successful transfers on both lanes.
+// Count upload frames only, excluding any I/O latency.
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 3 || output.len() != 6 { return 0 }
+    for v in args {
+        if !(v >= 0.0 && v <= 4294967295.0) || v != std.f64.floor(v) { return 0 }
+    }
+    if args[2] > 31.0 { return 0 }
+    let pool = clusterpages.Pool {}
+    for phase in 0u64..2 {
+        let mask = args[phase].to_u32()
+        let start = if phase == 0 { 0i32 } else { args[2].to_i32() }
+        let groups = Vec.with_capacity<i32>(32)
+        for i in 0i32..32 {
+            let id = (start+i)%32
+            if ((mask>>id.to_u32())&1) != 0 { groups.push(id) }
+        }
+        let missing = 0i32
+        let frames = 0i32
+        loop {
+            let frame = pool.frame+1
+            if !clusterpages.advance(mut pool,groups,frame,1) { return 0 }
+            for lane in 0u64..2 {
+                let id = clusterpages.request(mut pool,lane)
+                if phase == 1 && frames == 0 { output[2+lane] = id.to_f64() }
+                if id < 0 { continue }
+                let slot = clusterpages.finish(mut pool,lane,true)
+                if slot < 0 { return 0 }
+                clusterpages.publish(mut pool,id,slot,true)
+            }
+            if pool.uploads == 0 { break }
+            missing += pool.uploads
+            if missing > pool.count { return 0 }
+            frames += 1
+        }
+        if phase == 1 {
+            output[0] = missing.to_f64()
+            output[1] = (pool.count-missing).to_f64()
+            output[4] = frames.to_f64()
+            output[5] = (missing*clusterpages.PAGE_BYTES).to_f64()
+        }
+    }
+    6
+}

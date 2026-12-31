@@ -79,7 +79,7 @@ pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i
     frame[19] = s.t.to_f32()
     frame[20] = vt.FB_WIDTH.to_f32()/width.to_f32()
     frame[21] = vt.FB_HEIGHT.to_f32()/height.to_f32()
-    let visible = terrain_draws(mut s.geometry,camera,mut frame,height,s.material.frame,work.enabled != 0)
+    let visible = terrain_draws(mut s.geometry,camera,mut frame,height,s.material.frame,s.material.revision,work.enabled != 0)
     if visible.is_empty() { return false }
     Host.begin(frame)
     Host.draw(1,transform(camera[0],camera[1],camera[2],0.0,185.0))

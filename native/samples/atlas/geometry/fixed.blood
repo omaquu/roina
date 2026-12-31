@@ -1,0 +1,20 @@
+namespace roina
+
+// R-016 control. All three tiers are uploaded once and never replaced.
+priv const STATIC_LEVELS: i32 = 3
+priv const LEAF_GROUPS: i32 = 32
+
+@repr(C)
+@derive(Copy)
+pub struct PageState { reserved: i32 = 0 }
+
+priv fn select_terrain(mut geometry: AtlasGeometry, camera: [f64], height: i32, tick: i32,
+                       revision: i32, mut bytes: i32) -> clusterlod.Cut needs { Host } {
+    let ready: [u8;171] = [0;171]
+    Host.mesh_flags(mut ready)
+    atlas_cut(mut geometry,camera,height,ready,mut bytes)
+}
+
+priv fn mesh_for(state: PageState, id: i32) -> i32 { id+FIRST_MESH }
+
+priv fn page_trace(state: PageState, selection: u32) -> str { "" }

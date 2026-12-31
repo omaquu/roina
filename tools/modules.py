@@ -22,6 +22,25 @@ def number(default, low, high, description, kind="number"):
 
 # The field order here is also the argument and result order of each wrapper.
 MODULES = {
+    "clusterpages": {
+        "source": "native/modules/clusterpages/pool.blood",
+        "description": "Plan geometry reads from a settled 16-slot pool. Bit i selects sibling group i.",
+        "inputs": {
+            "resident_mask": {**number(3, 0, 2**32-1, "Groups already resident", "integer"),
+                              "max_set_bits": 16},
+            "wanted_mask": {**number(14, 0, 2**32-1, "Groups wanted for this view", "integer"),
+                            "max_set_bits": 16},
+            "priority": number(0, 0, 31, "Start scanning here, wrapping from 31 to 0", "integer"),
+        },
+        "outputs": {
+            "missing": "Wanted groups to read",
+            "retained": "Wanted groups already resident",
+            "first": "First requested group, or -1",
+            "second": "Second requested group, or -1",
+            "minimum_frames": "Upload frames for all missing groups with no read delays",
+            "bytes": "Total index bytes to transfer for all missing groups",
+        },
+    },
     "clusterlod": {
         "source": "native/modules/clusterlod/cut.blood",
         "description": "Probe one centred 16 m Atlas patch and its four visible 8 m children at 16:9.",
@@ -144,6 +163,8 @@ def stage(folder, name):
         shutil.copyfile(source, folder / source.name)
     if name == "clusterlod":
         shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")
+    if name == "clusterpages":
+        shutil.copyfile(blood.SRC / "modules/clusterpages/indices.blood", folder / "indices.blood")
     shutil.copyfile(API / "headless.manifest", folder / "package.blood")
     shutil.copyfile(API / (name + ".blood"), folder / "call.blood")
 
@@ -164,6 +185,8 @@ def arguments(name, payload):
         types = (int,) if spec["type"] == "integer" else (int, float)
         if type(value) not in types or not low <= value <= high:
             raise ValueError(f"Expected {spec['type']} in [{low}, {high}] for {field}")
+        if "max_set_bits" in spec and value.bit_count() > spec["max_set_bits"]:
+            raise ValueError(f"Expected at most {spec['max_set_bits']} set bits in {field}")
         values.append(value)
     return values
 

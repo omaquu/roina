@@ -41,6 +41,12 @@ Times ending in `_us` are integer microseconds. Browser clock precision may prod
 | summary | Up to 120 frames ending at `end`. Nearest-rank p50, p95 and p99 of total_us exclude startup. The first window includes startup payload in peak_buffered_bytes, the largest single accepted batch. A partial window flushes on normal exit. |
 | result | Final simulation state for replay or benchmark. Streaming adds terrain_missing and terrain_digest for comparison after settlement. |
 
+### Atlas geometry
+
+Each `geometry` row records the main terrain pass. The `draws` field counts logical patches. The enclosing frame counts actual API calls including feedback. A streamed build records `target` for the fully resident logical selection, `selection` for the submitted IDs in order, and `settled` when the two checksums match. Compare a moving route with `atlas-static` at the same frame. Asynchronous loads can leave some frames at lower detail.
+
+`wanted` counts priority groups after the slot limit. `pending` counts live tickets. `age` is the maximum frame age since submission among pending and completed reads in this frame. `uploads`, `bytes`, `evicted`, `stale` and `errors` are per-frame counters. A failed replacement can evict a slot without uploading usable data. `resident_bytes` counts valid terrain payload and `allocated_bytes` includes unused slots. See the [memory breakdown](ATLAS.md#geometry-pages).
+
 ### Optional stream record
 
 The [stream window](BLOOD-STREAMING.md) adds a nested `stream` object to each Probe frame. `x` and `z` are the requested center in world cells. `revision` advances on a center change. `missing` counts absent target cells, including work in flight. `inflight` counts outstanding jobs after this frame. `queue_us` is elapsed time from the current revision request to submission of this batch or local processing. Other frames report zero. `uploads`, `evicted` and `stale` count installations, replacements and superseded results discarded this frame. `budget` limits terrain uploads per frame. `fallback` is one when a multi-cell batch was built locally. `resident_bytes` is current streamed vertex payload. `digest` covers geometry and cell positions in stable slot order. Compare it only at the same settled center.

@@ -3,7 +3,8 @@ on:
   push:
     branches: [develop]
   pull_request:
-    branches: [develop]
+    # Also verify stacked engine changes before the parent PR lands.
+    branches: [develop, 'feature/r-*-blood-*']
 permissions:
   contents: read
 jobs:

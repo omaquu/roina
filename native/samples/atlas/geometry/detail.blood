@@ -5,11 +5,12 @@ namespace roina
 priv const FIRST_MESH: i32 = 3
 priv const TRIANGLE_BUDGET: i32 = 14336
 priv const VERTICES: i32 = 257*129
-priv const INDICES: i32 = 3*(8*704+32*576+128*512)
+priv const INDICES: i32 = 3*(8*704+32*576+LEAF_GROUPS*4*512)
 priv const CAPACITY_BYTES: i32 = VERTICES*40+INDICES*2
 
 @repr(C)
 pub struct AtlasGeometry {
+    pages: PageState = PageState {}
     initialized: i32 = 0
     bounds: [f64;672] = [0.0;672]
 }
@@ -31,7 +32,7 @@ pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
     for vertex in vertices { for value in vertex { bank.push(value) } }
     if Host.vertex_bank(bank,INDICES) != 1 { return false }
     let id = FIRST_MESH
-    for level in 0i32..3 {
+    for level in 0i32..STATIC_LEVELS {
         let size = [64i32,32,16][level.to_u64()]
         let pattern = cluster_pattern(level)
         for row in 0i32..(128/size) {
@@ -97,27 +98,37 @@ priv fn atlas_cut(mut geometry: AtlasGeometry, camera: [f64], height: i32, ready
     clusterlod.select(nodes,geometry.bounds,camera,height,3.0,TRIANGLE_BUDGET,32)
 }
 
-priv fn terrain_draws(mut geometry: AtlasGeometry, camera: [f64], mut frame: [f32], height: i32, tick: i32, trace: bool) -> Vec<i32> needs { Host } {
-    let ready: [u8;171] = [0;171]
-    Host.mesh_flags(mut ready)
+priv fn selection_id(ids: [i32]) -> u32 {
+    let hash = 2166136261u32
+    for id in ids { hash = (hash ^ id.to_u32()).wrapping_mul(16777619) }
+    hash
+}
+
+priv fn terrain_draws(mut geometry: AtlasGeometry, camera: [f64], mut frame: [f32], height: i32,
+                      tick: i32, revision: i32, trace: bool) -> Vec<i32> needs { Host } {
     let bytes = 0i32
-    let cut = atlas_cut(mut geometry,camera,height,ready,mut bytes)
+    let cut = select_terrain(mut geometry,camera,height,tick,revision,mut bytes)
     if !cut.valid || frame.len() != 48 { return [] }
     for i in 0u64..16 { frame[i] = cut.vp[i].to_f32() }
     for i in 0u64..3 { frame[16+i] = camera[i].to_f32() }
     let meshes = Vec.with_capacity<i32>(cut.ids.len())
-    for id in cut.ids { meshes.push(id+FIRST_MESH) }
+    for id in cut.ids {
+        let mesh = mesh_for(geometry.pages,id)
+        if mesh < FIRST_MESH { return [] }
+        meshes.push(mesh)
+    }
     if trace {
         let tiers: [i32;3] = [0;3]
-        let selection = 2166136261u32
+        let selection = selection_id(cut.ids)
         for id in cut.ids {
             let tier = if id < 8 { 0u64 } else if id < 40 { 1 } else { 2 }
             tiers[tier] += 1
-            selection = (selection ^ id.to_u32()).wrapping_mul(16777619)
         }
         let row = "{\"type\":\"geometry\",\"frame\":$tick,\"draws\":${meshes.len()}"
         row.push(",\"triangles\":${cut.triangles},\"budget\":$TRIANGLE_BUDGET,\"resident_bytes\":$bytes,\"allocated_bytes\":$CAPACITY_BYTES")
-        row.push(",\"coarse\":${tiers[0]},\"medium\":${tiers[1]},\"fine\":${tiers[2]},\"selection\":$selection}")
+        row.push(",\"coarse\":${tiers[0]},\"medium\":${tiers[1]},\"fine\":${tiers[2]},\"selection\":$selection")
+        row.push(page_trace(geometry.pages,selection))
+        row.push("}")
         Host.trace(row)
     }
     move meshes

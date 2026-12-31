@@ -1,7 +1,8 @@
 // Optional createHost fragment. Blood selects every offset, page and slot.
-// One immutable Blob per launch survives scene resets. No pending operation
+// One immutable Blob per asset survives scene resets. No pending operation
 // holds a view into WASM memory, which can move between any two imports.
-let vt, vtPack;
+let vt, vtPack, geoPack;
+const geoBytes = 12288;
 
 function vtReset() {
   const v = vt;
@@ -20,7 +21,7 @@ function vtReset() {
 
 function vtClose() {
   vtReset();
-  vtPack = null;
+  vtPack = geoPack = null;
 }
 
 function vtTexture(unit, texture, format, width, height, filter) {
@@ -33,11 +34,11 @@ function vtTexture(unit, texture, format, width, height, filter) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 }
 
-function vtDecode() {
+function vtDecode(encoded) {
   try {
     if (Uint8Array.fromBase64)
-      return new Blob([Uint8Array.fromBase64(vtEncoded)]);
-    const binary = atob(vtEncoded);
+      return new Blob([Uint8Array.fromBase64(encoded)]);
+    const binary = atob(encoded);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
     return new Blob([bytes]);
@@ -50,6 +51,12 @@ function vtDecode() {
 const vtImports = {
   roina_vt_open(ptr, n) {
     vtReset();
+    if (vertexBank?.pageBase !== undefined) {
+      for (const [id, mesh] of meshes) {
+        if (mesh.indexed && mesh.offset >= 2 * vertexBank.used)
+          meshes.delete(id);
+      }
+    }
     if (!gl || !program || lost || n !== 6) return 0;
     try {
       const [pages, side, cols, rows, w, h] = new Int32Array(
@@ -77,7 +84,8 @@ const vtImports = {
         w * h > 4194304
       )
         return 0;
-      vtPack ??= vtDecode();
+      vtPack ??= vtDecode(vtEncoded);
+      if (typeof geoEncoded === "string") geoPack ??= vtDecode(geoEncoded);
       const v = (vt = {
         pages,
         side,
@@ -85,7 +93,7 @@ const vtImports = {
         slots: cols * rows,
         w,
         h,
-        jobs: Array(4).fill(null),
+        jobs: Array(geoPack ? 6 : 4).fill(null),
         pack: gl.createBuffer(),
         target: gl.createFramebuffer(),
         color: gl.createRenderbuffer(),
@@ -154,17 +162,19 @@ const vtImports = {
       !vt ||
       lost ||
       index < 0 ||
-      index >= 4 ||
+      index >= vt.jobs.length ||
       vt.jobs[index] ||
       ticket <= 0 ||
       offset < 0 ||
       count < 1 ||
-      count > 4 * vt.side ** 2
+      count > 4 * vt.side ** 2 ||
+      (index >= 4 && count !== geoBytes)
     )
       return 0;
     try {
       const reader = new FileReader();
-      reader.readAsArrayBuffer(vtPack.slice(offset, offset + count));
+      const pack = index < 4 ? vtPack : geoPack;
+      reader.readAsArrayBuffer(pack.slice(offset, offset + count));
       vt.jobs[index] = { ticket, reader, count };
       return 1;
     } catch {
@@ -181,6 +191,43 @@ const vtImports = {
     if (bytes?.byteLength !== n || (ptr >>> 0) + n > memory.buffer.byteLength)
       return -1;
     new Uint8Array(memory.buffer, ptr >>> 0, n).set(new Uint8Array(bytes));
+    return 1;
+  },
+
+  // Each page write replaces the same four ranges in one operation. The
+  // sealed static prefix and the other page slots cannot overlap this one.
+  roina_index_page(first, offset, ptr, n) {
+    const bank = vertexBank;
+    const ranges = 4;
+    if (
+      !gl ||
+      lost ||
+      !bank ||
+      first < 0 ||
+      first > 256 - ranges ||
+      n * 2 !== geoBytes ||
+      offset < 0 ||
+      offset % n ||
+      n > bank.capacity - bank.used - offset
+    )
+      return 0;
+    const base = first - (offset / n) * ranges;
+    if (base < 0 || (bank.pageBase !== undefined && bank.pageBase !== base))
+      return 0;
+    const index = bank.used + offset;
+    const stride = n / ranges;
+    for (let i = 0; i < ranges; i++) {
+      const mesh = meshes.get(first + i);
+      if (mesh && (!mesh.indexed || mesh.offset !== 2 * (index + i * stride)))
+        return 0;
+    }
+    if (!uploadIndices(index, ptr, n)) {
+      for (let i = 0; i < ranges; i++) meshes.delete(first + i);
+      return 0;
+    }
+    bank.pageBase = base;
+    for (let i = 0; i < ranges; i++)
+      indexRange(first + i, index + i * stride, stride);
     return 1;
   },
 

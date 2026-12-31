@@ -32,10 +32,12 @@ def pinned(module):
 def source_set(name):
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
         raise SystemExit("Invalid sample name")
-    sample = SRC / "samples" / ("atlas" if name == "atlas-reference" else name)
+    sample = SRC / "samples" / ("atlas" if name in ("atlas-reference", "atlas-static") else name)
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
     if name == "atlas-reference":
         config["modules"] = [m for m in config["modules"] if m != "clusterlod"]
+    if sample.name == "atlas" and (name == "atlas-static" or "clusterlod" not in config["modules"]):
+        config["modules"] = [m for m in config["modules"] if m != "clusterpages"]
     if config["api"] not in (1, 2):
         raise SystemExit("Unsupported Roina API")
     files = sorted((SRC / "engine").glob("*.blood")) + [HOST / "driver.blood"]
@@ -56,7 +58,10 @@ def source_set(name):
             files.extend(extra)
     files.extend(sorted(sample.glob("*.blood")))
     if sample.name == "atlas":
-        variant = "detail" if "clusterlod" in config["modules"] else "reference"
+        variant = "reference"
+        if "clusterlod" in config["modules"]:
+            files.append(sample / "geometry/detail.blood")
+            variant = "paged" if "clusterpages" in config["modules"] else "fixed"
         files.append(sample / "geometry" / (variant + ".blood"))
     return config, files
 
@@ -90,8 +95,16 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
-    if name == "atlas" and "clusterlod" in config["modules"]:
-        (folder / "atlas-patterns.blood").write_bytes(cook_grid())
+    if name in ("atlas", "atlas-static") and "clusterlod" in config["modules"]:
+        patterns, pages = cook_grid()
+        (folder / "atlas-patterns.blood").write_bytes(patterns)
+        if "clusterpages" in config["modules"]:
+            if len(pages) != 32 * 12288:
+                raise SystemExit("Invalid Atlas geometry pack")
+            (folder / "atlas.rgeo").write_bytes(pages)
+            if native:
+                host = folder / "host.c"
+                host.write_text("#define ROINA_GEO 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
     if "vtlive" in config["modules"]:
         if config.get("texture") != "atlas" or "svt" not in config["modules"]:
             raise SystemExit("Select the svt module and the atlas texture profile for vtlive")
@@ -103,8 +116,8 @@ def stage(folder, name, target):
 
 
 def cook_grid():
-    """Generate static index patterns and per-node geometric error bounds."""
-    return cook("atlas-grid.blood", "clustergrid", "atlas-patterns.blood")
+    """Generate matching topology, node bounds and grouped leaf index pages."""
+    return cook("atlas-grid.blood", "clustergrid", "atlas-patterns.blood", "atlas.rgeo")
 
 
 def cook_atlas():
@@ -114,7 +127,7 @@ def cook_atlas():
     return pack
 
 
-def cook(entry, module, output):
+def cook(entry, module, output, secondary=None):
     """Run the pinned Blood cooker in isolation. Only its output ships."""
     with tempfile.TemporaryDirectory(prefix="roina-cook-") as directory:
         folder = Path(directory)
@@ -126,15 +139,18 @@ def cook(entry, module, output):
         exe = folder / ("cook.exe" if os.name == "nt" else "cook")
         subprocess.run(["blood", "build", "roina.main", "--release", "-o", str(exe)], cwd=folder, check=True)
         subprocess.run([str(exe)], cwd=folder, check=True)
-        return (folder / output).read_bytes()
+        result = (folder / output).read_bytes()
+        return (result, (folder / secondary).read_bytes()) if secondary else result
 
 
-def web_host(pack):
+def web_host(pack, pages=None):
     source = (HOST / "web.js").read_text(encoding="utf-8")
     if pack is None:
         return source
     encoded = base64.b64encode(pack).decode("ascii")
     device = (HOST / "vt.js").read_text(encoding="utf-8")
+    if pages is not None:
+        device = 'const geoEncoded = "' + base64.b64encode(pages).decode("ascii") + '";\n' + device
     for marker, count, value in (("// VT_DEVICE", 1, f'const vtEncoded = "{encoded}";\n' + device),
                                  ("// VT_IMPORTS", 1, "...vtImports,"),
                                  ("// VT_RELEASE", 2, "vtClose();")):
@@ -157,6 +173,7 @@ def build(name, target, test, pack=None):
             return
         if "vtlive" in config["modules"] and pack is None:
             pack = cook_atlas()
+        pages = (folder / "atlas.rgeo").read_bytes() if name == "atlas" and "clusterpages" in config["modules"] else None
         if target == "native":
             dest = ROOT / "dist-native" / name
             dest.mkdir(exist_ok=True, parents=True)
@@ -165,6 +182,10 @@ def build(name, target, test, pack=None):
             shutil.copyfile(NOTICE, dest / "LICENSE-Blood.txt")
             if pack is not None:
                 (dest / "atlas.rsvt").write_bytes(pack)
+            if pages is not None:
+                (dest / "atlas.rgeo").write_bytes(pages)
+            elif name == "atlas":
+                (dest / "atlas.rgeo").unlink(missing_ok=True)
         else:
             out = ROOT / "dist-web" / (name + ".html")
             out.parent.mkdir(exist_ok=True)
@@ -175,7 +196,7 @@ def build(name, target, test, pack=None):
             for key, value in {
                 "TITLE": html.escape(config["title"]),
                 "NOTICE": html.escape(NOTICE.read_text(encoding="utf-8")),
-                "HOST": web_host(pack),
+                "HOST": web_host(pack, pages),
                 "WASM": base64.b64encode(wasm.read_bytes()).decode("ascii"),
             }.items():
                 token = "{{" + key + "}}"

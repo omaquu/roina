@@ -1,0 +1,256 @@
+namespace clusterpages
+
+// One page holds all four siblings. Only the device owns their index bytes.
+// A job occupies its transport lane until finish, even after cancellation.
+@repr(C)
+pub struct Pool {
+    frame: i32 = 0
+    revision: i32 = 0
+    wanted: [i32;16] = [-1;16]
+    count: i32 = 0
+    touched: [i32;32] = [0;32]
+    failed: [i32;32] = [0;32]
+    slots: [i32;16] = [-1;16]
+    locations: [i32;32] = [-1;32]
+    resident: i32 = 0
+    jobs: [i32;2] = [-1;2]
+    tickets: [i32;2] = [0;2]
+    started: [i32;2] = [0;2]
+    cancelled: [i32;2] = [0;2]
+    pending: i32 = 0
+    writing: i32 = -1
+    target: i32 = -1
+    uploads: i32 = 0
+    age: i32 = 0
+    stale: i32 = 0
+    errors: i32 = 0
+    evicted: i32 = 0
+}
+
+pub fn locate(s: Pool, group: i32) -> i32 {
+    if group < 0 || group >= 32 { return -1 }
+    s.locations[group.to_u64()]
+}
+
+// Call before polling. Frame one after a restart means the transport
+// has already cancelled all outstanding reads and the old slots are dead.
+pub fn advance(mut s: Pool, wanted: [i32], frame: i32, revision: i32) -> bool {
+    if wanted.len() > 16 || revision < 1 || frame < 1 ||
+        (frame != 1 && frame <= s.frame) { return false }
+    let seen: [bool;32] = [false;32]
+    for id in wanted {
+        if id < 0 || id >= 32 || seen[id.to_u64()] { return false }
+        seen[id.to_u64()] = true
+    }
+    if frame == 1 { s = Pool {} }
+    s.frame = frame
+    s.uploads = 0
+    s.errors = 0
+    s.evicted = 0
+    s.stale = 0
+    s.age = 0
+    s.count = wanted.len().to_i32()
+    for i in 0u64..wanted.len() {
+        s.wanted[i] = wanted[i]
+        s.touched[wanted[i].to_u64()] = frame
+    }
+    for i in 0u64..2 {
+        let id = s.jobs[i]
+        if id < 0 { continue }
+        s.age = std.num.max(s.age,frame-s.started[i])
+        if revision != s.revision || !seen[id.to_u64()] { s.cancelled[i] = 1 }
+    }
+    s.revision = revision
+    true
+}
+
+// Jobs use independent ticket sequences. A failed submission also goes
+// through finish, so a lane is never silently reassigned.
+pub fn request(mut s: Pool, job: u64) -> i32 {
+    if job >= 2 || s.jobs[job] >= 0 || s.started[job] == s.frame { return -1 }
+    for i in 0u64..s.count.to_u64() {
+        let group = s.wanted[i]
+        let failed = s.failed[group.to_u64()]
+        if locate(s,group) >= 0 || s.jobs[0] == group || s.jobs[1] == group ||
+            (failed > 0 && s.frame-failed < 60) { continue }
+        s.jobs[job] = group
+        s.tickets[job] = if s.tickets[job] == 2147483647 { 1 } else { s.tickets[job]+1 }
+        s.started[job] = s.frame
+        s.cancelled[job] = 0
+        s.pending += 1
+        return group
+    }
+    -1
+}
+
+// The last frame of demand is both an LRU clock and a pin for this frame.
+priv fn victim(s: Pool) -> i32 {
+    let pick = -1i32
+    let oldest = s.frame
+    for i in 0u64..16 {
+        let group = s.slots[i]
+        if group < 0 { return i.to_i32() }
+        let stamp = s.touched[group.to_u64()]
+        if stamp < oldest {
+            oldest = stamp
+            pick = i.to_i32()
+        }
+    }
+    pick
+}
+
+// Consume one completed read. A nonnegative result must be followed
+// immediately by an upload and publish, before another completion.
+pub fn finish(mut s: Pool, job: u64, ok: bool) -> i32 {
+    if job >= 2 || s.jobs[job] < 0 || s.writing >= 0 { return -1 }
+    let group = s.jobs[job]
+    s.jobs[job] = -1
+    s.pending -= 1
+    if s.cancelled[job] != 0 {
+        s.stale += 1
+        return -1
+    }
+    if !ok {
+        s.failed[group.to_u64()] = s.frame
+        s.errors += 1
+        return -1
+    }
+    let slot = victim(s)
+    if slot < 0 { return -1 }
+    let i = slot.to_u64()
+    let old = s.slots[i]
+    if old >= 0 {
+        s.locations[old.to_u64()] = -1
+        s.slots[i] = -1
+        s.resident -= 1
+        s.evicted += 1
+    }
+    s.writing = group
+    s.target = slot
+    slot
+}
+
+pub fn publish(mut s: Pool, group: i32, slot: i32, ok: bool) {
+    if group < 0 || group != s.writing || slot != s.target { return }
+    s.writing = -1
+    s.target = -1
+    if !ok {
+        s.failed[group.to_u64()] = s.frame
+        s.errors += 1
+        return
+    }
+    s.slots[slot.to_u64()] = group
+    s.locations[group.to_u64()] = slot
+    s.resident += 1
+    s.uploads += 1
+}
+
+test "reject invalid priorities without losing a live ticket" {
+    let s = Pool {}
+    assert advance(mut s,[31,0],1,1)
+    assert request(mut s,0) == 31
+    assert request(mut s,0) == -1 && request(mut s,2) == -1
+    assert !advance(mut s,[31,31],2,1) && !advance(mut s,[32],2,1)
+    assert !advance(mut s,[-1],2,1) && !advance(mut s,[0;17],2,1)
+    assert !advance(mut s,[],2,0) && !advance(mut s,[],0,1)
+    assert s.frame == 1 && s.pending == 1 && s.jobs[0] == 31
+    assert request(mut s,1) == 0 && s.jobs[1] == 0
+    assert locate(s,-1) == -1 && locate(s,32) == -1
+    assert finish(mut s,2,true) == -1 && s.pending == 2
+}
+
+test "a reversal cannot revive obsolete reads even when priorities return" {
+    let s = Pool {}
+    assert advance(mut s,[1,2],1,1)
+    assert request(mut s,0) == 1 && request(mut s,1) == 2
+    let ticket = s.tickets[0]
+    assert advance(mut s,[2],2,1)
+    assert advance(mut s,[1,2],3,1)
+    assert s.pending == 2 && s.age == 2 && request(mut s,0) == -1
+    assert finish(mut s,0,true) == -1 && s.stale == 1
+    assert request(mut s,0) == 1 && s.tickets[0] != ticket
+    assert advance(mut s,[1,2],4,2) && s.age == 3
+    assert finish(mut s,1,true) == -1 && finish(mut s,0,true) == -1
+    assert s.stale == 2 && s.resident == 0 && s.pending == 0 && s.uploads == 0
+    assert request(mut s,1) == 1
+    assert advance(mut s,[],1,1)
+    assert s.resident == 0 && s.pending == 0 && s.stale == 0 && s.age == 0
+    assert finish(mut s,1,true) == -1
+}
+
+test "full demand settles without churn and failed uploads invalidate only the victim" {
+    let s = Pool {}
+    let all: [i32;16] = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+    for frame in 1i32..11 {
+        assert advance(mut s,all,frame,1)
+        for j in 0u64..2 {
+            let group = s.jobs[j]
+            if group >= 0 {
+                let slot = finish(mut s,j,true)
+                assert slot == group
+                publish(mut s,group,slot,true)
+            }
+            let next = request(mut s,j)
+            assert next == if frame < 9 { 2*(frame-1)+j.to_i32() } else { -1 }
+        }
+        assert s.evicted == 0
+    }
+    assert s.resident == 16 && s.pending == 0 && s.uploads == 0
+    assert advance(mut s,[1],11,1)
+    assert advance(mut s,[16,17,0],12,1)
+    assert request(mut s,0) == 16 && request(mut s,1) == 17
+    assert advance(mut s,[16,17,0],13,1)
+    assert finish(mut s,0,false) == -1 && s.resident == 16
+    let pick = finish(mut s,1,true)
+    assert pick == 2 && locate(s,2) == -1 && locate(s,17) == -1
+    publish(mut s,17,pick,false)
+    assert s.errors == 2 && s.resident == 15 && s.evicted == 1
+    assert locate(s,0) == 0 && locate(s,1) == 1 && s.slots[2] == -1
+    assert advance(mut s,[16,17,18],72,1)
+    assert request(mut s,0) == 18 && request(mut s,1) == -1
+    assert advance(mut s,[16,17,18],73,1)
+    assert request(mut s,1) == 16
+    assert finish(mut s,0,true) == 2
+    publish(mut s,18,2,true)
+    assert locate(s,18) == 2 && s.resident == 16
+}
+
+test "partial reads and changing demand never alias physical pages" (seed: u64) {
+    let s = Pool {}
+    let x = seed
+    for frame in 1i32..129 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1)
+        let wanted: [i32;16] = [0;16]
+        let origin = (x>>32).to_u32()%32
+        let count = 1+((x>>40)%16)
+        for k in 0u64..count { wanted[k] = (origin.to_i32()+3*k.to_i32())%32 }
+        assert advance(mut s,wanted[0..count],frame,1+frame/23)
+        for j in 0u64..2 {
+            let group = s.jobs[j]
+            let flags = (x>>(48+j*8))&255
+            if group >= 0 && flags%4 != 0 {
+                let slot = finish(mut s,j,flags%13 != 0)
+                if slot >= 0 {
+                    assert s.touched[group.to_u64()] == frame
+                    assert locate(s,group) == -1 && s.slots[slot.to_u64()] == -1
+                    publish(mut s,group,slot,flags%11 != 0)
+                }
+            }
+            let next = request(mut s,j)
+            if next >= 0 { assert locate(s,next) == -1 && s.tickets[j] > 0 }
+        }
+        let resident = 0i32
+        for id in 0i32..32 {
+            let slot = locate(s,id)
+            if slot >= 0 {
+                assert s.slots[slot.to_u64()] == id
+                resident += 1
+            }
+        }
+        for i in 0u64..16 {
+            if s.slots[i] >= 0 { assert locate(s,s.slots[i]) == i.to_i32() }
+        }
+        assert resident == s.resident && resident <= 16 && s.uploads <= 2
+        assert s.pending >= 0 && s.pending <= 2 && (s.jobs[0] < 0 || s.jobs[0] != s.jobs[1])
+    }
+}

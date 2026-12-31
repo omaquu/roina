@@ -1,12 +1,12 @@
 # Atlas · Glacial Reach
 
-Atlas tests [hierarchical terrain detail](#hierarchical-terrain) and the [Blood virtual texture system](BLOOD-SVT.md) together. Download the [export artifacts](BLOOD.md#get-the-builds) for this branch. Open `atlas.html` offline, or extract the desktop client and run Roina inside the atlas folder. Keep `atlas.rsvt` beside the executable.
+Atlas tests [hierarchical terrain detail](#hierarchical-terrain) and the [Blood virtual texture system](BLOOD-SVT.md) together. Download the [export artifacts](BLOOD.md#get-the-builds) for this branch. Open `atlas.html` offline, or extract the desktop client and run Roina inside the atlas folder. Keep both `atlas.rsvt` and `atlas.rgeo` beside the executable.
 
 Pan with **WASD** or the arrow keys. Press **C** for close, map and survey views. Move across the middle of the archipelago to cross the UDIM boundary. The upper right shows occupied texture slots. **P** or **Space** pauses movement while loading continues. **R** resets the scene and cache. **Escape** exits. Missing desktop data leaves the relief material visible and shows **ASSET OFFLINE**. Replace the pack and reset to try again.
 
 ## Hierarchical terrain
 
-The [Blood grid cooker](../tools/atlas-grid.blood) processes the same 257 × 129 height field as the client. It generates three local index patterns, 40 error bounds and 168 height bounds during the build. No geometry files are required at launch. All meshes reference one vertex buffer. Every boundary retains the source positions and normals at half-metre intervals, including a coarse edge facing several finer neighbours. The [simplifier](../native/modules/clustergrid/grid.blood) checks the vertical error at dense vertices and where simplified edges cross dense triangle edges. At those intersections the largest difference can exceed the error at the vertices alone.
+The [Blood grid cooker](../tools/atlas-grid.blood) processes the same 257 × 129 height field as the client. It generates three local index patterns, 40 error bounds and 168 height bounds during the build. All meshes reference one vertex buffer. The default client requests high-detail indices during play. Every boundary retains the source positions and normals at half-metre intervals, including a coarse edge facing several finer neighbours. The [simplifier](../native/modules/clustergrid/grid.blood) checks the vertical error at dense vertices and where simplified edges cross dense triangle edges. At those intersections the largest difference can exceed the error at the vertices alone.
 
 | Level | Patches | Side | Interior step | Triangles per patch |
 |---|---:|---:|---:|---:|
@@ -18,7 +18,28 @@ The [selector](../native/modules/clusterlod/cut.blood) accepts a forest of up to
 
 [Atlas](../native/samples/atlas/geometry/detail.blood) starts with complete visible root coverage. It prioritizes the greatest projected vertical error at the front of the sphere. The 3 px tolerance is a refinement target subject to the 14,336 triangle and 32 patch limits per pass. The selector replaces a parent with its visible children only when all four are ready. The root must be available. The chosen IDs feed both the main view and the feedback pass, including during fallback. These choices do not affect movement, simulation time or the texture scheduler.
 
-The device owns one immutable 33,153-vertex bank and space for 268,800 unsigned 16-bit indices. An index of 65535 is reserved. The GPU terrain payload is 1,863,720 bytes, including all three levels. The original 32-patch control uses 7,864,320 bytes. The byte counts exclude other meshes, driver metadata and CPU staging. A released indexed mesh loses its ID. Its range remains reserved until device teardown. The current client uploads geometry once at startup. Runtime geometry paging and occlusion queries remain future work.
+## Geometry pages
+
+The [Blood page pool](../native/modules/clusterpages/pool.blood) tracks logical groups, outstanding reads, protected slots and retry times. The [Atlas loader](../native/samples/atlas/geometry/paged.blood) uses the same camera, projected error order and triangle budget as the preloaded control. It asks for the first 16 leaf groups in the selector’s split order. The page number is the intermediate node ID minus eight. All four siblings enter one slot in a single upload. When a group is missing, Blood selects again using the ready groups. This rechecks the budget even if a clipped parent costs more triangles than its visible child. Above 16 wanted groups, the least urgent refinements can remain at parent detail.
+
+| Terrain payload | Bytes |
+|---|---:|
+| 33,153 shared vertices | 1,326,120 |
+| Eight root and 32 intermediate index lists | 144,384 |
+| Initial GPU upload, excluding the sky | 1,470,504 |
+| 16 reusable sibling slots | 196,608 |
+| Total reserved for terrain | 1,667,112 |
+| All tiers preloaded with `atlas-static` | 1,863,720 |
+| Flat control with `atlas-reference` | 7,864,320 |
+
+The device reserves a contiguous index buffer after creating the shared vertex bank. A successful page write seals the static prefix. Dynamic mesh IDs 43–106 refer to four ranges per slot. The logical leaf ID stays independent of that physical location. No per-page allocation or compaction is required on the GPU. These figures exclude sky, UI, textures, temporary CPU storage and driver overhead. The full vertex bank remains resident.
+
+### Pack and lifetime
+
+- The [cooker](../tools/atlas-grid.blood) writes a raw 393,216-byte `atlas.rgeo` alongside a matching checksum table in the compiled client. Group `g` begins at byte `g * 12288` for `0 <= g < 32`. Each group covers a 16 m square. Its four 8 m children follow row-major order. Each child has 1,536 little-endian unsigned 16-bit indices. Blood verifies the length, per-page FNV-1a checksum and vertex bounds. The checksum detects accidental damage and misplaced groups. It provides no authenticity guarantee.
+- The owner reserves two read tickets alongside the four texture tickets. Desktop shares one background SDL reader across both assets. HTML embeds both source packs and reads slices of immutable Blobs. The entire offline source remains in memory. Up to two geometry pages (24,576 bytes) can arrive per presentation. No GPU handle or borrowed Blood slice crosses an asynchronous boundary.
+- The pool protects current demand and replaces the least recently wanted unprotected slot. A superseded or unneeded ticket drains without publication, even after a rapid reversal. A failed GPU write invalidates the slot. Failed reads and writes retry after 60 frames. An absent geometry pack leaves the coarse terrain usable. After replacing a missing desktop pack, press **R** to reopen both files. Reset and device loss invalidate outstanding work.
+- The `clusterpages` module supplies the pure residency and decoding functions. It can be staged without Atlas, a filesystem or a display. For the Atlas transport, enable `clusterlod`, `clusterpages`, `svt` and `vtlive` in the sample manifest. Disable `clusterpages` for the preloaded control. Removing `clusterlod` also disables Atlas paging.
 
 Desktop OpenGL batches the visible ranges with `glMultiDrawElements`. WebGL 2 uses `WEBGL_multi_draw` when available and otherwise draws each selected range in order. A grouped pass is one API call even when the device processes many subdraws. The profiler counts API calls in `frame.draws`. A `geometry` row records logical patches in `draws`, selected triangles per pass, per-tier counts, ordered selection checksum, successful payload bytes and total allocated bytes. The frame counter in these rows resets with the scene.
 
@@ -55,6 +76,8 @@ Use the [pinned compiler and dependencies](BLOOD.md#build-from-source) and Playw
 BLOOD_THREADS=1 python3 tools/blood.py test atlas
 BLOOD_THREADS=4 python3 tools/blood.py test atlas
 BLOOD_THREADS=4 python3 tools/blood.py build atlas both
+python3 tools/blood.py test atlas-static
+python3 tools/blood.py build atlas-static both
 python3 tools/blood.py test atlas-reference
 python3 tools/blood.py build atlas-reference both
 dist-native/atlas/Roina --self-test
@@ -62,8 +85,8 @@ BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
 node tools/qa-blood-atlas.mjs
 ```
 
-Use `atlas-reference` to build the flat control separately. Omitting `clusterlod` from the Atlas manifest also switches to the [flat renderer](../native/samples/atlas/geometry/reference.blood) and skips the grid cooker. Keep the module enabled for the comparison suite. Both variants use the same texture bytes, camera tape and simulation. The workflow retains only the main Atlas export in the downloads.
+Build `atlas-static` to measure the cost of paging against the same three levels of detail. Use `atlas-reference` for the flat control. Omitting `clusterlod` from the Atlas manifest also switches to the [flat renderer](../native/samples/atlas/geometry/reference.blood) and skips the grid cooker. Keep the module enabled for the comparison suite. All three variants use the same texture bytes, camera tape and simulation. The workflow retains only the main Atlas export in the downloads.
 
-The [desktop test](../tools/qa-blood-atlas.py) compares serial and pooled packs byte for byte, starts from another directory, runs the recorded route with and without profiling and exercises missing and truncated files. The [offline test](../tools/qa-blood-atlas.mjs) compares the embedded bytes, every patch count and final simulation state with desktop. It also delays reads, reverses direction, changes the viewport, forces eviction and short reads, rejects the entire middle level, disables multi-draw, loses the WebGL context and restarts. It compares actual main and feedback index ranges on both draw paths.
+The [desktop test](../tools/qa-blood-atlas.py) compares serial and pooled packs byte for byte, starts from another directory, runs the recorded route with and without profiling and exercises missing, truncated and misplaced pages. The [offline test](../tools/qa-blood-atlas.mjs) compares the embedded bytes, target selections and final simulation state with desktop. Both checks compare each settled selection against the matching preloaded frame. The timing of individual reads may differ. It also delays reads, reverses direction, changes the viewport, forces eviction and short reads, rejects the entire middle level, disables multi-draw, loses the WebGL context and restarts. It compares actual main and feedback index ranges on both draw paths.
 
 Inspect `checks/profiles/atlas-*.jsonl` and `checks/atlas.png`. The [profiler](PROFILER.md) records frame times, p95 and p99. Each `svt` row precedes its frame row. Its frame number and revision restart on scene reset. A feedback row counts distinct visible pages, misses, misses with a resident ancestor and uncovered misses before new uploads. Pending includes the initial header. Resident bytes count occupied slots. Upload bytes in the SVT row cover only tile pixels. The general frame counters also include other uploads and feedback draws. The scheduling of I/O can vary without affecting simulation.

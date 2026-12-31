@@ -27,6 +27,8 @@ A possible 60 Hz target is 16.67 ms per presented frame on a named reference mac
 
 ## Spatial module contracts
 
+[R-017](ATLAS.md#geometry-pages) streams groups of four sibling index lists. The Blood pool reserves two transport lanes and manages 16 reusable slots. Roots, intermediate ranges and vertices stay resident. The owner validates a complete group before replacing a slot and publishes its logical mapping only on a successful device write. The geometry and texture paths share one reset lifetime. The preloaded build remains available as `atlas-static`.
+
 [R-016](ATLAS.md#hierarchical-terrain) adds offline grid simplification and a reusable Blood hierarchy selector. Each visible root is refined by projected error only when all four children are resident and both limits permit the change. Atlas uploads one shared vertex bank and 16-bit element ranges. The owner submits the same selection for colour and SVT feedback. The GL and WebGL drivers batch ranges where supported. The original flat build is available as `atlas-reference`.
 
 [R-015 Atlas](ATLAS.md) adds an optional packed texture profile, a shared list of culled mesh IDs for multiple passes and a ticketed byte-range interface. Blood owns selection, stale reply checks and per-frame GPU budgets. A client opts in with svt, vtlive and the atlas texture profile. The platform holds a single device cache per active client. The scene keeps flat IDs and counters. No device handle crosses the scene ABI.

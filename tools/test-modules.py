@@ -33,7 +33,8 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         catalog = json.loads(run.stdout)
         # Stateless spatial queries have their own source isolation checks.
-        for name, kernel in (("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut")):
+        for name, kernel in (("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
+                             ("clusterpages", "pool")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
             with tempfile.TemporaryDirectory() as directory:
@@ -44,6 +45,10 @@ class HeadlessModules(unittest.TestCase):
                     files.add("frame.blood")
                     self.assertEqual((dest / "frame.blood").read_bytes(),
                                      (blood.SRC / "engine/frame.blood").read_bytes())
+                if name == "clusterpages":
+                    files.add("indices.blood")
+                    self.assertEqual((dest / "indices.blood").read_bytes(),
+                                     (blood.SRC / "modules/clusterpages/indices.blood").read_bytes())
                 self.assertEqual({p.name for p in dest.iterdir()}, files)
                 self.assertEqual((dest / (kernel + ".blood")).read_bytes(),
                                  (blood.ROOT / spec["source"]).read_bytes())
@@ -80,6 +85,23 @@ class HeadlessModules(unittest.TestCase):
             with self.subTest(**options):
                 self.assertEqual(self.invoke("clusterlod", **options), parent)
 
+    def test_clusterpages_priorities_and_limits(self):
+        self.assertEqual(self.invoke("clusterpages"),
+                         dict(missing=2, retained=1, first=2, second=3, minimum_frames=1, bytes=24576))
+        for resident, wanted, priority, expected in (
+            (0, 0, 0, (0, 0, -1, -1, 0)),
+            (0, 0x80000005, 31, (3, 0, 31, 0, 2)),
+            (0x80000000, 0x80000001, 31, (1, 1, 0, -1, 1)),
+            (0xffff, 0xffff, 9, (0, 16, -1, -1, 0)),
+            (0xffff, 0xffff0000, 31, (16, 0, 31, 16, 8)),
+        ):
+            with self.subTest(resident=resident, wanted=wanted, priority=priority):
+                result = self.invoke("clusterpages", resident_mask=resident, wanted_mask=wanted,
+                                     priority=priority)
+                missing, retained, first, second, frames = expected
+                self.assertEqual(result, dict(missing=missing, retained=retained, first=first,
+                                              second=second, minimum_frames=frames, bytes=missing * 12288))
+
     def test_bad_pin_blocks_sand_before_staging(self):
         with tempfile.TemporaryDirectory() as directory:
             dest = Path(directory)
@@ -99,6 +121,9 @@ class HeadlessModules(unittest.TestCase):
                 ("clusterlod", {"distance_m": 15}), ("clusterlod", {"height": 720.5}),
                 ("clusterlod", {"budget": 575}), ("clusterlod", {"missing_child": 2}),
                 ("clusterlod", {"tolerance_px": 0}), ("clusterlod", {"error_m": math.nan}),
+                ("clusterpages", {"resident_mask": -1}), ("clusterpages", {"wanted_mask": 2**32}),
+                ("clusterpages", {"resident_mask": 0x1ffff}), ("clusterpages", {"wanted_mask": 0xffffffff}),
+                ("clusterpages", {"priority": 32}), ("clusterpages", {"priority": True}),
                 ("stream", {"previous_z": -2048}), ("stream", {"previous_x": 2048}),
                 ("stream", {"x": -2048}), ("stream", {"z": 1.5}),
                 ("stream", {"uploads": 0}), ("stream", {"uploads": True}),
