@@ -1,0 +1,4 @@
+namespace roina
+
+// Trace collection also works in a project without the optional HUD shader.
+pub fn draw_profile(mut p: Profiler, width: i32, height: i32) -> bool { true }

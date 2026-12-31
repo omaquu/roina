@@ -1,0 +1,58 @@
+# Blood frame profiler and replay
+
+The [Blood runtime](../native/engine/runtime.blood) can time any of the four [test clients](BLOOD.md#test-clients). Timing is off by default. Choose a build from a single commit. For an automated comparison keep the machine, renderer, driver, drawable size, power settings and build options fixed. Record these alongside each trace.
+
+## Run a measurement
+
+**Offline HTML** — open sand.html, then press Escape. Select **Profile live**, play and press Escape again to **Save trace**. Choose **Run benchmark** for a short repeatable run. Save the resulting roina-profile.jsonl before restarting. The same controls work with the other three HTML files. Direct links use `?profile`, `?benchmark` or `?replay`. The browser keeps startup plus the newest rows, up to 602 rows total, also available via `window.roinaProfile.rows`. A restart starts a new trace.
+
+**Native** — run from an extracted client directory. On Windows use Roina.exe in place of ./Roina. These examples use a POSIX shell.
+
+```sh
+./Roina --profile > live.jsonl
+BLOOD_THREADS=1 ./Roina --benchmark > serial.jsonl
+BLOOD_THREADS=4 ./Roina --benchmark > pool.jsonl
+BLOOD_THREADS=4 ./Roina --replay > control.jsonl
+```
+
+On Windows, run `Roina.exe --benchmark > trace.jsonl` in Command Prompt. Set `BLOOD_THREADS` in the process environment before launch to choose the pool width. A normal launch needs no flags. The profiler uses stdout for JSON Lines.
+
+In **live mode** the optional [Blood HUD](../native/modules/hud/profile_view.blood) shows CPU times in microseconds, recent frame history against the 60 Hz budget, the latest GPU sample or N/A and the most recent accepted job batch. It refreshes every 12 frames when space allows. It uses mesh 255 and its rendering costs count towards the measurements. Omitting the hud module retains the trace.
+
+**Benchmark** and **replay** run the same [logical action recording](../native/engine/profiler.blood) through ordinary edge handling. There are 96 presented frames, 90 simulation ticks at 60 Hz, a view change and a final pause to settle pending terrain. Benchmark includes timing and omits the profiler HUD. Replay writes only the final result. Compare ticks, metric, paused and view first. Compare geometry separately because a gameplay metric cannot detect a bad upload. This short recording is a correctness and regression tool. Repeat longer runs on the target hardware before making performance claims.
+
+## Read the trace
+
+Times ending in `_us` are integer microseconds. Browser clock precision may produce short intervals of zero. Durations overlap.
+
+| Row or field | Interpretation |
+|---|---|
+| startup | Frame 0. Device opening and scene setup plus browser job preparation (`prepare_us`). Excludes executable loading and browser WASM compilation. |
+| frame | Increasing ID across scene resets. `interval_us` is the supplied wall interval. Replay advances at a fixed step regardless of the interval. |
+| total_us | CPU wall time for the frame through presentation and counter collection. Excludes trace formatting and writing. Native swap may wait for sync. Browser presentation can return before display. |
+| steps, ticks, tick_us | Number of fixed updates in this frame, cumulative simulation ticks since reset and time in simulation including mixing. A frame can run 0–15 updates. |
+| draw_us, present_us | Scene work including any synchronous meshing, uploads and command submission, followed by time spent presenting. |
+| upload_bytes, upload_us, draws | Successful vertex buffer uploads, CPU time spent uploading and draw call count. |
+| gpu_timer, gpu_us, gpu_frame | Timer support and an asynchronous result for an **earlier** frame. Pair by gpu_frame. Both result fields are null when unavailable, pending or invalid. |
+| backend, jobs | Accepted CPU work for this sample. `none`, `serial`, `pool` or `web`. Sand builds one full mesh serially or eight bands in parallel. Probe builds nine chunks during startup. |
+| pool_width, lanes | Blood pool capacity and useful lane capacity for the batch. Each WASM instance has one lane. Browser workers are counted separately in lanes. Use OS tracing to check actual thread usage. |
+| jobs_us, dispatch_us | Native and local jobs include execution through the ordered join. Separate native dispatch time is unavailable. Web jobs measure submission to final response and report dispatch separately. They can span frames and exceed total_us. |
+| buffered_bytes | Accepted result payload for the batch. Excludes snapshots, temporary allocations, rejected work and graphics memory. |
+| summary | Up to 120 frames ending at `end`. Nearest-rank p50, p95 and p99 of total_us exclude startup. The first window includes startup payload in peak_buffered_bytes, the largest single accepted batch. A partial window flushes on normal exit. |
+| result | Final simulation state for replay or benchmark. |
+
+Both graphics backends cap outstanding measurements at four. [Desktop](../native/platform/host.c) uses pairs of GL timestamps. [WebGL](../native/platform/web.js) checks EXT_disjoint_timer_query_webgl2 and rejects disjoint measurements. Read only completed queries. A missed measurement leaves a gap. The range begins with rendering and ends before swap. Escaping or losing the context can discard pending measurements.
+
+## Repeat the checks
+
+After building all four clients as described in [the export guide](BLOOD.md#evidence-and-regression-checks), use the commands below. Native graphics checks need a display or Xvfb with GL support. The [workflow](../.github/workflows/blood.yml) also runs the desktop timer test and stores JSONL traces and a live screenshot in roina-profiles.
+
+```sh
+python3 tools/qa-terrain.py
+python3 tools/qa-profile.py
+node tools/qa-blood-live.mjs
+node tools/qa-profile-web.mjs
+node tools/qa-profile-browser.mjs
+```
+
+The Linux terrain check compares full vertex bytes at four simulated times and records thread IDs. The browser checks exercise successful workers, rejected and stale batches, a stalled worker, reset, pause, context loss and cleanup. The timer test uses controlled delayed and disjoint results so it runs even when the real browser lacks timer support.

@@ -51,6 +51,16 @@
 #define DECLARE(result, name, args) static result (APIENTRY *p##name) args;
 GL_PROCS(DECLARE)
 
+// Keep optional profiling symbols out of the mandatory GL loader.
+#define TIMER_PROCS(X) \
+    X(void, GetQueryiv, (GLenum, GLenum, GLint *)) \
+    X(void, GenQueries, (GLsizei, GLuint *)) \
+    X(void, DeleteQueries, (GLsizei, const GLuint *)) \
+    X(void, QueryCounter, (GLuint, GLenum)) \
+    X(void, GetQueryObjectiv, (GLuint, GLenum, GLint *)) \
+    X(void, GetQueryObjectui64v, (GLuint, GLenum, GLuint64 *))
+TIMER_PROCS(DECLARE)
+
 static int load_gl(void) {
 #define LOAD(result, name, args) \
     p##name = (result (APIENTRY *) args) SDL_GL_GetProcAddress("gl" #name); \
@@ -60,7 +70,17 @@ static int load_gl(void) {
     return 1;
 }
 
-enum { MESH_LIMIT = 256, FRAME_FLOATS = 48 };
+enum { MESH_LIMIT = 256, FRAME_FLOATS = 48, QUERY_SLOTS = 4 };
+typedef struct {
+    int active, checked, supported, recording;
+    int32_t frame;
+    uint64_t bytes, draws;
+    double upload_seconds;
+    GLuint queries[2*QUERY_SLOTS];
+    int32_t labels[QUERY_SLOTS];
+    int head, count;
+} Profile;
+
 static struct {
     SDL_Window *window;
     SDL_GLContext context;
@@ -69,6 +89,7 @@ static struct {
     int pad_init, audio_tried;
     GLint model;
     struct { GLuint vao, vbo; GLsizei count; } mesh[MESH_LIMIT];
+    Profile profile;
 } host;
 
 static int gl_ok(const char *operation) {
@@ -76,6 +97,97 @@ static int gl_ok(const char *operation) {
     if (error == GL_NO_ERROR) return 1;
     fprintf(stderr, "OpenGL %s failed (0x%x)\n", operation, error);
     return 0;
+}
+
+static int init_timers(void) {
+#define LOAD_TIMER(result, name, args) \
+    p##name = (result (APIENTRY *) args) SDL_GL_GetProcAddress("gl" #name); \
+    if (!p##name) return 0;
+    TIMER_PROCS(LOAD_TIMER)
+#undef LOAD_TIMER
+    GLint bits = 0;
+    pGetQueryiv(GL_TIMESTAMP, GL_QUERY_COUNTER_BITS, &bits);
+    if (!gl_ok("timestamp support") || bits <= 0) return 0;
+    pGenQueries(2*QUERY_SLOTS, host.profile.queries);
+    return gl_ok("timestamp allocation");
+}
+
+void roina_profile_begin(int32_t frame) {
+    if (!host.context) return;
+    Profile *p = &host.profile;
+    if (p->supported && frame <= p->frame) {
+        // A new trace in the same context must not inherit old samples.
+        pDeleteQueries(2*QUERY_SLOTS, p->queries);
+        memset(p, 0, sizeof *p);
+    }
+    if (!p->checked) {
+        p->checked = 1;
+        p->supported = init_timers();
+    }
+    p->frame = frame;
+    p->bytes = p->draws = 0;
+    p->upload_seconds = 0;
+    p->active = 1;
+    p->recording = 0;
+}
+
+// GPU interval runs from frame setup to the last draw, excluding swap.
+// Skip a sample on saturation. Never overwrite an unread timestamp pair.
+static void start_timer(Profile *p) {
+    if (!p->supported || p->frame <= 0 || p->recording || p->count == QUERY_SLOTS) return;
+    int slot = (p->head + p->count) % QUERY_SLOTS;
+    p->labels[slot] = p->frame;
+    pQueryCounter(p->queries[2*slot], GL_TIMESTAMP);
+    p->recording = 1;
+}
+
+static void stop_timer(Profile *p) {
+    if (!p->recording) return;
+    int slot = (p->head + p->count) % QUERY_SLOTS;
+    pQueryCounter(p->queries[2*slot+1], GL_TIMESTAMP);
+    p->recording = 0;
+    ++p->count;
+}
+
+void roina_profile_end(double *stats, size_t n) {
+    Profile *p = &host.profile;
+    stop_timer(p);
+    int active = p->active;
+    p->active = 0;
+    if (!stats) return;
+    for (size_t i = 0; i < n; ++i) stats[i] = (i == 3 || i == 4) ? -1 : 0;
+    if (!active || n < 6) return;
+    stats[0] = (double)p->bytes;
+    stats[1] = p->upload_seconds;
+    stats[2] = (double)p->draws;
+    stats[5] = p->supported;
+    if (!p->count || p->labels[p->head] == p->frame) return;
+    const GLuint *pair = &p->queries[2*p->head];
+    GLint ready = 0;
+    pGetQueryObjectiv(pair[1], GL_QUERY_RESULT_AVAILABLE, &ready);
+    if (!ready) return;
+    pGetQueryObjectiv(pair[0], GL_QUERY_RESULT_AVAILABLE, &ready);
+    if (!ready) return;
+    GLuint64 start = 0, end = 0;
+    pGetQueryObjectui64v(pair[0], GL_QUERY_RESULT, &start);
+    pGetQueryObjectui64v(pair[1], GL_QUERY_RESULT, &end);
+    if (end >= start) {
+        stats[3] = (double)(end - start) * 1e-9;
+        stats[4] = p->labels[p->head];
+    }
+    p->head = (p->head + 1) % QUERY_SLOTS;
+    --p->count;
+}
+
+void roina_trace(const uint8_t *data, size_t n) {
+    if (!data || !n) return;
+    fwrite(data, 1, n, stdout);
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+
+double roina_now(void) {
+    return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
 }
 
 static GLuint compile(GLenum type, const uint8_t *bytes, size_t n) {
@@ -137,6 +249,7 @@ static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) 
 void roina_close(void) {
     if (host.audio) SDL_CloseAudioDevice(host.audio);
     if (host.pad) SDL_GameControllerClose(host.pad);
+    if (host.profile.supported) pDeleteQueries(2*QUERY_SLOTS, host.profile.queries);
     // All GL resources, including partial uploads, are private to this context.
     if (host.context) SDL_GL_DeleteContext(host.context);
     if (host.window) SDL_DestroyWindow(host.window);
@@ -176,6 +289,7 @@ fail:
 int32_t roina_mesh(int32_t id, const float *data, size_t n) {
     if (!host.context || id < 0 || id >= MESH_LIMIT || !data || !n || n % 30 ||
         n > PTRDIFF_MAX / sizeof(float) || n / 10 > INT_MAX) return 0;
+    double start = host.profile.active ? roina_now() : 0;
     if (!host.mesh[id].vao) {
         pGenVertexArrays(1, &host.mesh[id].vao);
         pGenBuffers(1, &host.mesh[id].vbo);
@@ -189,11 +303,16 @@ int32_t roina_mesh(int32_t id, const float *data, size_t n) {
             10 * sizeof(float), (const void *)(uintptr_t)(i * 3 * sizeof(float)));
     }
     host.mesh[id].count = gl_ok("upload") ? (GLsizei)(n / 10) : 0;
+    if (host.profile.active) {
+        host.profile.upload_seconds += roina_now() - start;
+        if (host.mesh[id].count) host.profile.bytes += n * sizeof(float);
+    }
     return host.mesh[id].count > 0;
 }
 
 void roina_begin(const float *frame, size_t n) {
     if (!host.context || !frame || n != FRAME_FLOATS) return;
+    if (host.profile.active) start_timer(&host.profile);
     int w, h;
     SDL_GL_GetDrawableSize(host.window, &w, &h);
     pViewport(0, 0, w, h);
@@ -206,14 +325,12 @@ void roina_draw(int32_t id, const float *model, size_t n) {
     pUniformMatrix4fv(host.model, 1, GL_FALSE, model);
     pBindVertexArray(host.mesh[id].vao);
     pDrawArrays(GL_TRIANGLES, 0, host.mesh[id].count);
+    if (host.profile.active) ++host.profile.draws;
 }
 
 void roina_present(void) {
+    if (host.profile.active) stop_timer(&host.profile);
     if (host.context) SDL_GL_SwapWindow(host.window);
-}
-
-double roina_now(void) {
-    return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
 }
 
 // SDL copies the slice before returning. Never back up more than 250 ms.
@@ -362,3 +479,9 @@ int32_t roina_capture(void) {
 int32_t roina_job_result(const float *data, size_t n) { (void)data; (void)n; return 0; }
 int32_t roina_job_size(void) { return 0; }
 int32_t roina_job_read(float *data, size_t n) { (void)data; (void)n; return 0; }
+int32_t roina_live_submit(int32_t revision, int32_t count, const int32_t *data, size_t n) {
+    (void)revision; (void)count; (void)data; (void)n;
+    return 0;
+}
+int32_t roina_live_poll(int32_t revision) { (void)revision; return 0; }
+void roina_live_cancel(void) {}

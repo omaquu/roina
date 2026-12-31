@@ -1,0 +1,12 @@
+namespace roina
+
+// Existing API 1 clients retain their original hooks. They expose frame,
+// GPU and upload counters. Only API 2 reports user job payloads.
+// Keep Tasks here for API 1 setups that use the original startup pool.
+pub fn profiled_setup(mut work: Work) -> bool needs { Host, std.tasks.Tasks } {
+    game_setup()
+}
+
+pub fn profiled_draw(mut scene: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host } {
+    game_draw(mut scene,width,height,paused,view)
+}

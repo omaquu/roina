@@ -147,9 +147,18 @@ priv fn island() -> Vec<f32> needs { std.tasks.Tasks } {
 // serial parity fixture below catches topology changes when editing the map.
 priv const ISLAND_WORDS: i32 = 7270 * 60
 
-pub fn game_setup() -> bool needs { Host, std.tasks.Tasks } {
+pub fn profiled_setup(mut work: Work) -> bool needs { Host, std.tasks.Tasks } {
     let mesh = read_job_batch(ISLAND_WORDS, ISLAND_WORDS)
-    if !valid_island(mesh) { mesh = island() }
+    if !valid_island(mesh) {
+        let start = if work.enabled != 0 { Host.now() } else { 0.0 }
+        mesh = island()
+        if work.enabled != 0 {
+            work.duration = Host.now() - start
+            work.backend = if std.tasks.Tasks.width() > 1 { 2 } else { 1 }
+        }
+    } else { work.backend = 3 }
+    work.jobs = 9
+    work.buffered = ISLAND_WORDS * 4
     Host.mesh(0, mesh) == 1 && Host.mesh(1, sky_cube()) == 1
 }
 
@@ -240,7 +249,7 @@ priv fn probe_hud(width: i32, height: i32, paused: i32) -> Vec<f32> {
     h.vertices
 }
 
-pub fn game_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32) -> bool needs { Host } {
+pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host } {
     let pitch = if view == 1 { 0.92 } else if view == 2 { -0.15 } else { 0.32 }
     let radius = s.distance * std.f64.cos(pitch)
     let aspect = width.to_f64() / height.to_f64()

@@ -1,0 +1,135 @@
+namespace roina
+
+priv const BAND_COUNT: i32 = 8
+priv const BED_WORDS: i32 = 64 * 64 * 60
+
+priv fn bed_band(mm: [i32], id: i32) -> Vec<f32> {
+    if id < 0 || id >= BAND_COUNT || mm.len() != 4225 { return [] }
+    terrain.heightfield_band(mm,65,0.04,[1.0,1.0,1.0],1,id.to_u32(),BAND_COUNT.to_u32())
+}
+
+priv fn bed_mesh(mm: [i32]) -> Vec<f32> needs { std.tasks.Tasks } {
+    if std.tasks.Tasks.width() <= 1 {
+        return terrain.heightfield(mm,65,0.04,[1.0,1.0,1.0],1)
+    }
+    let parts = ordered_jobs([0i32,1,2,3,4,5,6,7]) { id => bed_band(mm,id) }
+    let mesh = Vec.with_capacity<f32>(BED_WORDS.to_u64())
+    for part in parts { mesh.append_copy(part) }
+    move mesh
+}
+
+test "parallel meshing matches the full bed before and after a landing" {
+    let s = Scene {}
+    let k: [i32;10] = [0;10]
+    k[3] = 1
+    for _ in 0..2 {
+        let ref = terrain.heightfield(s.height_mm,65,0.04,[1.0,1.0,1.0],1)
+        let actual = provide { std.tasks.PoolTasks } { bed_mesh(s.height_mm) }
+        assert actual.len() == BED_WORDS.to_u64() && actual.len() == ref.len()
+        for i in 0u64..ref.len() { assert actual[i].to_bits() == ref[i].to_bits() }
+        for _ in 0..32 { game_tick(mut s,k) }
+    }
+    assert bed_band(s.height_mm,-1).len() == 0
+    assert bed_band(s.height_mm,BAND_COUNT).len() == 0
+    assert bed_band([1,2,3],0).len() == 0
+}
+
+// Browser workers own their copied samples. Only complete parts can escape.
+@export("roina_live_job")
+pub fn live_job(id: i32, data: [i32]) -> i32 needs { Host } {
+    let part = bed_band(data,id)
+    if part.len() != (BED_WORDS/BAND_COUNT).to_u64() { return 0 }
+    Host.job_result(part)
+}
+
+// The generic reader already checked length and finite values. Verify that
+// the cells are in row order and at the current simulation's actual heights.
+priv fn matches_bed(mm: [i32], mesh: [f32]) -> bool {
+    if mesh.len() != BED_WORDS.to_u64() || mm.len() != 4225 { return false }
+    for i in 0u64..4096 {
+        let x = i%64
+        let z = i/64
+        let node = x + z*65
+        let j = 60*i
+        if mesh[j] != (x.to_f32()-32.0)*0.04 || mesh[j+2] != (z.to_f32()-32.0)*0.04 { return false }
+        let k = 0u64
+        for offset in [0u64,65,1,1,65,66] {
+            if mesh[j+k+1] != mm[node+offset].to_f32()*0.001 || mesh[j+k+9] != 1.0 { return false }
+            k += 10
+        }
+    }
+    true
+}
+
+priv fn publish(mut s: Scene, mesh: [f32]) -> bool needs { Host } {
+    if mesh.len() != BED_WORDS.to_u64() || Host.mesh(3,mesh) != 1 { return false }
+    s.displayed = s.revision
+    s.age = 0
+    true
+}
+
+// One batch at a time. Never block a frame waiting for a browser worker.
+// A superseded result is discarded. Eight dirty frames without a fresh mesh
+// or a pause forces a local rebuild, even if input never stops changing.
+priv fn update_bed(mut s: Scene, paused: i32, mut work: Work) -> bool needs { Host, std.tasks.Tasks } {
+    if s.revision == s.displayed { return true }
+    s.age += 1
+    let local = s.displayed == 0 || s.age >= 8 || paused != 0
+    if s.pending != 0 {
+        let status = Host.live_poll(s.pending)
+        if status == -1 && !local { return true }
+        let fresh = s.pending == s.revision
+        s.pending = 0
+        if status == 1 && fresh {
+            let mesh = read_job_batch(BED_WORDS,BED_WORDS)
+            if matches_bed(s.height_mm,mesh) {
+                if work.enabled != 0 {
+                    work.jobs = BAND_COUNT
+                    work.buffered = BED_WORDS*4
+                    work.backend = 3
+                }
+                return publish(mut s,mesh)
+            }
+        }
+        if status == 1 && !fresh {
+            // Polling the new revision drops the completed stale batch
+            // without copying almost a megabyte of discarded vertices.
+            let _ = Host.live_poll(s.revision)
+        } else {
+            if status != 0 { Host.live_cancel() }
+            local = true
+        }
+    }
+    if !local {
+        let status = Host.live_submit(s.revision,BAND_COUNT,s.height_mm)
+        if status == 1 {
+            s.pending = s.revision
+            return true
+        }
+        if status == -1 { Host.live_cancel() }
+    }
+
+    let start = if work.enabled != 0 { Host.now() } else { 0.0 }
+    let mesh = bed_mesh(s.height_mm)
+    if work.enabled != 0 {
+        work.duration = Host.now()-start
+        let parallel = std.tasks.Tasks.width() > 1
+        work.backend = if parallel { 2 } else { 1 }
+        work.jobs = if parallel { BAND_COUNT } else { 1 }
+        work.buffered = BED_WORDS*4
+    }
+    publish(mut s,mesh)
+}
+
+test "browser band results require complete ordered cells from the current revision" {
+    let s = Scene {}
+    start_trail(mut s)
+    let mesh = terrain.heightfield(s.height_mm,65,0.04,[1.0,1.0,1.0],1)
+    assert matches_bed(s.height_mm,mesh)
+    assert !matches_bed(s.height_mm,[])
+    s.height_mm[4224] += 1
+    assert !matches_bed(s.height_mm,mesh)
+    s.height_mm[4224] -= 1
+    mesh[30720+2] = mesh[2]
+    assert !matches_bed(s.height_mm,mesh)
+}

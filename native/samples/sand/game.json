@@ -1,1 +1,1 @@
-{"title":"Sand Hopper","api":1,"modules":["sand","terrain","hud"]}
+{"title":"Sand Hopper","api":2,"modules":["sand","terrain","hud","jobs"]}

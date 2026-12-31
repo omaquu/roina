@@ -1,6 +1,7 @@
 """Build isolation and source pin checks. Run with python3 tools/test-blood.py."""
 from pathlib import Path
 import tempfile
+import json
 import unittest
 from unittest.mock import patch
 import shutil
@@ -23,6 +24,39 @@ class Packages(unittest.TestCase):
             self.assertFalse((out / "host.c").exists())
             subprocess.run(["blood", "build", "roina", "--target", "wasm32-unknown",
                             "--emit", "cdylib", "--release", "-o", "probe.wasm"], cwd=out, check=True)
+
+    def test_legacy_client_without_hud_or_optional_modules(self):
+        # A client written against API 1 may request Tasks during setup.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in ("engine", "platform"):
+                shutil.copytree(blood.SRC / path, root / path)
+            sample = root / "samples/minimal"
+            sample.mkdir(parents=True)
+            spec = sample / "game.json"
+            spec.write_text(json.dumps({"api": 1, "modules": []}), encoding="utf-8")
+            (sample / "fixture.blood").write_text("""
+namespace roina
+@repr(C)
+pub struct Scene { value: i32 = 0 }
+pub fn game_setup() -> bool needs { Host, std.tasks.Tasks } { std.tasks.Tasks.width() >= 1 }
+pub fn game_tick(mut s: Scene, keys: [i32]) { s.value += 1 }
+pub fn game_draw(mut s: Scene, w: i32, h: i32, pause: i32, view: i32) -> bool needs { Host } { true }
+pub fn game_metric(s: Scene) -> f64 { s.value.to_f64() }
+pub fn game_test() -> bool { true }
+pub fn vertex_shader() -> str { "" }
+pub fn fragment_shader() -> str { "" }
+""", encoding="utf-8")
+            out = root / "out"
+            out.mkdir()
+            with patch.object(blood, "SRC", root), patch.object(blood, "HOST", root / "platform"):
+                blood.stage(out, "minimal", "html")
+                spec.write_text(json.dumps({"api": 99, "modules": []}), encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "Unsupported Roina API"):
+                    blood.source_set("minimal")
+            self.assertTrue((out / "nohud.blood").is_file())
+            self.assertFalse((out / "font.blood").exists())
+            subprocess.run(["blood", "check"], cwd=out, check=True)
 
     def test_pin_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
