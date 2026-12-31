@@ -1,5 +1,6 @@
 // Exercise the same SDL2 and GL adapter used by packaged games.
 // Run in a software GL 3.3 context with xvfb-run or SDL_VIDEODRIVER=offscreen.
+#define ROINA_GEO 1
 #include "../native/platform/host.c"
 #include <assert.h>
 
@@ -25,6 +26,45 @@ static void render(int id, double *out) {
     roina_present();
     roina_profile_end(out, 11);
     assert(out[0] == 0 && out[1] == 0 && out[2] == 1 && gl_ok("frame"));
+}
+
+// Only this fixture waits for GPU readback. A recycled page must not
+// overwrite its neighbour or the static prefix, regardless of arrival order.
+static void page_readback(const float *triangle) {
+    enum { PAGE = GEO_BYTES / 2, CAP = 3 + 2 * PAGE };
+    uint16_t a[PAGE], b[PAGE], actual[CAP];
+    uint8_t ready[10];
+    PFNGLGETBUFFERSUBDATAPROC read_buffer =
+        (PFNGLGETBUFFERSUBDATAPROC)SDL_GL_GetProcAddress("glGetBufferSubData");
+    assert(read_buffer);
+    for (int i = 0; i < PAGE; ++i) {
+        a[i] = i % 3;
+        b[i] = 2 - i % 3;
+    }
+    assert(roina_vertex_bank(triangle, 30, CAP));
+    assert(roina_indexed(1, a, 3));
+    assert(roina_index_page(6, PAGE, a, PAGE));
+    assert(roina_index_page(2, 0, b, PAGE));
+    assert(!roina_indexed(10, a, 3));
+    assert(!roina_index_page(1, 0, b, PAGE));
+    assert(!roina_index_page(2, 1, b, PAGE));
+    assert(!roina_index_page(10, 2 * PAGE, a, PAGE));
+    assert(!roina_index_page(2, 0, b, PAGE - 3));
+    a[PAGE - 1] = UINT16_MAX;
+    assert(!roina_index_page(6, PAGE, a, PAGE));
+    roina_mesh_flags(ready, sizeof ready);
+    for (int i = 1; i < 10; ++i) assert(ready[i] == (i < 6));
+    a[PAGE - 1] = 0;
+    assert(roina_index_page(6, PAGE, a, PAGE));
+    read_buffer(GL_ELEMENT_ARRAY_BUFFER, 0, sizeof actual, actual);
+    assert(gl_ok("index page readback"));
+    assert(!memcmp(actual, a, 3 * sizeof *a));
+    assert(!memcmp(actual + 3, b, sizeof b));
+    assert(!memcmp(actual + 3 + PAGE, a, sizeof a));
+    for (int i = 2; i < 10; ++i) {
+        assert(host.mesh[i].count == PAGE / 4);
+        assert(host.mesh[i].offset == (3u + (i - 2u) * (PAGE / 4)) * 2);
+    }
 }
 
 static int polls;
@@ -97,6 +137,7 @@ int main(void) {
     roina_profile_end(out, 4);
     assert(out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == -1 && out[4] == 42);
     roina_profile_end(NULL, 0);
+    page_readback(triangle);
     roina_close();
     return 0;
 }

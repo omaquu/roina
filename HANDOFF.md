@@ -14,7 +14,7 @@ Use [Atlas](docs/ATLAS.md) to compare frustum-only selection with a removable oc
 
 ## Verified
 
-Blood 0.0.28 check and lint were clean. Atlas passed 30 native tests at pool widths 1 and 4. The preloaded and flat variants passed 24 and 19 tests. The spatial suite passed 43 tests, including six properties at 32 seeds and a guarded run. All seven package checks and 12 agent tests passed. Linux Mesa GL 3.3 and offline Chromium SwiftShader exercised missing and misplaced pages, delays, stale reads, slot reuse, paired colour and feedback draws, reset and restart. See [reproduction](docs/ATLAS.md#reproduce).
+Blood 0.0.28 check and lint were clean. Atlas passed 30 native tests at pool widths 1 and 4. The preloaded and flat variants passed 24 and 19 tests. The spatial suite passed 43 tests, including six properties at 32 seeds and a guarded run. All seven package checks and 12 agent tests passed. Linux Mesa GL 3.3 and offline Chromium SwiftShader exercised missing and misplaced pages, delays, stale reads, slot reuse, paired colour and feedback draws, reset and restart. The [desktop buffer test](tools/qa-profile-host.c) read back the static prefix and both slots after out-of-order arrival, a rejected replacement and reuse. See [reproduction](docs/ATLAS.md#reproduce).
 
 Four 96-frame runs per variant and target in ABBA ABBA order at 640 × 360 gave the following medians. A is preloaded and B is streamed. Each final view matched its reference. The native stream matched the ideal cut in 86 frames, the browser in 75–76 frames. Earlier frames used ready ancestors. Both targets submitted 384 API draws with batching.
 
