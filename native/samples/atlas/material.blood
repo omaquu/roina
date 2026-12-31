@@ -1,0 +1,120 @@
+namespace roina
+
+priv fn atlas_frame() -> str {
+    r#"#version 330 core
+layout(std140) uniform Frame {
+    mat4 vp;
+    vec4 eyeTime;
+    vec4 feedbackScale;
+};
+"#
+}
+
+pub fn vertex_shader() -> str {
+    let source = atlas_frame()
+    source.push(r#"
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 colorKind;
+uniform mat4 model;
+out vec3 world;
+out vec3 shade;
+out vec2 vUV;
+flat out int kind;
+void main() {
+    kind = int(colorKind.a + 0.5);
+    world = (model * vec4(position, 1.0)).xyz;
+    vUV = world.xz / vec2(128.0,64.0) + 0.5;
+    shade = kind == 4 ? colorKind.rgb : normal;
+    vec4 clip = vp * vec4(world,1.0);
+    gl_Position = kind == 4 ? vec4(position.xy,-1.0,1.0)
+                            : vec4(clip.xy,2.0*clip.z - clip.w,clip.w);
+}
+"#)
+    source
+}
+
+pub fn fragment_shader() -> str {
+    let source = atlas_frame()
+    source.push(r#"
+in vec2 vUV;
+in vec3 world;
+in vec3 shade;
+flat in int kind;
+uniform int uFeedback;
+uniform highp usampler2D uTable;
+uniform highp sampler2D uAtlas;
+const ivec2 uPages = ivec2(16,8);
+const int uBorder = 2;
+const int uTile = 128;
+layout(location=0) out vec4 fragment;
+"#)
+    source.push(svt.grid_glsl())
+    source.push(svt.address_glsl())
+    source.push(svt.lookup_glsl())
+    source.push(r#"
+uint firstPage(int level) {
+    uint base = 0u;
+    for (int i = 0; i < level; ++i) {
+        ivec2 grid = mipPages(i);
+        base += uint(grid.x * grid.y);
+    }
+    return base;
+}
+
+vec3 horizon(vec3 ray) {
+    vec3 haze = vec3(0.79,0.89,0.92);
+    vec3 sea = vec3(0.055,0.24,0.39);
+    if (ray.y < 0.0) return mix(haze, sea, smoothstep(0.0,0.43,-ray.y));
+    return mix(haze,vec3(0.20,0.56,0.80),smoothstep(0.0,0.54,ray.y));
+}
+
+void main() {
+    if (kind == 4) { fragment = vec4(shade,1.0); return; }
+    vec3 ray = normalize(world-eyeTime.xyz);
+    if (kind == 2) { fragment = vec4(horizon(ray),1.0); return; }
+
+    // Match the footprint of a presentation pixel, even though the
+    // feedback FBO uses a much smaller viewport with its own aspect ratio.
+    vec2 p = vUV * vec2(uPages) * float(uTile);
+    vec2 scale = uFeedback != 0 ? feedbackScale.xy : vec2(1.0);
+    float span = max(length(dFdx(p)*scale.x),length(dFdy(p)*scale.y));
+    float lod = clamp(log2(max(1.0,span)),0.0,4.0);
+    int level = int(floor(lod));
+    if (uFeedback != 0) {
+        // Reserve a quarter of fractional pixels for the second trilinear tap.
+        if (fract(lod) > 0.0 && ((int(gl_FragCoord.x) + 3*int(gl_FragCoord.y)) & 3) == 0)
+            ++level;
+        vec2 local;
+        uint id = pageId(level,mipPages(level),firstPage(level),local);
+        fragment = outsideVirtual() ? vec4(1.0)
+            : vec4(float(id & 255u),float((id >> 8u) & 255u),float(id >> 16u),float(level))/255.0;
+        return;
+    }
+    bool found;
+    vec4 albedo = lookupPage(level,firstPage(level),found);
+    if (found && fract(lod) > 0.0) {
+        bool parent;
+        vec4 coarse = lookupPage(level+1,firstPage(level+1),parent);
+        if (parent) albedo = mix(albedo,coarse,fract(lod));
+    }
+    vec3 n = normalize(shade);
+    vec3 sun = normalize(vec3(-0.45,0.82,0.35));
+    vec3 relief = mix(vec3(0.13,0.46,0.56),vec3(0.42,0.58,0.32),smoothstep(0.0,0.4,world.y));
+    relief = mix(relief,vec3(0.94,0.95,1.0),smoothstep(2.4,5.1,world.y));
+    vec3 base = found ? albedo.rgb : relief;
+    float day = max(dot(n,sun),0.0);
+    vec3 color = base*(vec3(0.35,0.41,0.55) + vec3(0.82,0.73,0.58)*day);
+    if (world.y < 0.01) {
+        float t = eyeTime.w;
+        float ripples = sin(17.0*world.z+1.6*t+sin(4.0*world.x+t))
+                      * sin(29.0*world.z-1.1*t+cos(3.2*world.x));
+        color = base + vec3(0.5,0.85,1.0)*0.14*smoothstep(0.80,1.0,ripples);
+    }
+    float edge = max(abs(world.x)/64.0,abs(world.z)/32.0);
+    float distanceFog = 0.48*smoothstep(19.0,62.0,length(world-eyeTime.xyz));
+    fragment = vec4(mix(color,horizon(ray),max(distanceFog,smoothstep(0.85,1.0,edge))),1.0);
+}
+"#)
+    source
+}

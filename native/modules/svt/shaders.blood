@@ -17,31 +17,17 @@ uniform ivec2 uPages;
 uniform int uTile;
 uniform float uLod; // Negative selects the virtual pixel footprint.
 
-ivec2 mipPages(int level) {
-    int scale = 1 << level;
-    return (uPages + scale - 1) / scale;
-}
-
-bool outsideVirtual() {
-    return any(lessThan(vUV, vec2(0.0))) || any(greaterThanEqual(vUV, vec2(1.0)));
-}
-
-float virtualLod() {
+"#)
+    source.push(grid_glsl())
+    source.push(r#"float virtualLod() {
     vec2 pixels = vUV * vec2(uPages) * float(uTile);
     float span = max(length(dFdx(pixels)), length(dFdy(pixels)));
     float lod = uLod < 0.0 ? log2(max(1.0, span)) : uLod;
     return min(lod, ceil(log2(float(max(uPages.x, uPages.y)))));
 }
 
-// An odd last column covers only part of its parent. Shifting the virtual
-// position keeps ancestors aligned with the integer CPU parent operation.
-uint pageId(int level, ivec2 grid, uint base, out vec2 local) {
-    vec2 pos = clamp(vUV, 0.0, 1.0) * vec2(uPages) / float(1 << level);
-    ivec2 page = min(ivec2(pos), grid - 1);
-    local = pos - vec2(page);
-    return base + uint(page.x + page.y * grid.x);
-}
 "#)
+    source.push(address_glsl())
     if kind % 2 == 0 {
         source.push(r#"
 uniform bool uCoarser; // Optional second pass for fractional LOD.
@@ -67,7 +53,58 @@ uniform sampler2D uAtlas;  // RGBA8, linear, one physical level.
 uniform int uBorder;
 layout(location = 0) out vec4 fragment;
 
-vec4 lookupPage(int level, uint base, out bool resident) {
+"#)
+        source.push(lookup_glsl())
+        source.push(r#"void main() {
+    float lod = virtualLod();
+    if (outsideVirtual()) { fragment = vec4(0.0); return; }
+    int level = int(floor(lod));
+    uint base = 0u;
+    for (int i = 0; i < level; ++i) {
+        ivec2 grid = mipPages(i);
+        base += uint(grid.x * grid.y);
+    }
+    bool resident;
+    fragment = lookupPage(level, base, resident);
+    if (fract(lod) > 0.0) {
+        ivec2 grid = mipPages(level);
+        vec4 coarse = lookupPage(level + 1, base + uint(grid.x * grid.y), resident);
+        // A missing second level must not fade a valid fine page to black.
+        if (resident) fragment = mix(fragment, coarse, fract(lod));
+    }
+}
+"#)
+    }
+    source
+}
+
+pub fn grid_glsl() -> str {
+    r#"ivec2 mipPages(int level) {
+    int scale = 1 << level;
+    return (uPages + scale - 1) / scale;
+}
+
+bool outsideVirtual() {
+    return any(lessThan(vUV, vec2(0.0))) || any(greaterThanEqual(vUV, vec2(1.0)));
+}
+
+"#
+}
+
+pub fn address_glsl() -> str {
+    r#"// An odd last column covers only part of its parent. Shifting the virtual
+// position keeps ancestors aligned with the integer CPU parent operation.
+uint pageId(int level, ivec2 grid, uint base, out vec2 local) {
+    vec2 pos = clamp(vUV, 0.0, 1.0) * vec2(uPages) / float(1 << level);
+    ivec2 page = min(ivec2(pos), grid - 1);
+    local = pos - vec2(page);
+    return base + uint(page.x + page.y * grid.x);
+}
+"#
+}
+
+pub fn lookup_glsl() -> str {
+    r#"vec4 lookupPage(int level, uint base, out bool resident) {
     resident = false;
     ivec2 tableSize = textureSize(uTable, 0);
     ivec2 atlasSize = textureSize(uAtlas, 0);
@@ -96,25 +133,5 @@ vec4 lookupPage(int level, uint base, out bool resident) {
     return vec4(0.0);
 }
 
-void main() {
-    float lod = virtualLod();
-    if (outsideVirtual()) { fragment = vec4(0.0); return; }
-    int level = int(floor(lod));
-    uint base = 0u;
-    for (int i = 0; i < level; ++i) {
-        ivec2 grid = mipPages(i);
-        base += uint(grid.x * grid.y);
-    }
-    bool resident;
-    fragment = lookupPage(level, base, resident);
-    if (fract(lod) > 0.0) {
-        ivec2 grid = mipPages(level);
-        vec4 coarse = lookupPage(level + 1, base + uint(grid.x * grid.y), resident);
-        // A missing second level must not fade a valid fine page to black.
-        if (resident) fragment = mix(fragment, coarse, fract(lod));
-    }
-}
-"#)
-    }
-    source
+"#
 }

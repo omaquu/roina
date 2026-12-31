@@ -83,10 +83,50 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
+    if "vtlive" in config["modules"]:
+        if config.get("texture") != "atlas" or "svt" not in config["modules"]:
+            raise SystemExit("Select the svt module and the atlas texture profile for vtlive")
+        if native:
+            shutil.copyfile(HOST / "vt.h", folder / "vt.h")
+            host = folder / "host.c"
+            host.write_text("#define ROINA_VT 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
     return config
 
 
-def build(name, target, test):
+def cook_atlas():
+    """Run the pinned Blood cooker in isolation. Only its output ships."""
+    with tempfile.TemporaryDirectory(prefix="roina-cook-") as directory:
+        folder = Path(directory)
+        for file in [ROOT / "tools/atlas-cook.blood", SRC / "samples/atlas/terrain.blood",
+                     *(SRC / "modules/svt").glob("*.blood")]:
+            shutil.copyfile(file, folder / file.name)
+        (folder / "package.blood").write_text(
+            f'Package {{ name: "roina", version: "0.1.0", toolchain: "{VERSION}" }}\n', encoding="utf-8")
+        exe = folder / ("cook.exe" if os.name == "nt" else "cook")
+        subprocess.run(["blood", "build", "roina.main", "--release", "-o", str(exe)], cwd=folder, check=True)
+        subprocess.run([str(exe)], cwd=folder, check=True)
+        pack = (folder / "atlas.rsvt").read_bytes()
+        if len(pack) != 36 + 171 * 69696 or not pack.startswith(b"RSVT"):
+            raise SystemExit("Invalid Atlas pack")
+        return pack
+
+
+def web_host(pack):
+    source = (HOST / "web.js").read_text(encoding="utf-8")
+    if pack is None:
+        return source
+    encoded = base64.b64encode(pack).decode("ascii")
+    device = (HOST / "vt.js").read_text(encoding="utf-8")
+    for marker, count, value in (("// VT_DEVICE", 1, f'const vtEncoded = "{encoded}";\n' + device),
+                                 ("// VT_IMPORTS", 1, "...vtImports,"),
+                                 ("// VT_RELEASE", 2, "vtClose();")):
+        if source.count(marker) != count:
+            raise SystemExit(f"Unexpected VT hook count for {marker}")
+        source = source.replace(marker, value)
+    return source
+
+
+def build(name, target, test, pack=None):
     with tempfile.TemporaryDirectory(prefix="roina-") as directory:
         folder = Path(directory)
         config = stage(folder, name, target)
@@ -97,12 +137,16 @@ def build(name, target, test):
             blood("lint")
             blood("test", "--engine", "native", "--release")
             return
+        if "vtlive" in config["modules"] and pack is None:
+            pack = cook_atlas()
         if target == "native":
             dest = ROOT / "dist-native" / name
             dest.mkdir(exist_ok=True, parents=True)
             out = dest / ("Roina.exe" if os.name == "nt" else "Roina")
             blood("build", "roina.main", "--release", "-o", str(out))
             shutil.copyfile(NOTICE, dest / "LICENSE-Blood.txt")
+            if pack is not None:
+                (dest / "atlas.rsvt").write_bytes(pack)
         else:
             out = ROOT / "dist-web" / (name + ".html")
             out.parent.mkdir(exist_ok=True)
@@ -113,7 +157,7 @@ def build(name, target, test):
             for key, value in {
                 "TITLE": html.escape(config["title"]),
                 "NOTICE": html.escape(NOTICE.read_text(encoding="utf-8")),
-                "HOST": (HOST / "web.js").read_text(encoding="utf-8"),
+                "HOST": web_host(pack),
                 "WASM": base64.b64encode(wasm.read_bytes()).decode("ascii"),
             }.items():
                 token = "{{" + key + "}}"
@@ -122,6 +166,7 @@ def build(name, target, test):
                 page = page.replace(token, value)
             out.write_text(page, encoding="utf-8", newline="\n")
         print(hashlib.sha256(out.read_bytes()).hexdigest(), out.name)
+        return pack
 
 
 if __name__ == "__main__":
@@ -137,5 +182,6 @@ if __name__ == "__main__":
     if args.action == "test":
         build(args.game, "native", True)
     else:
+        pack = None
         for target in (["native", "html"] if args.target == "both" else [args.target]):
-            build(args.game, target, False)
+            pack = build(args.game, target, False, pack)

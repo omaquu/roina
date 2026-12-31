@@ -28,13 +28,30 @@ pub fn Queue.add(mut q: Queue, id: i32, model: [f32;16], radius: f64) {
     q.bounds.push(radius)
 }
 
-pub fn submit(q: Queue, camera: [f64], mut frame: [f32]) -> bool needs { Host } {
-    if !q.valid || frame.len() != 48 { return false }
-    let out: Vec<f64> = Vec.filled(16 + q.ids.len(), 0.0)
-    let n = plan(camera, q.bounds, mut out).to_u64()
-    if n < 16 { return false }
+// A pretransformed mesh can share a model matrix with other patches
+// while retaining its own conservative culling sphere in world space.
+pub fn Queue.add_world(mut q: Queue, id: i32, model: [f32;16], center: [f64;3], radius: f64) {
+    q.add(id,model,radius)
+    if !q.valid { return }
+    let base = q.bounds.len()-4
+    for i in 0u64..3 { q.bounds[base+i] = center[i] }
+}
+
+// Reuse the same selection for colour, feedback and other geometry passes.
+// The caller supplies room for the matrix and one index per command.
+pub fn prepare_draws(q: Queue, camera: [f64], mut frame: [f32], mut out: [f64]) -> u64 {
+    if !q.valid || frame.len() != 48 { return 0 }
+    let n = plan(camera,q.bounds,mut out).to_u64()
+    if n < 16 { return 0 }
     for i in 0u64..16 { frame[i] = out[i].to_f32() }
     for i in 0u64..3 { frame[16+i] = camera[i].to_f32() }
+    n
+}
+
+pub fn submit(q: Queue, camera: [f64], mut frame: [f32]) -> bool needs { Host } {
+    let out: Vec<f64> = Vec.filled(16 + q.ids.len(), 0.0)
+    let n = prepare_draws(q,camera,mut frame,mut out)
+    if n < 16 { return false }
     Host.begin(frame)
     for i in 16u64..n {
         let index = out[i].to_u64()

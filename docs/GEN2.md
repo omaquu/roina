@@ -27,6 +27,8 @@ A possible 60 Hz target is 16.67 ms per presented frame on a named reference mac
 
 ## Spatial module contracts
 
+[R-015 Atlas](ATLAS.md) adds an optional packed texture profile, a shared list of culled mesh IDs for multiple passes and a ticketed byte-range interface. Blood owns selection, stale reply checks and per-frame GPU budgets. A client opts in with svt, vtlive and the atlas texture profile. The platform holds a single device cache per active client. The scene keeps flat IDs and counters. No device handle crosses the scene ABI.
+
 [R-014](BLOOD-SVT.md) adds opt-in virtual textures, CPU cluster selection and seeded world cells. The cache owner alone changes page mappings and the render owner applies GPU updates between draws. File operations require Fs. The spatial agent calls query a page or a terrain vertex independently of any client. Sample manifests and the frame ABI remain unchanged.
 
 ## Existing browser lab

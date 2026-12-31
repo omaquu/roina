@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 # Run with pwsh on x64 Windows with Python, Clang, lld-link, MSVC and the Windows SDK.
 param(
-    [ValidateSet('sund', 'probe', 'sand', 'echo', 'both', 'all')]
+    [ValidateSet('sund', 'probe', 'sand', 'echo', 'atlas', 'both', 'all')]
     [string] $Game = 'sund'
 )
 
@@ -41,7 +41,7 @@ try {
     $env:PATH = "$work/blood/bin$([IO.Path]::PathSeparator)$env:PATH"
     $env:BLOOD_STD_STORE = "$work/blood/share/blood/std-store"
     $env:BLOOD_CPU = 'generic'
-    $games = if ($Game -eq 'all') { 'sund', 'probe', 'sand', 'echo' } elseif ($Game -eq 'both') { 'sund', 'probe' } else { $Game.ToLowerInvariant() }
+    $games = if ($Game -eq 'all') { 'sund', 'probe', 'sand', 'echo', 'atlas' } elseif ($Game -eq 'both') { 'sund', 'probe' } else { $Game.ToLowerInvariant() }
     foreach ($name in $games) {
         python ../tools/blood.py build $name native
         if ($LASTEXITCODE -ne 0) { throw "Blood build for $name failed ($LASTEXITCODE)" }

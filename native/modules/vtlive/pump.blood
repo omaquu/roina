@@ -1,0 +1,108 @@
+namespace vt
+
+priv fn read_header(mut s: Live) -> bool needs { roina.Host } {
+    if s.status == 0 {
+        if roina.Host.vt_open([PAGES,132,8,6,FB_WIDTH,FB_HEIGHT]) != 1 { return false }
+        if roina.Host.vt_submit(0,1,0,36) != 1 {
+            s.errors += 1
+            s.status = -1
+        } else {
+            s.pending = 1
+            s.status = 1
+        }
+        return true
+    }
+    if s.status == 1 {
+        let header: [u8;36] = [0;36]
+        let n = roina.Host.vt_poll(0,1,mut header)
+        if n == 0 { return true }
+        s.pending = 0
+        if n < 0 || !supported(header) {
+            s.status = -1
+            s.errors += 1
+        } else { s.status = 2 }
+    }
+    true
+}
+
+priv fn consume(mut s: Live) -> bool needs { roina.Host } {
+    let bytes = Vec.filled<u8>(TILE_BYTES.to_u64(),0)
+    // Continue after the last polled slot. Refilling jobs 0 and 1 must
+    // never keep ready replies 2 and 3 behind the upload limit.
+    for _ in 0..4 {
+        if s.uploads >= MAX_UPLOADS { break }
+        let i = s.cursor.to_u64()
+        s.cursor = (s.cursor+1)%4
+        let id = s.jobs[i]
+        if id < 0 { continue }
+        let n = roina.Host.vt_poll(i.to_i32(),s.tickets[i],mut bytes)
+        if n == 0 { continue }
+        let valid = fresh(s,i)
+        s.jobs[i] = -1
+        s.pending -= 1
+        if !valid {
+            s.stale += 1
+            continue
+        }
+        if n < 0 {
+            s.retry[id.to_u64()] = s.frame+60
+            s.errors += 1
+            continue
+        }
+        let slot = victim(s)
+        if slot < 0 { return false }
+        if roina.Host.vt_patch(id,slot,s.ids[slot.to_u64()],bytes) != 1 { return false }
+        publish(mut s,id,slot)
+    }
+    true
+}
+
+priv fn enqueue(mut s: Live) needs { roina.Host } {
+    for i in 0u64..4 {
+        if s.jobs[i] >= 0 { continue }
+        let id = next_page(s)
+        if id < 0 { break }
+        s.ticket = if s.ticket == 2147483647 { 2 } else { s.ticket+1 }
+        if roina.Host.vt_submit(i.to_i32(),s.ticket,36+id*TILE_BYTES,TILE_BYTES) != 1 {
+            s.retry[id.to_u64()] = s.frame+60
+            s.errors += 1
+            continue
+        }
+        s.jobs[i] = id
+        s.generations[i] = s.revision
+        s.tickets[i] = s.ticket
+        s.pending += 1
+    }
+}
+
+// Revisions expire on camera jumps and view/viewport changes. Dispatch
+// only after draining ready reads. No resource belongs to a background job.
+pub fn update(mut s: Live, changed: bool) -> bool needs { roina.Host } {
+    advance(mut s,changed)
+    if s.status < 2 && !read_header(mut s) { return false }
+    let feedback: [u8;20736] = [0;20736]
+    let tag = roina.Host.vt_feedback(mut feedback)
+    if tag < 0 { return false }
+    if tag == s.revision { demand(mut s,feedback) }
+    else if tag != 0 { s.stale += 1 }
+    if s.status == 2 {
+        if s.pending > 0 && !consume(mut s) { return false }
+        enqueue(mut s)
+    }
+    true
+}
+
+pub fn capture(s: Live, meshes: [i32], model: [f32]) -> bool needs { roina.Host } {
+    if s.status < 0 { return true }
+    roina.Host.vt_capture(meshes,s.revision,model) >= 0
+}
+
+pub fn report(s: Live, drawn: u64) -> str {
+    let line = "{\"type\":\"svt\",\"frame\":${s.frame},\"revision\":${s.revision},\"status\":${s.status}"
+    line.push(",\"patches\":$drawn")
+    line.push(",\"feedback\":${s.received},\"visible\":${s.visible},\"misses\":${s.misses}")
+    line.push(",\"fallback\":${s.fallback},\"uncovered\":${s.uncovered},\"pending\":${s.pending}")
+    line.push(",\"resident_bytes\":${s.resident*TILE_BYTES},\"uploads\":${s.uploads},\"bytes\":${s.uploads*TILE_BYTES}")
+    line.push(",\"stale\":${s.stale},\"evicted\":${s.evicted},\"errors\":${s.errors}}")
+    line
+}

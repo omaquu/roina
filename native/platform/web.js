@@ -387,6 +387,7 @@ export function createHost(canvas, onTrace) {
     if (canvas.height !== height) canvas.height = height;
   }
   function close() {
+    // VT_RELEASE
     cancelJobs();
     clearProfile();
     liveModule = null;
@@ -446,6 +447,7 @@ export function createHost(canvas, onTrace) {
       "webglcontextlost",
       () => {
         lost = true;
+        // VT_RELEASE
         cancelJobs();
         clearProfile();
         message("WebGL context lost. Reload to restart.");
@@ -453,7 +455,9 @@ export function createHost(canvas, onTrace) {
       options,
     );
   }
+  // VT_DEVICE
   const imports = {
+    // VT_IMPORTS
     roina_job_result: () => 0, // Workers alone can publish a result.
     roina_live_submit(revision, count, ptr, n) {
       if (batch) return -1;

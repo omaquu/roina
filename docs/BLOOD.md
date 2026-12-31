@@ -4,6 +4,8 @@ Games here are executable tests of reusable modules. Start with the [runtime](..
 
 The [spatial modules](BLOOD-SVT.md) add two more agent calls for texture addresses and world vertices. They also provide bounded virtual texture residency, GPU feedback and distance-based mesh selection.
 
+[Atlas · Glacial Reach](ATLAS.md) exercises the virtual texture material during play. Keep atlas.rsvt alongside its desktop executable. The HTML export embeds the pack.
+
 ## Get the builds
 
 Open **Actions → Roina Blood exports** at the desired code commit. The read-only workflow creates four downloads for 14 days. The [first two-client build](https://github.com/omaquu/roina/actions/runs/52950340171) is from 0205ce1.
@@ -23,6 +25,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 
 | Sample | What to exercise |
 |---|---|
+| [atlas](../native/samples/atlas/game.json) · Glacial Reach | Pan with WASD, switch camera with C and watch visible UDIM pages enter the 48-slot cache. |
 | [sand](../native/samples/sand/game.json) · Sand Hopper | W hops, S slides backwards and A/D turn. Inspect the depressions, rims and settling on a 65×65 bed. C cycles overview, detail and overhead. This uses the same [sand kernel](../engine/sand/sand.blood) as the earlier Dune experiment. |
 | [sund](../native/samples/sund/game.json) · Sund Passage | W/S forward and reverse, A/D steering. Sail through five gates toward negative Z. It exercises three travelling waves, normals, floating transforms and hull collision. |
 | [echo](../native/samples/echo/game.json) · Echo Station | Use stereo headphones. Click the canvas to unlock browser audio. Press W to play or replay a sound. A/D select left, centre or right. S commits a guess. Five rounds. C switches between blind, direction and channel gain hints. |
@@ -90,7 +93,7 @@ python3 tools/test-modules.py
 python3 tools/qa-jobs.py
 BLOOD_THREADS=1 python3 tools/blood.py test probe
 BLOOD_THREADS=1 python3 tools/blood.py test sand
-for game in sund probe sand echo; do
+for game in sund probe sand echo atlas; do
   BLOOD_THREADS=4 python3 tools/blood.py test "$game"
   python3 tools/blood.py build "$game" both
   dist-native/"$game"/Roina --self-test
@@ -101,6 +104,8 @@ node tools/qa-blood.mjs
 node tools/qa-blood-workers.mjs
 node tools/qa-water.mjs
 node tools/qa-audio.mjs
+BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
+node tools/qa-blood-atlas.mjs
 ```
 
 Run the [profiler and live job checks](PROFILER.md#repeat-the-checks) on these builds too. Run a desktop binary with --capture in a writable directory to write roina.ppm. The Linux runner uses Xvfb. [Isolation tests](../tools/test-blood.py) omit the ocean and sailing sample physically, reject a changed pin and test all six pre-existing modules together. [Linux tracing](../tools/qa-jobs.py) instruments a temporary copy of the dispatched closure to record OS thread IDs and compare full geometry bytes. [Browser job QA](../tools/qa-blood-workers.mjs) compares uploads with workers available, denied, deliberately recoloured and corrupted. [Chromium checks](../tools/qa-blood.mjs) exercise real keyboard input, pause, resize, reset, exit, context loss and restart. [Water QA](../tools/qa-water.mjs) reads the shipped vertex shader with transform feedback. Across 588 samples the allowed height error is 0.2 mm and the unit-normal vector tolerance is 0.0001. [Audio QA](../tools/qa-audio.mjs) checks the actual WASM samples against scheduled stereo buffers. [Native device QA](../tools/qa-blood-host.c) uses a virtual controller and dummy audio. Software rendering and byte parity establish correctness only.

@@ -34,7 +34,12 @@ pub fn write_header(root: str, l: Layout) needs { std.sys.Fs } fails { std.sys.I
 }
 
 pub fn read_header(root: str) -> Layout needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let bytes = read_exact(std.path.join(root,"asset.svt"),36)?
+    parse_header(read_exact(std.path.join(root,"asset.svt"),36)?)?
+}
+
+// Both directory assets and asynchronous packs share the same validation.
+pub fn parse_header(bytes: [u8]) -> Layout fails { std.Malformed } {
+    if bytes.len() != 36 { fail std.Malformed { at: bytes.len() } }
     if std.bytes.load_u32_le(bytes,0) != 0x54565352 { fail std.Malformed { at: 0 } }
     if std.bytes.load_u32_le(bytes,4) != 1 { fail std.Malformed { at: 4 } }
     if std.bytes.load_u32_le(bytes,8) != 1 { fail std.Malformed { at: 8 } }

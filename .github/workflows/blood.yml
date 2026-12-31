@@ -1,7 +1,7 @@
 name: Roina Blood exports
 on:
   pull_request:
-    branches: [develop]
+    branches: [develop, 'feature/r-014-blood-svt']
     paths:
       - 'native/**'
       - 'engine/**/*.blood'
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Compile natively and exercise all four packaged clients
+      - name: Compile natively and exercise all five packaged clients
         shell: pwsh
         run: ./native/windows.ps1 -Game all
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -80,7 +80,7 @@ jobs:
           python3 tools/qa-terrain.py
           BLOOD_THREADS=1 python3 tools/blood.py test sand
           BLOOD_THREADS=1 python3 tools/blood.py test probe
-          for game in sund probe sand echo; do
+          for game in sund probe sand echo atlas; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -89,8 +89,9 @@ jobs:
             mv "dist-native/$game/roina.ppm" "$RUNNER_TEMP/$game.ppm"
             cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game"/
           done
+          BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
           xvfb-run -a python3 tools/qa-profile.py
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci
@@ -98,6 +99,7 @@ jobs:
           node tools/qa-blood.mjs
           node tools/qa-water.mjs
           node tools/qa-blood-svt.mjs
+          node tools/qa-blood-atlas.mjs
           node tools/qa-audio.mjs
           node tools/qa-blood-workers.mjs
           node tools/qa-blood-live.mjs
@@ -107,6 +109,7 @@ jobs:
         with:
           name: roina-profiles
           path: |
+            checks/atlas.png
             checks/profiles/*.jsonl
             checks/profile-sand.png
           if-no-files-found: error
