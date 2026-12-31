@@ -1,0 +1,509 @@
+namespace roina
+
+// All Regatta geometry is built once, in metres. +Y up, the bow points -Z.
+// Each unindexed vertex is position.xyz, facet normal.xyz, linear RGB, kind.
+// Palette high byte selects the shader's warm lamp (3) or lit surface (0).
+priv const IVORY: u32 = 0xfff0cc
+priv const RED: u32 = 0xef422b
+priv const WINE: u32 = 0x992d2c
+priv const NAVY: u32 = 0x172e42
+priv const TEAL: u32 = 0x135567
+priv const FLAX: u32 = 0xf8af41
+priv const OAK: u32 = 0x9b5130
+priv const TEAK: u32 = 0xd48648
+priv const LAMP: u32 = 0x03ffd372
+
+@derive(Copy)
+priv struct LoftPoint { x: f64, y: f64, z: f64 }
+
+priv fn pt(x: f64, y: f64, z: f64) -> LoftPoint { LoftPoint { x, y, z } }
+priv fn delta(a: LoftPoint, b: LoftPoint) -> LoftPoint { pt(a.x - b.x, a.y - b.y, a.z - b.z) }
+
+priv fn normal(a: LoftPoint, b: LoftPoint) -> LoftPoint {
+    let x = a.y * b.z - a.z * b.y
+    let y = a.z * b.x - a.x * b.z
+    let z = a.x * b.y - a.y * b.x
+    let d = std.f64.sqrt(x * x + y * y + z * z)
+    pt(x / d, y / d, z / d)
+}
+
+priv fn pigment(byte: u32) -> f32 {
+    let v = (byte % 256).to_f64() / 255.0
+    if v <= 0.04045 { return (v / 12.92).to_f32() }
+    std.f64.pow((v + 0.055) / 1.055, 2.4).to_f32()
+}
+
+priv fn tri(mut m: Vec<f32>, color: u32, a: LoftPoint, b: LoftPoint, c: LoftPoint) {
+    let n = normal(delta(b, a), delta(c, a))
+    let r = pigment(color / 65536)
+    let g = pigment(color / 256)
+    let blue = pigment(color)
+    let kind = (color / 16777216).to_f32()
+    for v in [a, b, c] {
+        m.push(v.x.to_f32())
+        m.push(v.y.to_f32())
+        m.push(v.z.to_f32())
+        m.push(n.x.to_f32())
+        m.push(n.y.to_f32())
+        m.push(n.z.to_f32())
+        m.push(r)
+        m.push(g)
+        m.push(blue)
+        m.push(kind)
+    }
+}
+
+priv fn quad(mut m: Vec<f32>, color: u32, a: LoftPoint, b: LoftPoint, c: LoftPoint, d: LoftPoint) {
+    tri(mut m, color, a, b, c)
+    tri(mut m, color, a, c, d)
+}
+
+priv fn seam(mut m: Vec<f32>, color: u32, lo: [LoftPoint], hi: [LoftPoint]) {
+    for i in 0u64..lo.len() {
+        let j = (i + 1) % lo.len()
+        quad(mut m, color, lo[i], lo[j], hi[j], hi[i])
+    }
+}
+
+priv fn cap(mut m: Vec<f32>, color: u32, ring: [LoftPoint], top: bool) {
+    for i in 2u64..ring.len() {
+        if top { tri(mut m, color, ring[0], ring[i - 1], ring[i]) }
+        else { tri(mut m, color, ring[0], ring[i], ring[i - 1]) }
+    }
+}
+
+priv fn block(mut m: Vec<f32>, color: u32, x: f64, y: f64, z: f64, w: f64, h: f64, d: f64) {
+    let l = x - w / 2.0
+    let r = x + w / 2.0
+    let a = y - h / 2.0
+    let b = y + h / 2.0
+    let f = z + d / 2.0
+    let k = z - d / 2.0
+    let lo = [pt(l, a, f), pt(r, a, f), pt(r, a, k), pt(l, a, k)]
+    let hi = [pt(l, b, f), pt(r, b, f), pt(r, b, k), pt(l, b, k)]
+    seam(mut m, color, lo, hi)
+    cap(mut m, color, lo, false)
+    cap(mut m, color, hi, true)
+}
+
+priv fn azimuth(i: u64, sides: u64) -> f64 {
+    6.283185307179586 * (i % sides).to_f64() / sides.to_f64()
+}
+
+// Cross sections perpendicular to a spar or stay.
+priv fn spar(mut m: Vec<f32>, color: u32, a: LoftPoint, b: LoftPoint, radius: f64) {
+    let axis = delta(b, a)
+    let ref = if std.f64.abs(axis.z) + std.f64.abs(axis.x) < 0.0001 { pt(1.0, 0.0, 0.0) } else { pt(0.0, 1.0, 0.0) }
+    let u = normal(axis, ref)
+    let v = normal(axis, u)
+    let lo: Vec<LoftPoint> = []
+    let hi: Vec<LoftPoint> = []
+    for i in 0u64..6 {
+        let s = radius * std.f64.cos(azimuth(i, 6))
+        let t = radius * std.f64.sin(azimuth(i, 6))
+        let x = u.x * s + v.x * t
+        let y = u.y * s + v.y * t
+        let z = u.z * s + v.z * t
+        lo.push(pt(a.x + x, a.y + y, a.z + z))
+        hi.push(pt(b.x + x, b.y + y, b.z + z))
+    }
+    seam(mut m, color, lo, hi)
+    cap(mut m, color, lo, false)
+    cap(mut m, color, hi, true)
+}
+
+// A turned profile uses ascending (height, radius, colour of band below).
+priv fn turn_profile(mut m: Vec<f32>, x: f64, z: f64, sides: u64, rows: [(f64, f64, u32)]) {
+    let prev: Vec<LoftPoint> = []
+    for row in rows {
+        let ring = Vec.with_capacity<LoftPoint>(sides)
+        for i in 0u64..sides {
+            let a = azimuth(i, sides)
+            ring.push(pt(x + row.1 * std.f64.sin(a), row.0, z + row.1 * std.f64.cos(a)))
+        }
+        if prev.len() > 0 { seam(mut m, row.2, prev, ring) }
+        else { cap(mut m, rows[1].2, ring, false) }
+        prev = ring
+    }
+    cap(mut m, rows[rows.len() - 1].2, prev, true)
+}
+
+// Half-breadths from the transom to the stem. Lift the gunwale at the bow.
+priv fn clinker(mut m: Vec<f32>) {
+    let stations: [(f64, f64)] = [
+        (1.82, 0.54), (1.39, 0.7), (0.68, 0.81), (0.0, 0.825),
+        (-0.68, 0.75), (-1.28, 0.56), (-1.74, 0.32), (-2.08, 0.025)
+    ]
+    let skin: [(f64, f64, f64, u32)] = [
+        (-0.48, 0.24, 0.68, NAVY), (-0.16, 0.71, 0.88, NAVY), (0.05, 0.88, 0.94, WINE),
+        (0.13, 0.934, 0.96, RED), (0.18, 0.95, 0.97, IVORY), (0.37, 0.996, 0.996, TEAL),
+        (0.41, 1.0, 1.0, FLAX), (0.49, 1.0, 1.0, IVORY), (0.505, 1.015, 1.006, OAK),
+        (0.55, 1.015, 1.006, TEAK), (0.55, 0.93, 0.96, IVORY), (0.44, 0.925, 0.96, OAK)
+    ]
+    let count = stations.len() * 2
+    let prev: Vec<LoftPoint> = []
+    for row in skin {
+        let ring = Vec.with_capacity<LoftPoint>(count)
+        for i in 0u64..count {
+            let starboard = i < stations.len()
+            let station = stations[if starboard { i } else { count - i - 1 }]
+            let lift = std.f64.max(0.0, -station.0 - 0.4)
+            let x = if starboard { station.1 } else { -station.1 }
+            ring.push(pt(x * row.1, row.0 + lift * lift * 0.052, station.0 * row.2))
+        }
+        if prev.len() > 0 { seam(mut m, row.3, prev, ring) }
+        else { cap(mut m, NAVY, ring, false) }
+        prev = ring
+    }
+    for j in 1u64..stations.len() {
+        let color = if j % 2 == 0 { 0xdf985a } else { 0xe9a465 }
+        quad(mut m, color, prev[j - 1], prev[j], prev[count - j - 1], prev[count - j])
+    }
+}
+
+priv fn flag_point(p: LoftPoint, w: f64, h: f64, u: f64, v: f64) -> LoftPoint {
+    pt(p.x + w * u, p.y - h * v + 0.08 * u * std.f64.sin(5.0 * u), p.z + 0.12 * std.f64.sin(6.0 * u))
+}
+
+priv fn pennant(mut m: Vec<f32>, p: LoftPoint, w: f64, h: f64, color: u32, checkered: bool) {
+    for i in 0u64..8 {
+        let u = i.to_f64() / 8.0
+        let a = u + 0.125
+        let rows = if checkered { 4u64 } else { 1u64 }
+        for j in 0u64..rows {
+            let v = j.to_f64() / rows.to_f64()
+            let b = (j + 1).to_f64() / rows.to_f64()
+            let c = if checkered && (i / 2 + j) % 2 == 0 { NAVY } else { color }
+            quad(mut m, c, flag_point(p, w, h, u, b), flag_point(p, w, h, a, b),
+                flag_point(p, w, h, a, v), flag_point(p, w, h, u, v))
+        }
+    }
+}
+
+// A full-bellied main and an opposing jib leave a view down the course.
+priv fn cloth(u: f64, v: f64, jib: bool) -> LoftPoint {
+    let swell = std.f64.sin(3.141592653589793 * u)
+    if jib {
+        return pt((0.775 * u + 0.13 * swell) * (1.0 - v),
+            0.908 + 3.458 * v + 0.12 * u * (1.0 - v),
+            -1.78 + 1.49 * v + 0.935 * u * (1.0 - v))
+    }
+    let span = std.f64.pow(1.0 - v, 0.82) * u
+    let billow = 0.35 * swell * std.f64.pow(1.0 - v, 0.67)
+    pt(-0.116 - 1.79 * span - billow * 0.61, 1.26 + 3.26 * v + 0.059 * span, -0.3 + 1.236 * span - billow)
+}
+
+priv fn sail(mut m: Vec<f32>, jib: bool, bands: [(f64, u32)]) {
+    for j in 1u64..bands.len() {
+        let v = bands[j - 1].0
+        let w = bands[j].0
+        for i in 0u64..16 {
+            let a = i.to_f64() / 16.0
+            let b = a + 0.0625
+            let c = bands[j].1
+            if !jib && i >= 3 && i < 13 && v >= 0.21 && w <= 0.59 { continue }
+            if i == 15 && c == IVORY { c = 0xffcd86 }
+            let p = cloth(a, v, jib)
+            let q = cloth(b, v, jib)
+            let r = cloth(b, w, jib)
+            let s = cloth(a, w, jib)
+            if jib { quad(mut m, c, p, q, r, s) }
+            else { quad(mut m, c, s, r, q, p) }
+        }
+    }
+}
+
+// Stitch a two-tone wind rose into the reserved sail panel. The perimeter
+// uses the very same cloth samples as its neighbours, with no decal layer.
+priv fn rose_point(i: u64, tip: bool) -> LoftPoint {
+    let k = (i + 5) % 40
+    let side = k / 10
+    let t = (k % 10).to_f64() / 5.0 - 1.0
+    let x = if side == 0 { t } else if side == 1 { 1.0 } else if side == 2 { -t } else { -1.0 }
+    let y = if side == 0 { 1.0 } else if side == 1 { -t } else if side == 2 { -1.0 } else { t }
+    let r = 1.0
+    if tip {
+        let d = if i % 10 == 0 { 0.91 } else { 0.48 }
+        let edge = (i % 5).to_f64() / 5.0
+        let next = if (i / 5) % 2 == 0 { 0.91 } else { 0.48 }
+        r = if i % 5 == 0 { d } else { 0.14 / (edge + 0.14 / next) }
+        if edge > 0.5 { r = 0.14 / (1.0 - edge + 0.14 / (1.39 - next)) }
+    }
+    cloth(0.5 + 0.3125 * x * r, 0.4 + 0.19 * y * r, false)
+}
+
+priv fn canvas_sails(mut m: Vec<f32>) {
+    sail(mut m, true, [(0.0, TEAL), (0.058, TEAL), (0.079, FLAX), (0.21, IVORY),
+        (0.42, IVORY), (0.6, IVORY), (0.78, IVORY), (0.848, RED), (0.992, IVORY)])
+    let bands: Vec<(f64, u32)> = [(0.0, NAVY), (0.026, NAVY), (0.039, FLAX),
+        (0.062, WINE), (0.157, RED), (0.21, IVORY)]
+    for j in 1u64..10 { bands.push((0.21 + j.to_f64() * 0.038, IVORY)) }
+    bands.push((0.59, IVORY))
+    bands.push((0.742, IVORY))
+    bands.push((0.759, FLAX))
+    bands.push((0.859, RED))
+    bands.push((0.938, IVORY))
+    bands.push((0.992, RED))
+    sail(mut m, false, bands)
+    let center = cloth(0.5, 0.4, false)
+    for i in 0u64..40 {
+        let a = rose_point(i, true)
+        let b = rose_point(i + 1, true)
+        let c = if i % 5 < 3 { NAVY } else { RED }
+        tri(mut m, c, center, a, b)
+        quad(mut m, IVORY, a, rose_point(i, false), rose_point(i + 1, false), b)
+    }
+}
+
+priv fn lifering(i: u64) -> LoftPoint {
+    let a = azimuth(i, 16)
+    pt(0.284 + 0.16 * std.f64.sin(a), 0.339 + 0.16 * std.f64.cos(a), 1.864)
+}
+
+pub fn boat_mesh() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(60000)
+    clinker(mut m)
+    // Coaming, benches, hatch, brass fairleads and a stern tiller.
+    block(mut m, OAK, 0.0, 0.465, 0.96, 0.91, 0.05, 1.33)
+    block(mut m, NAVY, 0.0, 0.497, 0.96, 0.78, 0.024, 1.2)
+    for side in [-1.0f64, 1.0f64] {
+        block(mut m, TEAK, side * 0.48, 0.53, 0.9, 0.2, 0.116, 1.14)
+        block(mut m, IVORY, side * 0.48, 0.6, 0.9, 0.215, 0.035, 1.16)
+        block(mut m, NAVY, side * 0.44, 0.595, 1.61, 0.12, 0.08, 0.105)
+        let light = if side < 0.0 { RED } else { 0x42dbac }
+        block(mut m, light, side * 0.44, 0.656, 1.61, 0.11, 0.053, 0.092)
+    }
+    block(mut m, IVORY, 0.0, 0.55, -0.33, 1.04, 0.21, 1.08)
+    block(mut m, NAVY, 0.0, 0.705, -0.32, 0.93, 0.15, 0.91)
+    block(mut m, TEAK, 0.0, 0.807, -0.32, 1.05, 0.07, 1.01)
+    for x in [-0.395f64, 0.0, 0.395] { block(mut m, IVORY, x, 0.71, 0.14, 0.046, 0.16, 0.03) }
+    block(mut m, TEAK, 0.0, 0.56, 1.55, 1.06, 0.124, 0.173)
+    block(mut m, OAK, 0.0, -0.015, 1.91, 0.094, 1.08, 0.245)
+    for y in [0.15f64, 0.341] { block(mut m, FLAX, 0.0, y, 1.909, 0.15, 0.059, 0.267) }
+    spar(mut m, NAVY, pt(0.0, 0.44, 1.906), pt(0.0, 0.65, 1.844), 0.061)
+    spar(mut m, TEAK, pt(0.0, 0.65, 1.844), pt(0.12, 0.716, 0.9), 0.042)
+    for i in 0u64..16 {
+        let c = if i % 4 == 0 { IVORY } else { RED }
+        spar(mut m, c, lifering(i), lifering(i + 1), 0.044)
+    }
+    turn_profile(mut m, -0.08, -0.32, 10, [(0.8, 0.084, NAVY), (0.96, 0.084, NAVY),
+        (1.01, 0.062, FLAX), (4.92, 0.025, OAK), (4.99, 0.034, FLAX)])
+    let peak = pt(-0.08, 4.59, -0.32)
+    let boom = pt(-1.955, 1.24, 0.98)
+    spar(mut m, OAK, pt(-0.08, 1.18, -0.32), boom, 0.043)
+    spar(mut m, NAVY, boom, pt(-0.4, 0.589, 1.5), 0.011)
+    for anchor in [pt(0.0, 0.615, -1.98), pt(-0.748, 0.55, -0.57), pt(0.748, 0.55, -0.57), pt(0.443, 0.58, 1.6)] {
+        spar(mut m, NAVY, peak, anchor, 0.009)
+    }
+    pennant(mut m, pt(-0.08, 4.96, -0.32), -0.86, 0.26, RED, false)
+    canvas_sails(mut m)
+    m
+}
+
+priv fn marker(checkered: bool) -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(12000)
+    turn_profile(mut m, 0.0, 0.0, 12, [
+        (-0.38, 0.29, NAVY), (-0.04, 0.473, NAVY), (0.104, 0.49, NAVY), (0.17, 0.477, FLAX),
+        (0.43, 0.404, RED), (0.567, 0.346, IVORY), (0.835, 0.188, RED), (0.87, 0.195, NAVY),
+        (0.89, 0.12, NAVY), (1.11, 0.12, LAMP), (1.14, 0.135, NAVY), (1.17, 0.032, NAVY),
+        (2.403, 0.026, NAVY), (2.46, 0.045, FLAX)
+    ])
+    let dye = if checkered { IVORY } else { FLAX }
+    pennant(mut m, pt(0.0, 2.369, 0.0), 1.107, 0.608, dye, checkered)
+    m
+}
+
+pub fn buoy_mesh() -> Vec<f32> { marker(false) }
+pub fn finish_mesh() -> Vec<f32> { marker(true) }
+
+pub fn float_mesh() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(2400)
+    turn_profile(mut m, 0.0, 0.0, 8, [
+        (-0.11, 0.059, NAVY), (-0.025, 0.12, NAVY), (0.045, 0.12, RED),
+        (0.083, 0.107, IVORY), (0.139, 0.065, RED), (0.158, 0.031, FLAX)
+    ])
+    m
+}
+
+// Reuse the same irregular shoreline across all strata. Keeping the lower
+// layers submerged prevents cracks as crests pass across each skerry.
+priv fn granite(mut m: Vec<f32>, x: f64, z: f64, radius: f64, height: f64, seed: f64, turf: bool) {
+    let n = if turf { 24u64 } else { 9u64 }
+    let crown: u32 = if turf { 0x809952 } else { 0xa99984 }
+    let rows: [(f64, f64, u32)] = [
+        (-0.85, 1.0, NAVY), (0.11, 0.96, 0x3c4656), (0.56, 0.9, 0x686676),
+        (0.83, 0.81, 0x92878a), (1.0, 0.66, crown)
+    ]
+    let prev: Vec<LoftPoint> = []
+    for layer in 0u64..rows.len() {
+        let row = rows[layer]
+        let ring = Vec.with_capacity<LoftPoint>(n)
+        for i in 0u64..n {
+            let a = azimuth(i, n)
+            let ripple = std.f64.sin(3.0 * a + seed)
+            let grain = std.f64.sin(7.0 * a + 1.5 * seed + layer.to_f64() * 0.7)
+            let r = radius * row.1 * (0.9 + 0.064 * ripple + 0.036 * grain)
+            let rise = if turf && layer == 4 { 1.0 } else { row.0 + 0.099 * ripple + 0.11 * grain }
+            ring.push(pt(x + r * std.f64.sin(a), height * rise, z + r * std.f64.cos(a) * 0.91))
+        }
+        if layer > 0 { seam(mut m, row.2, prev, ring) }
+        prev = ring
+    }
+    let top = pt(x, height, z)
+    for i in 0u64..n { tri(mut m, crown, top, prev[i], prev[(i + 1) % n]) }
+}
+
+pub fn rock_mesh() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(6000)
+    granite(mut m, -0.2, 0.0, 2.64, 1.66, 0.3, false)
+    granite(mut m, 1.6, 0.8, 1.03, 0.94, 1.7, false)
+    m
+}
+
+// Stagger the boughs and vary the tint from the shaded skirt to the tip.
+priv fn spruce(mut m: Vec<f32>, x: f64, z: f64, h: f64, tilt: f64) {
+    let y = 2.24
+    turn_profile(mut m, x, z, 5, [(1.52, h * 0.026, OAK), (y + 0.44 * h, h * 0.014, 0x694139)])
+    let colors: [u32] = if tilt > 0.0 { [0x104641, 0x1d6150, 0x477f53] } else { [0x163947, 0x235651, 0x337365] }
+    for j in 0u64..3 {
+        let shift = j.to_f64()
+        let radius = h * (0.228 - shift * 0.045)
+        let bottom = y + h * (0.17 + shift * 0.196)
+        let tip = pt(x + tilt * (shift + 1.0), bottom + h * 0.44, z)
+        let ring: Vec<LoftPoint> = []
+        for i in 0u64..7 {
+            let a = azimuth(i, 7) + shift * 0.81
+            ring.push(pt(x + shift * tilt + radius * std.f64.sin(a),
+                bottom + radius * 0.16 * std.f64.cos(3.0 * a), z + radius * std.f64.cos(a)))
+        }
+        for i in 0u64..7 { tri(mut m, colors[j], ring[i], ring[(i + 1) % 7], tip) }
+        cap(mut m, 0x113640, ring, false)
+    }
+}
+
+priv fn shore(mut m: Vec<f32>, radius: f64, seed: f64) {
+    granite(mut m, 0.0, 0.0, radius, 2.24, seed, true)
+    for j in 0u64..13 {
+        let a = azimuth(j, 13) + seed
+        let r = radius * (0.764 + 0.061 * std.f64.sin(5.0 * a))
+        let scale = 1.0 + 0.32 * std.f64.cos(7.0 * a)
+        granite(mut m, r * std.f64.sin(a), r * std.f64.cos(a) * 0.94,
+            radius * 0.136 * scale, 1.24 * scale, a, false)
+    }
+}
+
+pub fn island_mesh() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(90000)
+    shore(mut m, 9.0, 0.57)
+    for i in 0u64..16 {
+        let a = i.to_f64() * 2.4
+        let d = 1.25 * std.f64.sqrt(i.to_f64())
+        let h = 6.8 - 0.89 * d + 0.77 * std.f64.sin(3.7 * a)
+        spruce(mut m, d * std.f64.sin(a), d * std.f64.cos(a), h, 0.13 * std.f64.cos(a))
+    }
+    m
+}
+
+priv fn cottage(mut m: Vec<f32>) {
+    block(mut m, WINE, -3.4, 3.05, 0.5, 2.24, 1.8, 3.52)
+    for z in [-1.26f64, 2.26] {
+        tri(mut m, RED, pt(-4.52, 3.95, z), pt(-2.28, 3.95, z), pt(-3.4, 4.93, z))
+    }
+    for side in [-1.0f64, 1.0] {
+        let x = -3.4 + side * 1.38
+        quad(mut m, NAVY, pt(x, 3.76, 2.48), pt(-3.4, 4.99, 2.48), pt(-3.4, 4.99, -1.48), pt(x, 3.76, -1.48))
+        spar(mut m, IVORY, pt(x, 3.76, 2.48), pt(-3.4, 4.99, 2.48), 0.071)
+        for z in [-0.71f64, 0.58, 1.66] {
+            block(mut m, IVORY, -3.4 + side * 1.13, 3.22, z, 0.046, 0.83, 0.67)
+            block(mut m, NAVY, -3.4 + side * 1.16, 3.22, z, 0.04, 0.67, 0.51)
+        }
+    }
+    block(mut m, 0x68434a, -3.77, 4.93, -0.62, 0.44, 1.53, 0.45)
+    block(mut m, NAVY, -3.77, 5.7, -0.62, 0.56, 0.1, 0.56)
+    block(mut m, IVORY, -3.4, 3.018, 2.27, 0.97, 1.56, 0.07)
+    block(mut m, TEAL, -3.4, 2.96, 2.32, 0.78, 1.46, 0.07)
+}
+
+pub fn lighthouse_mesh() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(125000)
+    shore(mut m, 10.0, 2.73)
+    for i in 0u64..8 {
+        let a = 0.5 + i.to_f64() * 0.416
+        let d = 4.15 + 0.56 * std.f64.sin(a * 5.0)
+        spruce(mut m, d * std.f64.sin(a), d * std.f64.cos(a), 3.66 + std.f64.sin(a * 4.0), 0.083 * std.f64.cos(a))
+    }
+    cottage(mut m)
+    // Tapered daymark, corbelled gallery, lantern and copper cap.
+    turn_profile(mut m, 0.0, 0.0, 16, [
+        (2.05, 2.04, NAVY), (2.58, 2.04, 0x535363), (2.79, 1.82, IVORY),
+        (4.37, 1.68, RED), (6.34, 1.51, IVORY), (8.37, 1.34, RED), (10.53, 1.16, IVORY),
+        (11.54, 1.07, RED), (11.98, 1.69, IVORY), (12.18, 1.69, NAVY), (12.23, 1.12, FLAX),
+        (12.81, 1.12, RED), (12.9, 1.168, NAVY), (12.96, 0.945, NAVY),
+        (14.33, 0.945, LAMP), (14.44, 1.32, NAVY), (14.56, 1.32, NAVY),
+        (15.48, 0.18, WINE), (15.61, 0.18, FLAX), (15.68, 0.046, NAVY), (16.15, 0.046, NAVY)
+    ])
+    for i in 0u64..12 {
+        let a = azimuth(i, 12)
+        let b = azimuth(i + 1, 12)
+        let x = std.f64.sin(a)
+        let z = std.f64.cos(a)
+        spar(mut m, NAVY, pt(x * 1.61, 12.17, z * 1.61), pt(x * 1.61, 13.05, z * 1.61), 0.041)
+        spar(mut m, NAVY, pt(x * 1.61, 13.05, z * 1.61), pt(1.61 * std.f64.sin(b), 13.05, 1.61 * std.f64.cos(b)), 0.05)
+        if i % 2 == 0 { spar(mut m, NAVY, pt(x, 12.86, z), pt(x, 14.43, z), 0.071) }
+    }
+    for i in 0u64..3 {
+        let y = 5.25 + 2.09 * i.to_f64()
+        let radius = 1.609 - 0.18 * i.to_f64()
+        for side in [-1.0f64, 1.0] {
+            block(mut m, NAVY, 0.0, y, side * radius, 0.395, 0.823, 0.14)
+            block(mut m, NAVY, side * radius, y, 0.0, 0.14, 0.823, 0.395)
+        }
+    }
+    m
+}
+
+// Exercise the exact buffers sent to both graphics hosts.
+priv fn survey(m: [f32], radius: f32, low: f32, high: f32, lit: bool) -> u64 {
+    assert m.len() > 0 && m.len() % 30 == 0
+    let floor = 0.0f32
+    let peak = 0.0f32
+    let lamp = false
+    for i in 0u64..(m.len() / 10) {
+        let j = i * 10
+        let x = m[j]
+        let z = m[j + 2]
+        assert x * x + z * z <= radius * radius && std.f32.is_finite(m[j + 1])
+        floor = std.f32.min(floor, m[j + 1])
+        peak = std.f32.max(peak, m[j + 1])
+        let nx = m[j + 3]
+        let ny = m[j + 4]
+        let nz = m[j + 5]
+        assert std.f32.abs(nx * nx + ny * ny + nz * nz - 1.0) < 0.00001
+        for c in 6u64..9 { assert m[j + c] >= 0.0 && m[j + c] <= 1.0 }
+        assert m[j + 9] == 0.0 || m[j + 9] == 3.0
+        if m[j + 9] == 3.0 { lamp = true }
+    }
+    assert floor < 0.0 && peak >= low && peak <= high && lamp == lit
+    m.len() / 30
+}
+
+test "Sund cutter and marker fixtures at sea level with valid normals and lamp tags" {
+    let boat = boat_mesh()
+    let buoy = buoy_mesh()
+    let finish = finish_mesh()
+    let small = float_mesh()
+    assert survey(boat, 2.5, 4.7, 5.3, false) < 4000
+    assert survey(buoy, 1.5, 2.2, 2.7, true) < 550
+    assert survey(finish, 1.5, 2.2, 2.7, true) < 550
+    assert survey(small, 0.13, 0.15, 0.17, false) < 110
+    assert finish.len() > buoy.len()
+}
+
+test "Sund islands and light fit the course bounds and triangle budgets" {
+    let rock = rock_mesh()
+    let island = island_mesh()
+    let tower = lighthouse_mesh()
+    assert survey(rock, 3.0, 1.0, 2.5, false) < 400
+    assert survey(island, 9.5, 5.0, 11.0, false) < 5000
+    assert survey(tower, 10.5, 15.0, 18.0, true) < 6000
+}

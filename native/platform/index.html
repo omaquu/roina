@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{TITLE}} · Roina</title>
+    <style>
+      html, body { margin: 0; background: #071c2a; color: #fff3d9; font: 16px/1.5 system-ui, sans-serif }
+      body { height: 100vh; height: 100dvh; overflow: hidden }
+      canvas { display: block; width: 100%; height: 100%; outline: none }
+      [hidden] { display: none !important }
+      #controls, body[data-state="running"] #status {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); top: 0;
+      }
+      body:not([data-state="running"]) canvas { visibility: hidden }
+      main { position: absolute; inset: 0; display: grid; align-content: safe center; justify-items: center; overflow: auto }
+      body[data-state="running"] main { pointer-events: none }
+      h1 { font-size: clamp(26px, 5vw, 46px); margin: 0 }
+      #status { max-width: min(90vw, 55ch); white-space: pre-wrap; overflow-wrap: anywhere }
+      #restart { margin: 0 auto; padding: 10px 24px; font: 700 16px system-ui; border: 0; background: #ffc767; color: #0c283b; cursor: pointer }
+      #restart:focus-visible { outline: 3px solid white; outline-offset: 4px }
+      details { max-width: min(90vw, 62ch); margin: 24px auto; font-size: 13px; white-space: pre-wrap }
+      summary { color: #83e9d8; cursor: pointer; text-align: center }
+    </style>
+  </head>
+  <body data-state="loading">
+    <canvas id="screen" tabindex="0" aria-label="{{TITLE}}" aria-describedby="controls status">
+      This game requires WebGL 2 and WebAssembly.
+    </canvas>
+    <p id="controls">Use WASD or the arrow keys to move. C changes view. P or Space pauses. R restarts. Escape exits.</p>
+    <main>
+      <h1 id="heading">{{TITLE}}</h1>
+      <p id="status">Loading Roina…</p>
+      <div id="actions" hidden>
+        <button id="restart">Restart</button>
+        <details><summary>Blood license</summary>{{NOTICE}}</details>
+      </div>
+      <noscript>Enable JavaScript to start the WebAssembly engine.</noscript>
+    </main>
+    <script type="module">
+{{HOST}}
+
+      const heading = document.getElementById("heading");
+      const status = document.getElementById("status");
+      const actions = document.getElementById("actions");
+      const restart = document.getElementById("restart");
+      const qa = new URLSearchParams(location.search).has("qa");
+      let screen = document.getElementById("screen");
+      let compiled, host, wasm, size, state, raf, last, frames;
+
+      function show(mode, text) {
+        document.body.dataset.state = mode;
+        status.textContent = text;
+        heading.hidden = mode === "running";
+        actions.hidden = mode === "running" || mode === "loading";
+        if (!actions.hidden) restart.focus();
+      }
+
+      function release(trapped = false) {
+        cancelAnimationFrame(raf);
+        screen.removeEventListener("webglcontextlost", contextLost);
+        if (qa) delete window.roina;
+        try {
+          // A trapped instance must never be entered again.
+          if (state && !trapped) {
+            wasm.roina_stop();
+            wasm.blood_free(state, size);
+          }
+        } finally {
+          host?.dispose();
+          state = 0;
+          host = wasm = last = null;
+        }
+      }
+
+      function contextLost(event) {
+        event.preventDefault();
+        release();
+        show("error", "The graphics context was lost. Restart to open a new one.");
+      }
+
+      function frame(now) {
+        try {
+          const result = wasm.roina_step(state, last == null ? 0 : (now - last) / 1000, 0);
+          last = now;
+          if (result !== 0) {
+            release();
+            if (result === 1) show("stopped", "Game closed.");
+            else show("error", "Roina could not render this frame.");
+            return;
+          }
+          frames++;
+          raf = requestAnimationFrame(frame);
+        } catch (error) {
+          release(true);
+          show("error", error.message);
+        }
+      }
+
+      async function start() {
+        show("loading", "Loading Roina…");
+        try {
+          if (!window.WebAssembly) throw Error("WebAssembly is unavailable in this browser.");
+          compiled ??= await WebAssembly.compile(Uint8Array.from(atob("{{WASM}}"), c => c.charCodeAt(0)));
+          // Never reuse a lost context. Each run also owns fresh WASM memory.
+          const canvas = screen.cloneNode(false);
+          screen.replaceWith(canvas);
+          screen = canvas;
+          screen.addEventListener("webglcontextlost", contextLost);
+          host = createHost(screen);
+          wasm = new WebAssembly.Instance(compiled, { env: host.imports }).exports;
+          host.attach(wasm);
+          wasm.__wasm_call_ctors?.();
+          size = wasm.roina_size();
+          state = wasm.blood_alloc(size, 16) >>> 0;
+          if (!state) throw Error("Unable to allocate game state.");
+          status.textContent = "";
+          if (wasm.roina_start(state) !== 1) {
+            const error = status.textContent || "Graphics setup failed. This game requires WebGL 2.";
+            release();
+            show("error", error);
+            return;
+          }
+          frames = 0;
+          if (qa) window.roina = {
+            get frames() { return frames; },
+            metric: () => wasm.roina_metric(state),
+            test: () => wasm.roina_test(),
+          };
+          show("running", status.textContent);
+          screen.focus();
+          raf = requestAnimationFrame(frame);
+        } catch (error) {
+          release(true);
+          show("error", error.message);
+        }
+      }
+
+      restart.addEventListener("click", start);
+      document.addEventListener("visibilitychange", () => { last = null; });
+      window.addEventListener("pagehide", event => { if (!event.persisted) release(); });
+      start();
+    </script>
+  </body>
+</html>

@@ -1,5 +1,7 @@
 # ROINA ENGINE
 
+**[Blood engine and dual exports](docs/BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sund Passage and Voxel Citadel exercise different module sets. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
+
 **Generation 2 development · `develop`** — [Continue here](HANDOFF.md) · [Agent instructions](AGENTS.md) · [Engine architecture, Blood setup and benchmarks](docs/GEN2.md)
 
 **[Play the 20 engine tests](docs/LAB.md).** Build `develop`, then open `dist/index.html` directly in a desktop browser. Click **EN** for English. Choose **Try it yourself** to play, **Run example** to see a repeatable demonstration, or **Run all 20** for a complete offline pass and a downloadable JSON report. Each test names one feature, gives the controls and checks what actually happened in the game. The published site below follows `main`, not this development branch.

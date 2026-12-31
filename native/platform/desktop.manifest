@@ -1,0 +1,12 @@
+Package {
+    name: "roina"
+    version: "0.1.0"
+    toolchain: "0.0.28"
+    entry: "roina.main"
+    windows: Windows { product: "Roina", description: "Roina Engine" }
+    ffi: Ffi {
+        symbols: ["roina_*"]
+        linux: Link { c_sources: ["host.c"], include_dirs: ["vendor/include"], lib_dirs: ["vendor/lib"], libs: ["SDL2"] }
+        windows: Link { c_sources: ["host.c"], include_dirs: ["vendor/include"], lib_dirs: ["vendor/lib"], libs: ["SDL2"] }
+    }
+}

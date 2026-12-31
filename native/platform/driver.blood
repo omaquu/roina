@@ -1,0 +1,17 @@
+namespace roina
+
+// Single-threaded SDL / OpenGL boundary. Slices are borrowed only during the call.
+// Blood owns the shader sources, meshes, frame contents and draw order.
+extern service Host {
+    fn open(width: i32, height: i32, vertex: [u8], fragment: [u8]) -> i32 = "roina_open"
+    fn mesh(id: i32, vertices: [f32]) -> i32 = "roina_mesh"
+    fn begin(frame: [f32]) -> () = "roina_begin"
+    fn draw(id: i32, model: [f32]) -> () = "roina_draw"
+    fn present() -> () = "roina_present"
+    fn close() -> () = "roina_close"
+    fn now() -> f64 = "roina_now"
+    // Drawable pixel width, height, quit, forward, reverse, left, right, pause, R, C.
+    fn input(mut keys: [i32]) -> () = "roina_input"
+    fn title(text: [u8]) -> () = "roina_title"
+    fn capture() -> i32 = "roina_capture"
+}

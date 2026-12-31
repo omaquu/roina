@@ -1,21 +1,25 @@
 # Roina Engine · development handoff
 
-**Resume branch:** `feature/r-007-anime-atelier` · **Checkpoint:** Generation 2 / R-007A · **Updated:** 2026-12-30
+**Resume branch:** `feature/r-008-blood-gpu` · **Checkpoint:** R-008 · **Updated:** 2026-12-31
 
-Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
+Start with [AGENTS.md](AGENTS.md), [Blood engine and exports](docs/BLOOD.md) and [the architecture notes](docs/GEN2.md). The owner's goal is a modular Blood engine with independent native and single-file browser builds. Games are test clients. Keep engine behavior in Blood and use platform adapters only for device and OS APIs. The original 20-game browser lab remains a compatibility baseline. Do not deploy.
 
-For remote continuation, check out `feature/r-007-anime-atelier`, read [Atelier](docs/ATELIER.md) and run `npm ci && npm run build:atelier`. Open `dist-atelier/atelier.html`. Run `npx playwright install chromium`, `npm run qa:atelier` and `npm run verify`. [Dune Pilgrimage](docs/DUNE.md) passed [CI](https://github.com/omaquu/roina/actions/runs/52778579021) and landed on `develop` as `8a3376b` ([PR #5](https://github.com/omaquu/roina/pull/5)). Its tree is identical to `dd22b2d`. Check the Atelier PR against develop before merging. After it lands, branch the next task from updated `origin/develop`. No force pushes, no `main` or Pages changes.
+[Atelier #6](https://github.com/omaquu/roina/pull/6) landed in develop at 5bf3f44. [Forge #7](https://github.com/omaquu/roina/pull/7) is a separate optional Dune integration. Continue that work on its own branch while open. Retain the Blood engine priorities and both verification histories when integrating the two handoffs.
 
-## Next task: R-007 — finish a reusable character module and second consumer
+## Next task: R-009 — shared Blood audio and input services
 
-Keep the editor independent. Add a version-pinned Forge manifest and one opt-in game adapter that accepts schema-1 JSON, instantiates the same character and allows the module to be disabled and physically removed. Preserve the existing game actor and saved games. Pin Blood, use original art only and never require files from the original workstation.
+Move the next reusable services behind the same Blood API. Start with a mixer for short sound effects and remappable input, including a gamepad. Keep platform adapters small. Verify changes in two test clients on both targets. Keep compiler upgrades separate.
 
 ## Acceptance
 
-- Import editor JSON into the second consumer. Verify matched geometry, eye and hair colours, gait and scale, malformed-file rejection, blocked WASM, unload and rollback. Exercise at least two consecutive swaps with no leaked draw resources. Keep the hub functional with the optional feature disabled.
-- Keep `npm run verify`, the 20-game tour, memory, subpath and GPU checks green. Before merging, review PR checks and rerun any verification not completed before the workstation was shut down. No deployment.
+- Verify deterministic mix buffers, silence on pause, bounded voices, disconnect, rebinding, replay and teardown. Check a physical gamepad and verify Windows graphics on a real machine. No Steam upload.
+- Build both samples for native and HTML, run the isolation and graphics checks in [the guide](docs/BLOOD.md) and retain the established lab checks. Never add a game dependency to the engine.
 
 ## Verified
+
+R-008 starts at 5bf3f44. Blood 0.0.28 and Clang 19.1.7 built native Linux and browser binaries from the same engine and sample files. Native tests passed in both clients. With all six earlier modules enabled, 45 native tests passed. The voxel sample compiled with the ocean physically absent. SDL2 / Mesa llvmpipe rendered both scenes. Offline Chromium exercised input, reset and context restoration. GPU wave readback agreed with Blood at 588 positions and times within 0.2 mm. Consult Actions on the PR for final package checks including Windows.
+
+**Earlier baseline · R-007A**
 
 Atelier export update: `src/atelier/bake.js` saves facial ink inside the GLB, not only in the live renderer. Offline browser QA checked both painted eye regions in the embedded 1024² map, the PNG signature, JSON round trip and blocked WASM. A normal hub rebuild produced the same `470dbf7556fc824581a91fa7f236678d2f1cef2b534a9fd08855545f6a85fc0b` HTML as R-006. Final Atelier HTML SHA-256: `833a06e5717aee8a931ccd58ccf15b4a4ee37b51b289d65c979d9c2a1579b99c`.
 
@@ -74,6 +78,8 @@ R-002 starts at `develop` revision `d0463fb`. The [streaming lab](tools/stream/R
 
 ## Limitations
 
+R-008 ships two Blood test clients. No migration of all 20 older games, production audio, controller mapping, saves, Steamworks API or Steam release. Graphics checks here use software rendering. The following notes describe the earlier browser lab.
+
 R-007A uses Blood for section vertex positions, not the editor, shader, clothing details or pose logic. It has no skeletal export or in-game character replacement yet. GLB is a static pose with standard materials; keep the JSON for animated editing. Recheck GLB face appearance and wardrobe clearance before treating it as production output.
 
 R-006 uses a sparse deformable height field, not individual physical grains. Press Shift at the crest; a late or interrupted attempt may need retry. No macro lens is required for the pass. Do not treat previous R-005 tour results as proof of the new build.
@@ -82,6 +88,8 @@ Blood computes the voxel face mask, the sight grid and frame statistics. The gri
 
 ## Rollback
 
+R-008 is independent. Continue using the original hub or omit the optional module from a sample that does not consume it. Rebuild either target from the same commit for repeatable comparison. No public page or existing save changed.
+
 Atelier: `?kernel=js` selects JS. The hub and Dune do not import the editor. Restore `dd22b2d` in a separate checkout if necessary; never reset the shared branch.
 
 R-006: G toggles physical marks, V changes relief, `?kernel=js` forces the reference path. Revert the R-006 PR on a branch off develop for a full rollback. The R-005 fallback is `776b950`.
@@ -89,6 +97,8 @@ R-006: G toggles physical marks, V changes relief, `?kernel=js` forces the refer
 Use `?lab=0` for the full-size game viewport without the test layer, `?profile=0` to disable just the frame meter, or `?kernel=js` to select JS computation. `?game=block&jobs=0` selects synchronous terrain; `?game=block&jobs=4&kernel=js` uses JS workers. Remove `refill=1` for the standard scheduler. No save migration. To reproduce R-004, use a separate checkout at `c0779db` and rebuild. `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
 
 ## History
+
+- **R-008 · 2026-12-31:** modular Blood runtime, native and HTML exporters, optional water and HUD modules, two test clients. [Build guide](docs/BLOOD.md).
 
 - **R-007A · 2026-12-30:** standalone anime creator, Blood lofting, procedural courier, Finnish editor, persistence and export. Next: versioned second consumer.
 

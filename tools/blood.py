@@ -1,0 +1,136 @@
+"""Build the same selected Blood sources against one of two tiny platform hosts."""
+import argparse
+import base64
+import hashlib
+import html
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "native"
+HOST = SRC / "platform"
+NOTICE = ROOT / "engine/voxel/LICENSE-Blood"
+VERSION = "0.0.28"
+PORTABLE = {"voxel": "faces", "pacing": "pacing", "sight": "sight", "descent": "descent",
+            "sand": "sand", "anime": "anime"}
+
+
+def pinned(module):
+    path = ROOT / "engine" / module / (PORTABLE[module] + ".blood")
+    info = json.loads(path.with_name("build.json").read_text(encoding="utf-8"))
+    if (info["blood"] != VERSION or info["abi"] != 1
+            or hashlib.sha256(path.read_bytes()).hexdigest() != info["sha256"][path.name]):
+        raise SystemExit(f"The {module} source does not match the reviewed pin")
+    return path
+
+
+def source_set(name):
+    if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
+        raise SystemExit("Invalid sample name")
+    sample = SRC / "samples" / name
+    config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
+    if config["api"] != 1:
+        raise SystemExit("Unsupported Roina API")
+    files = sorted((SRC / "engine").glob("*.blood")) + [HOST / "driver.blood"]
+    for module in config["modules"]:
+        if not re.fullmatch(r"[a-z][a-z0-9_-]*", module):
+            raise SystemExit("Invalid module name")
+        if module in PORTABLE:
+            files.append(pinned(module))
+        else:
+            extra = sorted((SRC / "modules" / module).glob("*.blood"))
+            if not extra:
+                raise SystemExit(f"Missing module {module}")
+            files.extend(extra)
+    files.extend(sorted(sample.glob("*.blood")))
+    return config, files
+
+
+def stage(folder, name, target):
+    config, files = source_set(name)
+    native = target == "native"
+    if native:
+        files += [HOST / "host.c", HOST / "desktop.blood"]
+        vendor = SRC / "vendor"
+        if vendor.exists():
+            shutil.copytree(vendor, folder / "vendor")
+        else:
+            include = Path("/usr/include/SDL2")
+            if not include.is_dir():
+                raise SystemExit("Install libsdl2-dev or use native/windows.ps1")
+            shutil.copytree(include, folder / "vendor/include")
+            (folder / "vendor/lib").mkdir()
+    manifest = HOST / ("desktop.manifest" if native else "browser.manifest")
+    shutil.copyfile(manifest, folder / "package.blood")
+    for path in files:
+        dest = folder / path.name
+        if dest.exists():
+            raise SystemExit(f"Conflicting source file {path.name}")
+        if path.parent.parent == ROOT / "engine":
+            # 0.0.28 disallows calling a foreign ABI export from regular functions.
+            # Remove only its host annotation, after verifying the original bytes.
+            text = path.read_text(encoding="utf-8")
+            dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
+        else:
+            shutil.copyfile(path, dest)
+    return config
+
+
+def build(name, target, test):
+    with tempfile.TemporaryDirectory(prefix="roina-") as directory:
+        folder = Path(directory)
+        config = stage(folder, name, target)
+        def blood(*args):
+            subprocess.run(["blood", *args], cwd=folder, check=True)
+        if test:
+            blood("check")
+            blood("lint")
+            blood("test", "--engine", "native", "--release")
+            return
+        if target == "native":
+            dest = ROOT / "dist-native" / name
+            dest.mkdir(exist_ok=True, parents=True)
+            out = dest / ("Roina.exe" if os.name == "nt" else "Roina")
+            blood("build", "roina.main", "--release", "-o", str(out))
+            shutil.copyfile(NOTICE, dest / "LICENSE-Blood.txt")
+        else:
+            out = ROOT / "dist-web" / (name + ".html")
+            out.parent.mkdir(exist_ok=True)
+            wasm = folder / "program.wasm"
+            blood("build", "roina", "--emit", "cdylib", "--target", "wasm32-unknown",
+                  "--release", "-o", str(wasm))
+            page = (HOST / "index.html").read_text(encoding="utf-8")
+            for key, value in {
+                "TITLE": html.escape(config["title"]),
+                "NOTICE": html.escape(NOTICE.read_text(encoding="utf-8")),
+                "HOST": (HOST / "web.js").read_text(encoding="utf-8"),
+                "WASM": base64.b64encode(wasm.read_bytes()).decode("ascii"),
+            }.items():
+                token = "{{" + key + "}}"
+                if token not in page:
+                    raise SystemExit(f"Missing HTML field {token}")
+                page = page.replace(token, value)
+            out.write_text(page, encoding="utf-8", newline="\n")
+        print(hashlib.sha256(out.read_bytes()).hexdigest(), out.name)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["build", "test"])
+    parser.add_argument("game", help="folder under native/samples")
+    parser.add_argument("target", choices=["native", "html", "both"], nargs="?", default="both")
+    args = parser.parse_args()
+    version = subprocess.check_output(["blood", "--version"], text=True).split()
+    if version[:2] != ["blood", VERSION]:
+        raise SystemExit(f"Use Blood {VERSION}")
+    os.environ.setdefault("BLOOD_CPU", "generic")
+    if args.action == "test":
+        build(args.game, "native", True)
+    else:
+        for target in (["native", "html"] if args.target == "both" else [args.target]):
+            build(args.game, target, False)

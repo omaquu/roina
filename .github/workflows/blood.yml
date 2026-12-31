@@ -1,0 +1,92 @@
+name: Roina Blood exports
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'native/**'
+      - 'engine/**/*.blood'
+      - 'engine/**/build.json'
+      - 'tools/*blood*'
+      - 'tools/qa-water.mjs'
+      - '.github/workflows/blood.yml'
+  push:
+    branches: [develop]
+    paths: ['native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/qa-water.mjs', '.github/workflows/blood.yml']
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Compile natively and exercise both packaged games
+        shell: pwsh
+        run: ./native/windows.ps1 -Game both
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-windows-x64
+          path: dist-native/
+          if-no-files-found: error
+          retention-days: 14
+
+  portable:
+    name: Linux x64 and offline HTML
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BLOOD_CPU: generic
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Install Blood 0.0.28 and native dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 libsdl2-dev libgl1-mesa-dri xvfb xauth
+          mkdir -p "$RUNNER_TEMP/tool"
+          cd "$RUNNER_TEMP/tool"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o compiler.tar.gz
+          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  compiler.tar.gz" | sha256sum -c -
+          tar xzf compiler.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"
+      - name: Test native modules and both exports
+        run: |
+          python3 tools/test-blood.py
+          for game in sund probe; do
+            python3 tools/blood.py test "$game"
+            python3 tools/blood.py build "$game" both
+            dist-native/"$game"/Roina --self-test
+            (cd "dist-native/$game" && xvfb-run -a ./Roina --capture)
+            test -s "dist-native/$game/roina.ppm"
+            mv "dist-native/$game/roina.ppm" "$RUNNER_TEMP/$game.ppm"
+            cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game"/
+          done
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe
+      - name: Exercise the built files in offline Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node tools/qa-blood.mjs
+          node tools/qa-water.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-html
+          path: dist-web/*.html
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-linux-x64
+          path: roina-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 14

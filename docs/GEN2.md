@@ -1,8 +1,10 @@
 # Generation 2 · architecture record
 
+**[Blood engine and dual exports](BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sund Passage and Voxel Citadel exercise different module sets. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
+
 [Current work](../HANDOFF.md) · [Contributor rules](../AGENTS.md)
 
-## What runs today
+## Existing browser lab
 
 The hub, simulation and WebGL 2 renderer are still the shared Roina application. BlockCraft streams terrain using [JobPool](../engine/jobs/pool.js). It is the first consumer, not a requirement for other games. The target architecture is a versioned game API over interchangeable modules, not a big-bang rewrite.
 
@@ -85,12 +87,12 @@ Each new consumer can import the numerical layer without Three.js, borrow a comp
 
 [Anime Atelier](ATELIER.md) is a separate build, not a game dependency. The optional [Blood loft ABI](../engine/anime/anime.blood) produces positions from typed rings. Schema-1 recipes, a Three.js adapter, custom face shader and procedural poses belong to the consumer layer. Do not import the editor into a game. A game adapter and removable Forge packaging are next.
 
-## Roadmap — proposed, not implemented
+## Earlier browser roadmap
 
 | Order | Scope | Exit test |
 |---|---|---|
 | R-007 | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
-| R-008 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
+| R-008 | Ocean lab (now implemented through direct GL in the Blood targets) | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
 | R-009 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |
 | Later | Native jobs, renderer, desktop/Steam, mobile packaging | Real devices and independent build tests per target; retain portable HTML |
 
