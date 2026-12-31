@@ -89,10 +89,12 @@ Each new consumer can import the numerical layer without Three.js, borrow a comp
 
 ## Earlier browser roadmap
 
+The R-008 implementation uses direct GL on both targets. [The current engine handoff](../HANDOFF.md) sets the next priority. This table preserves the original proposals.
+
 | Order | Scope | Exit test |
 |---|---|---|
 | R-007 | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
-| R-008 | Ocean lab (now implemented through direct GL in the Blood targets) | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
+| R-008 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
 | R-009 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |
 | Later | Native jobs, renderer, desktop/Steam, mobile packaging | Real devices and independent build tests per target; retain portable HTML |
 

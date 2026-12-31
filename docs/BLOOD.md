@@ -4,12 +4,12 @@ Games here are executable tests of reusable modules. Start with the [Blood runti
 
 ## Get the builds
 
-Open **Actions → Roina Blood exports** at the desired commit. The read-only workflow creates three downloads for 14 days.
+Open **Actions → Roina Blood exports** at the desired code commit. The [first verified build](https://github.com/omaquu/roina/actions/runs/52950340171) is from 0205ce1. Documentation-only commits can reuse a previous build. The read-only workflow creates three downloads for 14 days.
 
 | Artifact | Launch |
 |---|---|
 | roina-html | Extract and open either HTML file in a desktop browser with WebGL 2 and WebAssembly. Works offline. |
-| roina-windows-x64 | Extract the whole archive. Launch Roina.exe in either sample folder. Keep SDL2.dll and notices alongside it. Requires OpenGL 3.3. |
+| roina-windows-x64 | Extract the whole archive. Launch Roina.exe in either sample folder. Keep SDL2.dll and notices alongside it. Requires OpenGL 3.3 and the x64 Visual C++ runtime (VCRUNTIME140.dll). |
 | roina-linux-x64 | Extract the inner tar.gz to retain execute bits. Run ./Roina inside either sample folder. Requires x86-64 Linux, glibc compatible with the Ubuntu 24.04 build, SDL2 and OpenGL 3.3. |
 
 Each desktop folder is a possible depot input. Choose the executable inside that folder as the launch target. No Steam credentials, Steamworks features, store listing, uploader or deployment are included. Verify graphics, controller support, redistributables and clean-machine startup on the intended platforms before release. Windows CI runs the binary without opening a window. Linux CI captures a frame with software GL.
