@@ -34,10 +34,14 @@ def source_set(name):
         raise SystemExit("Invalid sample name")
     sample = SRC / "samples" / name
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
-    if config["api"] != 1:
+    if config["api"] not in (1, 2):
         raise SystemExit("Unsupported Roina API")
     files = sorted((SRC / "engine").glob("*.blood")) + [HOST / "driver.blood"]
     files.append(HOST / ("sound.blood" if "audio" in config["modules"] else "silent.blood"))
+    if config["api"] == 1:
+        files.append(HOST / "api1.blood")
+    if "hud" not in config["modules"]:
+        files.append(HOST / "nohud.blood")
     for module in config["modules"]:
         if not re.fullmatch(r"[a-z][a-z0-9_-]*", module):
             raise SystemExit("Invalid module name")

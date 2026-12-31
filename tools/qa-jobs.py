@@ -47,7 +47,7 @@ def build(folder):
             path.unlink()
     src = folder / "probe.blood"
     # Instrument the actual dispatched closure, leaving its CPU work intact.
-    code = src.read_text().split("pub fn game_setup(", 1)[0]
+    code = src.read_text().split("pub fn profiled_setup(", 1)[0]
     if code.count("id => island_chunk(id)") != 1:
         raise SystemExit("Update the thread probe to match the island job call")
     code = code.replace("needs { std.tasks.Tasks }", "needs { WorkerTrace, std.tasks.Tasks }")

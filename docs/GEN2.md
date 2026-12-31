@@ -6,17 +6,17 @@
 
 ## Blood runtime contract
 
-The native and HTML clients select the same Blood sources by manifest. The fixed 60 Hz simulation owns one writable scene. Logical actions arrive through [controls](../native/engine/controls.blood). Short effects are mixed in Blood once per active tick. The display, device events, sound queue and GPU uploads belong to the owning thread. No worker owns a scene, sound device or graphics context. A successful CPU job returns its own data. Join results in input order, validate them, then upload. The browser uses a private WASM instance per worker for the startup batch. The [threading contract](BLOOD.md#threading-and-ownership) includes limits and fallback behavior. This is separate from the legacy streaming experiment below.
+The native and HTML clients select the same Blood sources by manifest. The fixed 60 Hz simulation owns one writable scene. Logical actions arrive through [controls](../native/engine/controls.blood). Short effects are mixed in Blood once per active tick. The display, device events, sound queue and GPU uploads belong to the owning thread. No worker owns a scene, sound device or graphics context. A successful CPU job returns its own data. Join results in input order, validate them, then upload. The browser uses a private WASM instance per worker. Startup workers exit after the initial batch. Live terrain workers persist between batches, with one revision in flight. Only the current revision may replace the displayed mesh. The native pool joins synchronously within the submitted frame. The [threading contract](BLOOD.md#threading-and-ownership) includes limits and fallback behavior. This is separate from the legacy streaming experiment below.
 
 For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describes discrete calls for sand deformation, ocean sampling and stereo levels. These wrappers use the real kernels without a game. The sample manifests are the source of truth for full interactive builds. A new module should document its inputs, units, ownership, failure behavior, test client and opt-out path.
 
 ## Blood engine roadmap
 
-These are proposed milestones. Compare the same recorded inputs, device, resolution, quality and build flags. Publish raw timings and correctness results together.
+R-011 adds [frame traces and deterministic replay](PROFILER.md) and the first repeated parallel terrain job. Remaining milestones follow. Compare the same recorded inputs, device, resolution, quality and build flags. Publish raw timings and correctness results together.
 
 | Priority | Deliverable | Acceptance example |
 |---|---|---|
-| 1 | CPU and GPU timelines, worker queue and memory counters, deterministic input replay | Reproduce frame spikes for the same route. Report p50/p95/p99 frame times, job wait, upload bytes and driver errors. Report missing GPU timestamps explicitly. |
+| 1 | Extend frame traces to queue depth, allocation tracking and driver errors | Reproduce frame spikes for the same route. Correlate p50/p95/p99 frame times and payload bytes with queue wait, actual allocations and driver errors. Report missing GPU timestamps explicitly. |
 | 2 | Persistent jobs and world streaming | Walk across chunk boundaries while jobs are outstanding. Bound requests and uploads, reject stale revisions, test cancellation on reset and compare serial and parallel state hashes. |
 | 3 | Shared physics and queries | Use the same collision layers, raycasts, swept capsules, contact events and rigid bodies in two clients. Include slopes, fast motion and sand and water contacts. |
 | 4 | Scene editor, reusable components and asset builds | Place a mesh, collider, sound and light once. Undo, save, reopen and build both targets without editing a sample. Validate references and asset versions before export. |

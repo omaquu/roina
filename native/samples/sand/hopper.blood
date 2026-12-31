@@ -19,7 +19,10 @@ pub struct Scene {
     width: i32 = 0
     height: i32 = 0
     hud: i32 = -1
-    dirty: i32 = 1
+    revision: i32 = 0
+    displayed: i32 = 0
+    pending: i32 = 0
+    age: i32 = 0
 }
 
 // Place each rotated stencil about its nearest vertex, preserving the
@@ -64,7 +67,7 @@ priv fn press(mut s: Scene, x: f64, z: f64, yaw: f64, kind: u32) {
         s.depth = std.num.max(s.depth, -mm)
         s.rim = std.num.max(s.rim, mm)
     }
-    s.dirty = 1
+    s.revision = s.revision % 2147483646 + 1
 }
 
 // Three earlier landings illustrate pressure before the first input, even

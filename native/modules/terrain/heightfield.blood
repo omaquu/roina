@@ -9,14 +9,26 @@ priv fn slope(mm: [i32], a: u64, b: u64, span: f32) -> f32 {
 // Centred, unindexed Roina mesh. A malformed record returns an empty buffer.
 // Any consumer can supply its own material tag and linear RGB tint.
 pub fn heightfield(mm: [i32], width: u32, pitch: f32, rgb: [f32;3], kind: u32) -> Vec<f32> {
+    heightfield_band(mm,width,pitch,rgb,kind,0,1)
+}
+
+// Split cell rows, never vertex rows. Each part computes its two endpoint
+// rows and reads neighbours directly from the immutable global elevation
+// grid. Appending parts in index order is bit-identical to one whole mesh.
+pub fn heightfield_band(mm: [i32], width: u32, pitch: f32, rgb: [f32;3], kind: u32,
+    index: u32, count: u32) -> Vec<f32> {
     let w = width.to_u64()
     let n = mm.len()
     if w < 2 || n < 2 * w || n > 65536 || n % w != 0 { return [] }
     if !(pitch >= 0.001 && pitch <= 1000.0) { return [] }
     for value in rgb { if !(value >= 0.0 && value <= 1.0) { return [] } }
     let h = n / w
-    let nodes = Vec.with_capacity<[f32;6]>(n)
-    for i in 0u64..n {
+    let bands = count.to_u64()
+    if index >= count || bands > h-1 { return [] }
+    let first = index.to_u64() * (h-1) / bands
+    let end = (index.to_u64()+1) * (h-1) / bands
+    let nodes = Vec.with_capacity<[f32;6]>((end-first+1)*w)
+    for i in (first*w)..((end+1)*w) {
         let x = i % w
         let z = i / w
         let left = if x == 0 { i } else { i - 1 }
@@ -29,8 +41,8 @@ pub fn heightfield(mm: [i32], width: u32, pitch: f32, rgb: [f32;3], kind: u32) -
         nodes.push([(x.to_f32() - (w-1).to_f32()*0.5)*pitch, mm[i].to_f32()*0.001,
             (z.to_f32() - (h-1).to_f32()*0.5)*pitch, nx*k, k, nz*k])
     }
-    let mesh = Vec.with_capacity<f32>((w-1)*(h-1)*60)
-    for z in 0u64..(h-1) {
+    let mesh = Vec.with_capacity<f32>((w-1)*(end-first)*60)
+    for z in 0u64..(end-first) {
         for x in 0u64..(w-1) {
             let i = x + w*z
             for j in [i,i+w,i+1,i+1,i+w,i+w+1] {
@@ -57,4 +69,25 @@ test "rectangular ramp has metre coordinates and the same normals at all four ed
     assert heightfield([1,2,3],0,0.04,rgb,0).len() == 0
     assert heightfield([1,2,3,4,5],2,0.04,rgb,0).len() == 0
     assert heightfield([1,2,3,4],2,std.f32.NAN,rgb,0).len() == 0
+}
+
+test "uneven row bands share identical normals across a sharp ridge" {
+    let mm: [i32;24] = [1,2,3,4, 2,3,4,5, 170,120,110,97, -21,-10,0,1, 0,1,1,1, 1,2,3,4]
+    let rgb: [f32;3] = [0.1,0.2,0.3]
+    let ref = heightfield(mm,4,0.04,rgb,1)
+    for bands in 1u32..6 {
+        let offset = 0u64
+        for id in 0u32..bands {
+            let part = heightfield_band(mm,4,0.04,rgb,1,id,bands)
+            assert part.len() > 0
+            for value in part {
+                assert value.to_bits() == ref[offset].to_bits()
+                offset += 1
+            }
+        }
+        assert offset == 900 && offset == ref.len()
+    }
+    assert heightfield_band(mm,4,0.04,rgb,1,0,0).len() == 0
+    assert heightfield_band(mm,4,0.04,rgb,1,1,1).len() == 0
+    assert heightfield_band(mm,4,0.04,rgb,1,2,6).len() == 0
 }

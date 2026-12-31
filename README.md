@@ -2,7 +2,7 @@
 
 **[Blood engine and dual exports](docs/BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
 
-[Agent module calls](docs/BLOOD.md#call-a-module-from-an-agent) · Run `python3 tools/modules.py catalog` to discover the three headless Blood calls. See [parallel job ownership](docs/BLOOD.md#threading-and-ownership) and [the engine roadmap](docs/GEN2.md#blood-engine-roadmap).
+[Agent module calls](docs/BLOOD.md#call-a-module-from-an-agent) · Run `python3 tools/modules.py catalog` to discover the three headless Blood calls. See the [Blood profiler and replay guide](docs/PROFILER.md), [parallel job ownership](docs/BLOOD.md#threading-and-ownership) and [the engine roadmap](docs/GEN2.md#blood-engine-roadmap).
 
 **Generation 2 development · `develop`** — [Continue here](HANDOFF.md) · [Agent instructions](AGENTS.md) · [Engine architecture, Blood setup and benchmarks](docs/GEN2.md)
 

@@ -2,8 +2,8 @@
 // Only pure jobs can run here. Any attempt to access a device falls back to
 // the normal serial path rather than returning fabricated host values.
 function runJobs() {
-  let wasm, output;
-  self.onmessage = ({ data: { module, id } }) => {
+  let wasm, output, input;
+  self.onmessage = ({ data: { module, id, snapshot } }) => {
     try {
       if (module) {
         const imports = Object.create(null);
@@ -25,7 +25,21 @@ function runJobs() {
         wasm.__wasm_call_ctors?.();
       }
       output = null;
-      if (wasm.roina_job(id) !== 1 || !output) throw Error("Job failed");
+      // Each live batch sends one immutable snapshot per lane. Subsequent
+      // messages in that batch contain only an ID. Blood borrows a private copy.
+      if (snapshot) input = snapshot;
+      let status;
+      if (input) {
+        const ptr = wasm.blood_alloc(input.byteLength, 16) >>> 0;
+        if (!ptr) throw Error("Snapshot allocation failed");
+        try {
+          new Int32Array(wasm.memory.buffer, ptr, input.length).set(input);
+          status = wasm.roina_live_job(id, ptr, input.length);
+        } finally {
+          wasm.blood_free(ptr, input.byteLength);
+        }
+      } else status = wasm.roina_job(id);
+      if (status !== 1 || !output) throw Error("Job failed");
       self.postMessage(output, [output.buffer]);
     } catch {
       self.postMessage(null);
@@ -33,9 +47,59 @@ function runJobs() {
   };
 }
 
+// The timer covers roina_begin through roina_present. Poll one older frame
+// at a time. When all four slots are busy, skip timing new draws.
+function createTimer(gl) {
+  const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  if (!ext) return null;
+  const idle = [],
+    pending = [];
+  let active;
+  function end() {
+    if (!active) return;
+    gl.endQuery(ext.TIME_ELAPSED_EXT);
+    pending.push(active);
+    active = null;
+  }
+  function clear() {
+    end();
+    for (const slot of pending) gl.deleteQuery(slot.query);
+    for (const slot of idle) gl.deleteQuery(slot.query);
+    pending.length = idle.length = 0;
+  }
+  return {
+    begin(id) {
+      if (active || !id || pending.length === 4) return;
+      const slot = idle.pop() ?? { query: gl.createQuery() };
+      if (!slot.query) return;
+      active = slot;
+      active.id = id;
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, active.query);
+    },
+    end,
+    poll(stats) {
+      if (!pending.length) return;
+      const slot = pending[0];
+      const ready = gl.getQueryParameter(slot.query, gl.QUERY_RESULT_AVAILABLE);
+      if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+        clear();
+        return;
+      }
+      if (!ready) return;
+      const ns = gl.getQueryParameter(slot.query, gl.QUERY_RESULT);
+      if (Number.isFinite(ns) && ns >= 0) {
+        stats[3] = ns * 1e-9;
+        stats[4] = slot.id;
+      }
+      idle.push(pending.shift());
+    },
+    clear,
+  };
+}
+
 // WebGL2 implementation of roina.Host. The WASM program owns the scene, shaders,
 // controls, simulation and frame loop decisions just as it does on desktop.
-export function createHost(canvas) {
+export function createHost(canvas, onTrace) {
   const status = document.getElementById("status");
   const decoder = new TextDecoder();
   const meshes = new Map(),
@@ -85,17 +149,122 @@ export function createHost(canvas) {
   let audioEnabled,
     audio,
     queuedUntil = 0;
-  let cancelJobs,
-    parts,
-    jobSize = 0;
+  // One batch at a time. Startup workers retire before drawing. Live jobs
+  // keep their private WASM instances until cancel, failure or context loss.
+  const workers = [];
+  let workerURL,
+    liveModule,
+    batch,
+    failed = false;
 
-  function clearJobs() {
-    cancelJobs?.();
-    parts = null;
-    jobSize = 0;
+  function stopWorkers() {
+    for (const worker of workers) {
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      worker.terminate();
+    }
+    workers.length = 0;
+    if (workerURL) URL.revokeObjectURL(workerURL);
+    workerURL = null;
   }
-  async function prepare(compiled, exports) {
-    clearJobs();
+  function cancelJobs(error = false) {
+    failed = error && batch?.revision != null;
+    stopWorkers();
+    if (batch) {
+      clearTimeout(batch.timeout);
+      batch.resolve?.(0);
+      batch = null;
+    }
+  }
+  function clearJobs() {
+    if (batch?.done) batch = null;
+  }
+
+  // At most four private input snapshots, one in-flight job per worker,
+  // 16 MiB per result, 64 MiB retained. Settle in job ID order.
+  function dispatch(module, count, revision, ptr, words, profile, resolve) {
+    const work = (batch = {
+      revision,
+      resolve,
+      parts: new Array(count),
+      total: 0,
+      ready: false,
+      done: false,
+      start: profile ? performance.now() : 0,
+      dispatch: 0,
+    });
+    let next = 0,
+      completed = 0;
+    const fail = () => {
+      if (batch === work) cancelJobs(true);
+    };
+    work.timeout = setTimeout(fail, 15000);
+    try {
+      // Copy the borrowed input before returning, never the entire WASM heap.
+      const snapshot = words
+        ? new Int32Array(memory.buffer, ptr >>> 0, words).slice()
+        : null;
+      if (!workerURL) {
+        const source = new Blob([`(${runJobs.toString()})()`], {
+          type: "text/javascript",
+        });
+        workerURL = URL.createObjectURL(source);
+      }
+      work.width = Math.min(4, count, navigator.hardwareConcurrency || 1);
+      for (let i = 0; i < work.width; i++) {
+        const fresh = !workers[i];
+        const worker = (workers[i] ??= new Worker(workerURL));
+        let id = next++;
+        worker.onerror = (e) => {
+          e.preventDefault();
+          fail();
+        };
+        worker.onmessageerror = fail;
+        worker.onmessage = ({ data }) => {
+          if (batch !== work || work.done) return;
+          if (
+            !(data instanceof Float32Array) ||
+            data.length > 4 * 1024 * 1024 ||
+            work.total + data.length > 16 * 1024 * 1024
+          )
+            return fail();
+          work.parts[id] = data;
+          work.total += data.length;
+          if (++completed === count) {
+            if (!work.total) return fail();
+            clearTimeout(work.timeout);
+            work.done = true;
+            if (profile) work.seconds = (performance.now() - work.start) / 1000;
+            // Do not retain the result buffers through idle worker callbacks.
+            for (const lane of workers) {
+              lane.onmessage = lane.onerror = lane.onmessageerror = null;
+            }
+            if (resolve) {
+              stopWorkers();
+              work.ready = true;
+              resolve(work.width);
+            }
+          } else if (next < count) {
+            id = next++;
+            try {
+              worker.postMessage({ id });
+            } catch {
+              fail();
+            }
+          }
+        };
+        worker.postMessage({ module: fresh ? module : null, id, snapshot });
+      }
+      if (profile) work.dispatch = (performance.now() - work.start) / 1000;
+      return 1;
+    } catch {
+      fail();
+      return 0;
+    }
+  }
+
+  async function prepare(compiled, exports, profile = false) {
+    cancelJobs();
+    liveModule = exports.roina_live_job ? compiled : null;
     if (!memory || !exports.roina_job || typeof Worker === "undefined")
       return 0;
     let count;
@@ -105,71 +274,18 @@ export function createHost(canvas) {
       return 0;
     }
     if (!Number.isInteger(count) || count < 1 || count > 256) return 0;
-
-    // One outstanding job per worker, 16 MiB per result, 64 MiB retained.
-    // Workers receive the compiled module once. The result order is by ID.
     return new Promise((resolve) => {
-      const workers = [],
-        ordered = new Array(count);
-      let url,
-        next = 0,
-        completed = 0,
-        total = 0;
-      const cancel = () => finish(false);
-      const timer = setTimeout(cancel, 15000);
-      cancelJobs = cancel;
-      function finish(success) {
-        if (cancelJobs !== cancel) return;
-        cancelJobs = null;
-        clearTimeout(timer);
-        for (const worker of workers) worker.terminate();
-        if (url) URL.revokeObjectURL(url);
-        if (success && total) {
-          parts = ordered;
-          jobSize = total;
-          resolve(workers.length);
-        } else resolve(0);
-      }
-      try {
-        const source = new Blob([`(${runJobs.toString()})()`], {
-          type: "text/javascript",
-        });
-        url = URL.createObjectURL(source);
-        const width = Math.min(4, count, navigator.hardwareConcurrency || 1);
-        for (let i = 0; i < width; i++) {
-          const worker = new Worker(url);
-          workers.push(worker);
-          worker.onerror = (e) => {
-            e.preventDefault();
-            cancel();
-          };
-          worker.onmessageerror = cancel;
-          let id = next++;
-          worker.onmessage = ({ data }) => {
-            if (cancelJobs !== cancel) return;
-            if (
-              !(data instanceof Float32Array) ||
-              total + data.length > 16 * 1024 * 1024
-            )
-              return cancel();
-            ordered[id] = data;
-            total += data.length;
-            if (++completed === count) return finish(true);
-            if (next < count) {
-              id = next++;
-              try {
-                worker.postMessage({ id });
-              } catch {
-                cancel();
-              }
-            }
-          };
-          worker.postMessage({ module: compiled, id });
-        }
-      } catch {
-        cancel();
-      }
+      dispatch(compiled, count, null, 0, 0, profile, resolve);
     });
+  }
+
+  let stats,
+    timer,
+    profileFrame = -1;
+  function clearProfile() {
+    timer?.clear();
+    stats = timer = null;
+    profileFrame = -1;
   }
 
   function unlockAudio(event) {
@@ -271,7 +387,9 @@ export function createHost(canvas) {
     if (canvas.height !== height) canvas.height = height;
   }
   function close() {
-    clearJobs();
+    cancelJobs();
+    clearProfile();
+    liveModule = null;
     events?.abort();
     releaseKeys();
     flush();
@@ -328,6 +446,8 @@ export function createHost(canvas) {
       "webglcontextlost",
       () => {
         lost = true;
+        cancelJobs();
+        clearProfile();
         message("WebGL context lost. Reload to restart.");
       },
       options,
@@ -335,15 +455,50 @@ export function createHost(canvas) {
   }
   const imports = {
     roina_job_result: () => 0, // Workers alone can publish a result.
-    roina_job_size: () => jobSize,
+    roina_live_submit(revision, count, ptr, n) {
+      if (batch) return -1;
+      if (
+        !liveModule ||
+        lost ||
+        failed ||
+        typeof Worker === "undefined" ||
+        revision < 1 ||
+        count < 1 ||
+        count > 256 ||
+        n < 1 ||
+        n > 1024 * 1024
+      )
+        return 0;
+      return dispatch(liveModule, count, revision, ptr, n, !!stats, null);
+    },
+    roina_live_poll(revision) {
+      if (batch?.revision == null) return 0;
+      if (batch.revision !== revision) {
+        if (batch.done) clearJobs();
+        else cancelJobs();
+        return 0;
+      }
+      if (!batch.done) return -1;
+      batch.ready = true;
+      return 1;
+    },
+    roina_live_cancel: () => cancelJobs(),
+    roina_job_size: () => (batch?.ready ? batch.total : 0),
     roina_job_read(ptr, n) {
       try {
-        if (!parts || n !== jobSize) return 0;
+        if (!batch?.ready || n !== batch.total) return 0;
         const dest = new Float32Array(memory.buffer, ptr >>> 0, n);
         let offset = 0;
-        for (const part of parts) {
+        for (const part of batch.parts) {
           dest.set(part, offset);
           offset += part.length;
+        }
+        if (stats) {
+          stats[6] = batch.width;
+          stats[7] = batch.total * 4;
+          stats[8] = batch.seconds ?? 0;
+          stats[9] = batch.parts.length;
+          stats[10] = batch.dispatch;
         }
         return 1;
       } catch {
@@ -399,8 +554,26 @@ export function createHost(canvas) {
         return 0;
       }
     },
+    roina_trace(ptr, n) {
+      onTrace?.(text(ptr >>> 0, n));
+    },
+    roina_profile_begin(id) {
+      if (!gl || lost) return;
+      if (id <= profileFrame) clearProfile();
+      if (profileFrame < 0) timer = createTimer(gl);
+      profileFrame = id;
+      stats = [0, 0, 0, -1, -1, Number(!!timer), 0, 0, 0, 0, 0];
+      timer?.poll(stats);
+    },
+    roina_profile_end(ptr, n) {
+      timer?.end();
+      if (stats && n === 11)
+        new Float64Array(memory.buffer, ptr >>> 0, n).set(stats);
+      stats = null;
+    },
     roina_mesh(id, ptr, n) {
       if (!gl || lost || id < 0 || id >= 256 || n <= 0 || n % 30) return 0;
+      const start = stats ? performance.now() : 0;
       const mesh = meshes.get(id) ?? {
         vao: gl.createVertexArray(),
         vbo: gl.createBuffer(),
@@ -414,10 +587,15 @@ export function createHost(canvas) {
         gl.vertexAttribPointer(i, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
       }
       mesh.count = gl.getError() === gl.NO_ERROR ? n / 10 : 0;
+      if (stats) {
+        if (mesh.count) stats[0] += n * 4;
+        stats[1] += (performance.now() - start) / 1000;
+      }
       return mesh.count ? 1 : 0;
     },
     roina_begin(ptr, n) {
       if (!gl || lost || n !== 48) return;
+      if (stats) timer?.begin(profileFrame);
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, floats(), ptr >>> 2, n);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -428,8 +606,11 @@ export function createHost(canvas) {
       gl.uniformMatrix4fv(model, false, floats(), ptr >>> 2, n);
       gl.bindVertexArray(mesh.vao);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      if (stats) stats[2]++;
     },
-    roina_present() {}, // The browser presents the default framebuffer on return.
+    roina_present() {
+      if (stats) timer?.end(); // The browser presents on return.
+    },
     roina_close: close,
     roina_now: () => performance.now() / 1000,
     roina_sound: sound,

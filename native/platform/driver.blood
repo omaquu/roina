@@ -22,6 +22,27 @@ extern service Host {
     fn job_result(data: [f32]) -> i32 = "roina_job_result"
     fn job_size() -> i32 = "roina_job_size"
     fn job_read(mut data: [f32]) -> i32 = "roina_job_read"
+    // A positive revision identifies exactly one immutable set of samples.
+    // 1 accepted/ready, 0 unavailable/failure, -1 busy/pending.
+    fn live_submit(revision: i32, count: i32, data: [i32]) -> i32 = "roina_live_submit"
+    fn live_poll(revision: i32) -> i32 = "roina_live_poll"
+    fn live_cancel() -> () = "roina_live_cancel"
+    // GPU times are asynchronous. Frame zero measures startup only.
+    fn profile_begin(frame: i32) -> () = "roina_profile_begin"
+    fn profile_end(mut stats: [f64]) -> () = "roina_profile_end"
+    fn trace(data: [u8]) -> () = "roina_trace"
     fn title(text: [u8]) -> () = "roina_title"
     fn capture() -> i32 = "roina_capture"
+}
+
+// Completed job result bytes for one immutable snapshot, before upload.
+// Backend tags 0 none, 1 serial, 2 native pool, 3 browser workers.
+@repr(C)
+@derive(Copy)
+pub struct Work {
+    enabled: i32 = 0
+    jobs: i32 = 0
+    buffered: i32 = 0
+    duration: f64 = 0.0
+    backend: i32 = 0
 }
