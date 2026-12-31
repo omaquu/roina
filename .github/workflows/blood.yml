@@ -1,7 +1,8 @@
 name: Roina Blood exports
 on:
   pull_request:
-    branches: [develop]
+    # Also verify stacked engine changes before the parent PR lands.
+    branches: [develop, 'feature/r-*-blood-*']
     paths:
       - 'native/**'
       - 'engine/**/*.blood'
@@ -93,6 +94,8 @@ jobs:
             mv "dist-native/$game/roina.ppm" "$RUNNER_TEMP/$game.ppm"
             cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game"/
           done
+          python3 tools/blood.py test atlas-static
+          python3 tools/blood.py build atlas-static both
           python3 tools/blood.py test atlas-reference
           python3 tools/blood.py build atlas-reference both
           BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
@@ -106,7 +109,7 @@ jobs:
           node tools/qa-water.mjs
           node tools/qa-blood-svt.mjs
           node tools/qa-blood-atlas.mjs
-          rm dist-web/atlas-reference.html
+          rm dist-web/atlas-reference.html dist-web/atlas-static.html
           node tools/qa-audio.mjs
           node tools/qa-blood-workers.mjs
           node tools/qa-blood-live.mjs

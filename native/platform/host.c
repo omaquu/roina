@@ -75,6 +75,7 @@ static int load_gl(void) {
 }
 
 enum { MESH_LIMIT = 256, FRAME_FLOATS = 48, QUERY_SLOTS = 4 };
+enum { GEO_BYTES = 12288 };
 typedef struct {
     int active, checked, supported, recording;
     int32_t frame;
@@ -94,6 +95,7 @@ static struct {
     GLint model;
     GLuint bank, elements, shared_vao;
     size_t vertices, capacity, used;
+    int paged, page_base;
     // Indexed ranges borrow the shared VAO until context teardown.
     struct { GLuint vao, vbo; GLsizei count; int indexed; uintptr_t offset; } mesh[MESH_LIMIT];
     Profile profile;
@@ -386,25 +388,62 @@ int32_t roina_vertex_bank(const float *data, size_t n, int32_t capacity) {
     return 1;
 }
 
-int32_t roina_indexed(int32_t id, const uint16_t *data, size_t n) {
-    if (!host.vertices || id < 0 || id >= MESH_LIMIT || host.mesh[id].vao ||
-        !data || !n || n % 3 || n > host.capacity - host.used) return 0;
+static int upload_indices(size_t start_index, const uint16_t *data, size_t n) {
+    if (!data || !n || n % 3 || start_index > host.capacity || n > host.capacity - start_index) return 0;
     for (size_t i = 0; i < n; ++i) if (data[i] >= host.vertices) return 0;
     double start = host.profile.active ? roina_now() : 0;
     pBindVertexArray(host.shared_vao);
-    pBufferSubData(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)(host.used * 2), (GLsizeiptr)(n * 2), data);
+    pBufferSubData(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)(start_index * 2), (GLsizeiptr)(n * 2), data);
     if (!gl_ok("index upload")) return 0;
-    host.mesh[id].vao = host.shared_vao;
-    host.mesh[id].offset = host.used * 2;
-    host.used += n;
-    host.mesh[id].indexed = 1;
-    host.mesh[id].count = (GLsizei)n;
     if (host.profile.active) {
         host.profile.upload_seconds += roina_now() - start;
         host.profile.bytes += n * sizeof(uint16_t);
     }
     return 1;
 }
+
+static void index_range(int id, size_t start_index, size_t n) {
+    host.mesh[id].vao = host.shared_vao;
+    host.mesh[id].offset = start_index * 2;
+    host.mesh[id].indexed = 1;
+    host.mesh[id].count = (GLsizei)n;
+}
+
+int32_t roina_indexed(int32_t id, const uint16_t *data, size_t n) {
+    if (!host.vertices || host.paged || id < 0 || id >= MESH_LIMIT || host.mesh[id].vao ||
+        !upload_indices(host.used, data, n)) return 0;
+    index_range(id, host.used, n);
+    host.used += n;
+    return 1;
+}
+
+#ifdef ROINA_GEO
+// One contiguous transfer publishes four draws. The first page fixes the
+// correspondence between IDs and offsets, even if it arrives out of order.
+int32_t roina_index_page(int32_t first, int32_t offset, const uint16_t *data, size_t n) {
+    enum { RANGES = 4, PAGE = GEO_BYTES / 2, STRIDE = PAGE / RANGES };
+    if (!host.vertices || first < 0 || first > MESH_LIMIT - RANGES ||
+        offset < 0 || offset % PAGE || n != PAGE) return 0;
+    int base = first - (offset / PAGE) * RANGES;
+    if (base < 0 || (host.paged && base != host.page_base)) return 0;
+    size_t index = host.used + (size_t)offset;
+    if (index > host.capacity || n > host.capacity - index) return 0;
+    for (int i = 0; i < RANGES; ++i) {
+        int id = first + i;
+        if (host.mesh[id].vao && (!host.mesh[id].indexed ||
+            host.mesh[id].offset != 2 * (index + i * STRIDE))) return 0;
+    }
+    if (!upload_indices(index, data, n)) {
+        // A driver error can leave the destination contents indeterminate.
+        for (int i = 0; i < RANGES; ++i) memset(&host.mesh[first+i], 0, sizeof host.mesh[0]);
+        return 0;
+    }
+    host.paged = 1;
+    host.page_base = base;
+    for (int i = 0; i < RANGES; ++i) index_range(first+i, index+i*STRIDE, STRIDE);
+    return 1;
+}
+#endif
 
 int32_t roina_mesh(int32_t id, const float *data, size_t n) {
     if (!host.context || id < 0 || id >= MESH_LIMIT || !data || !n || n % 30 ||

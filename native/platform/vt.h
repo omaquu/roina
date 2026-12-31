@@ -32,7 +32,12 @@
 VT_GL(VT_DECLARE)
 #undef VT_DECLARE
 
-enum { VT_JOBS = 4 };
+enum { VT_TEXTURE_JOBS = 4 };
+#ifdef ROINA_GEO
+enum { VT_JOBS = VT_TEXTURE_JOBS + 2 };
+#else
+enum { VT_JOBS = VT_TEXTURE_JOBS };
+#endif
 typedef struct {
     int32_t ticket, offset, count, status;
     uint8_t *bytes;
@@ -50,14 +55,14 @@ static struct {
     VtRead jobs[VT_JOBS];
 } vt;
 
-static SDL_RWops *vt_file(void) {
+static SDL_RWops *vt_file(const char *name) {
     char *dir = SDL_GetBasePath();
     if (!dir) return NULL;
-    size_t size = strlen(dir) + sizeof "atlas.rsvt";
+    size_t size = strlen(dir) + strlen(name) + 1;
     char *path = malloc(size);
     SDL_RWops *file = NULL;
     if (path) {
-        SDL_snprintf(path, size, "%satlas.rsvt", dir);
+        SDL_snprintf(path, size, "%s%s", dir, name);
         file = SDL_RWFromFile(path, "rb");
         free(path);
     }
@@ -66,15 +71,23 @@ static SDL_RWops *vt_file(void) {
 }
 
 // A positive ticket reserves its buffer until the owner consumes the reply.
-// Only the worker touches the file. The mutex is released across every read.
+// Only the worker touches the files. The mutex is released across every read.
 static int SDLCALL vt_reader(void *unused) {
     (void)unused;
-    SDL_RWops *file = vt_file();
+    SDL_RWops *texture = vt_file("atlas.rsvt");
+#ifdef ROINA_GEO
+    SDL_RWops *geometry = vt_file("atlas.rgeo");
+#endif
     SDL_LockMutex(vt.lock);
     for (;;) {
         while (!vt.quit && !vt.length) SDL_CondWait(vt.wake, vt.lock);
         if (vt.quit) break;
-        VtRead *job = &vt.jobs[vt.queue[vt.head]];
+        int index = vt.queue[vt.head];
+        VtRead *job = &vt.jobs[index];
+        SDL_RWops *file = texture;
+#ifdef ROINA_GEO
+        if (index >= VT_TEXTURE_JOBS) file = geometry;
+#endif
         vt.head = (vt.head + 1) % VT_JOBS;
         --vt.length;
         SDL_UnlockMutex(vt.lock);
@@ -84,13 +97,17 @@ static int SDLCALL vt_reader(void *unused) {
         job->status = ok ? 1 : -1;
     }
     SDL_UnlockMutex(vt.lock);
-    if (file) SDL_RWclose(file);
+    if (texture) SDL_RWclose(texture);
+#ifdef ROINA_GEO
+    if (geometry) SDL_RWclose(geometry);
+#endif
     return 0;
 }
 
 int32_t roina_vt_submit(int32_t index, int32_t ticket, int32_t offset, int32_t count) {
     if (!vt.reader || index < 0 || index >= VT_JOBS || ticket <= 0 ||
-        offset < 0 || count < 1 || count > 4 * vt.side * vt.side) return 0;
+        offset < 0 || count < 1 || count > 4 * vt.side * vt.side ||
+        (index >= VT_TEXTURE_JOBS && count != GEO_BYTES)) return 0;
     SDL_LockMutex(vt.lock);
     VtRead *job = &vt.jobs[index];
     int ok = !job->ticket && vt.length < VT_JOBS;
@@ -155,6 +172,12 @@ static void vt_texture(int unit, int w, int h, int internal, GLenum format, GLen
 
 int32_t roina_vt_open(const int32_t *config, size_t n) {
     vt_close();
+    // Reset drops stale page IDs but retains the bank and its static prefix.
+    if (host.paged) {
+        for (int id = host.page_base; id < MESH_LIMIT; ++id)
+            if (host.mesh[id].indexed && host.mesh[id].offset >= 2 * host.used)
+                memset(&host.mesh[id], 0, sizeof host.mesh[id]);
+    }
     if (!host.context || !config || n != 6) return 0;
     int pages = config[0], side = config[1], cols = config[2], rows = config[3];
     int w = config[4], h = config[5];
@@ -213,7 +236,7 @@ int32_t roina_vt_open(const int32_t *config, size_t n) {
     pBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     if (!complete || !gl_ok("virtual texture setup")) goto fail;
     for (int i = 0; i < VT_JOBS; ++i) {
-        vt.jobs[i].bytes = malloc((size_t)side * side * 4);
+        vt.jobs[i].bytes = malloc(i < VT_TEXTURE_JOBS ? (size_t)side * side * 4 : GEO_BYTES);
         if (!vt.jobs[i].bytes) goto fail;
     }
     vt.lock = SDL_CreateMutex();

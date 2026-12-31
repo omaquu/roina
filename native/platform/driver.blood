@@ -8,6 +8,9 @@ extern service Host {
     // One immutable bank per device, addressed by unsigned 16-bit indices.
     fn vertex_bank(vertices: [f32], capacity: i32) -> i32 = "roina_vertex_bank"
     fn indexed(id: i32, indices: [u16]) -> i32 = "roina_indexed"
+    // Four consecutive meshes per page. Offset counts u16 indices after
+    // the static prefix, which is sealed when the first page is installed.
+    fn index_page(first: i32, offset: i32, indices: [u16]) -> i32 = "roina_index_page"
     fn draw_group(ids: [i32], model: [f32]) -> i32 = "roina_draw_group"
     fn mesh_flags(mut ready: [u8]) -> () = "roina_mesh_flags"
     fn mesh_release(id: i32) -> () = "roina_mesh_release"
@@ -45,6 +48,7 @@ extern service Host {
     fn vt_patch(id: i32, slot: i32, old: i32, data: [u8]) -> i32 = "roina_vt_patch"
     fn vt_capture(meshes: [i32], tag: i32, model: [f32]) -> i32 = "roina_vt_capture"
     fn vt_feedback(mut pixels: [u8]) -> i32 = "roina_vt_feedback"
+    // Byte ranges. Jobs 0..3 read texture data, 4..5 read geometry pages.
     fn vt_submit(job: i32, ticket: i32, offset: i32, count: i32) -> i32 = "roina_vt_submit"
     fn vt_poll(job: i32, ticket: i32, mut data: [u8]) -> i32 = "roina_vt_poll"
     fn capture() -> i32 = "roina_capture"

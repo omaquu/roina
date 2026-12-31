@@ -1,0 +1,131 @@
+namespace roina
+
+// Keep all roots and intermediate patches. Each dynamic slot replaces
+// four leaves together and is addressed separately from the logical cut.
+priv const STATIC_LEVELS: i32 = 2
+priv const LEAF_GROUPS: i32 = 16
+priv const FIRST_LEAF: i32 = FIRST_MESH+40
+
+@repr(C)
+pub struct PageState {
+    pool: clusterpages.Pool = clusterpages.Pool {}
+    target: u32 = 0
+}
+
+priv fn leaf_group(leaf: i32) -> i32 { leaf/32*8+leaf%16/2 }
+
+priv fn mesh_for(state: PageState, id: i32) -> i32 {
+    if id < 40 { return id+FIRST_MESH }
+    let leaf = id-40
+    let slot = clusterpages.locate(state.pool,leaf_group(leaf))
+    if slot < 0 { return -1 }
+    FIRST_LEAF+slot*4+leaf/16%2*2+leaf%2
+}
+
+// Drain both lanes before submitting new work. Never retain a WASM or
+// native pointer in an asynchronous operation. Only the owner touches GL.
+priv fn drain_pages(mut pool: clusterpages.Pool) needs { Host } {
+    if pool.pending == 0 { return }
+    let hashes = cluster_hashes()
+    let bytes = Vec.filled<u8>(clusterpages.PAGE_BYTES.to_u64(),0)
+    for i in 0u64..2 {
+        let group = pool.jobs[i]
+        if group < 0 { continue }
+        let status = Host.vt_poll(4+i.to_i32(),pool.tickets[i],mut bytes)
+        if status == 0 { continue }
+        if status < 0 || pool.cancelled[i] != 0 {
+            let _ = clusterpages.finish(mut pool,i,false)
+            continue
+        }
+        let indices = clusterpages.decode(bytes,hashes[group.to_u64()],VERTICES)
+        let slot = clusterpages.finish(mut pool,i,!indices.is_empty())
+        if slot >= 0 {
+            let ok = Host.index_page(FIRST_LEAF+slot*4,slot*clusterpages.INDEX_COUNT,indices)
+            clusterpages.publish(mut pool,group,slot,ok == 1)
+        }
+    }
+}
+
+priv fn queue_pages(mut pool: clusterpages.Pool) needs { Host } {
+    for i in 0u64..2 {
+        let group = clusterpages.request(mut pool,i)
+        if group < 0 { continue }
+        let size = clusterpages.PAGE_BYTES
+        if Host.vt_submit(4+i.to_i32(),pool.tickets[i],group*size,size) != 1 {
+            let _ = clusterpages.finish(mut pool,i,false)
+        }
+    }
+}
+
+priv fn select_terrain(mut geometry: AtlasGeometry, camera: [f64], height: i32, tick: i32,
+                       revision: i32, mut bytes: i32) -> clusterlod.Cut needs { Host } {
+    // Ask the original selector for ideal refinement order. Ignore physical
+    // mesh flags in the streaming region, where IDs can be reused each frame.
+    let ready: [u8;171] = [1;171]
+    Host.mesh_flags(mut ready[0..43])
+    let ideal = atlas_cut(mut geometry,camera,height,ready,mut bytes)
+    if !ideal.valid { return clusterlod.Cut {} }
+    let wanted = Vec.with_capacity<i32>(LEAF_GROUPS.to_u64())
+    for parent in ideal.splits {
+        if parent >= 8 && wanted.len() < LEAF_GROUPS.to_u64() { wanted.push(parent-8) }
+    }
+    geometry.pages.target = selection_id(ideal.ids)
+    if !clusterpages.advance(mut geometry.pages.pool,wanted,tick,revision) { return clusterlod.Cut {} }
+    drain_pages(mut geometry.pages.pool)
+    queue_pages(mut geometry.pages.pool)
+    bytes -= (32-geometry.pages.pool.resident)*clusterpages.PAGE_BYTES
+
+    // A clipped split can cost less than the parent. Replan against the
+    // actual budget when a page is missing, never just substitute a mesh.
+    let complete = true
+    let available: [u8;32] = [0;32]
+    for group in wanted {
+        if clusterpages.locate(geometry.pages.pool,group) >= 0 {
+            available[group.to_u64()] = 1
+        }
+    }
+    for parent in ideal.splits {
+        if parent >= 8 && available[(parent-8).to_u64()] == 0 { complete = false }
+    }
+    if complete { return move ideal }
+    for leaf in 0i32..128 {
+        ready[(leaf+FIRST_LEAF).to_u64()] = available[leaf_group(leaf).to_u64()]
+    }
+    let ignored = 0i32
+    atlas_cut(mut geometry,camera,height,ready,mut ignored)
+}
+
+priv fn page_trace(state: PageState, selection: u32) -> str {
+    let settled = if state.target == selection { 1i32 } else { 0 }
+    let row = ",\"target\":${state.target},\"settled\":$settled,\"wanted\":${state.pool.count}"
+    row.push(",\"pending\":${state.pool.pending},\"age\":${state.pool.age},\"uploads\":${state.pool.uploads}")
+    row.push(",\"bytes\":${state.pool.uploads*clusterpages.PAGE_BYTES},\"evicted\":${state.pool.evicted}")
+    row.push(",\"stale\":${state.pool.stale},\"errors\":${state.pool.errors}")
+    row
+}
+
+test "all 32 sibling pages match the static terrain, including shared edges" {
+    let pattern = cluster_pattern(2)
+    let hashes = cluster_hashes()
+    let state = PageState {}
+    for group in 0i32..32 {
+        let slot = (group*7)%16
+        state.pool.locations[group.to_u64()] = slot
+        let bytes = Vec.with_capacity<u8>(12288)
+        for child in 0i32..4 {
+            let col = group%8*2+child%2
+            let row = group/8*2+child/2
+            let leaf = row*16+col
+            assert leaf_group(leaf) == group
+            assert mesh_for(state,40+leaf) == FIRST_LEAF+slot*4+child
+            for index in cluster_indices(pattern,16,col,row) {
+                bytes.push((index&255).to_u8())
+                bytes.push((index>>8).to_u8())
+            }
+        }
+        assert clusterpages.decode(bytes,hashes[group.to_u64()],VERTICES).len() == 6144
+        assert clusterpages.decode(bytes,hashes[((group+1)%32).to_u64()],VERTICES).is_empty()
+        state.pool.locations[group.to_u64()] = -1
+    }
+    for id in 40i32..168 { assert mesh_for(state,id) == -1 }
+}

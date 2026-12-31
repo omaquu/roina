@@ -78,7 +78,7 @@ priv fn reference_list(radius: f64, camera: [f64], mut frame: [f32]) -> Vec<i32>
     move list
 }
 
-priv fn terrain_draws(mut geometry: AtlasGeometry, camera: [f64], mut frame: [f32], height: i32, tick: i32, trace: bool) -> Vec<i32> needs { Host } {
+priv fn terrain_draws(mut geometry: AtlasGeometry, camera: [f64], mut frame: [f32], height: i32, tick: i32, revision: i32, trace: bool) -> Vec<i32> needs { Host } {
     reference_list(geometry.radius,camera,mut frame)
 }
 

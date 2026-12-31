@@ -1,5 +1,27 @@
 namespace roina
 
+// Row-major groups of four siblings. Each child has 1,536 LE16 indices.
+// Bind each page to its logical ID via a build-time table in the client.
+priv fn leaf_pages() -> Vec<u8> {
+    let ids = clustergrid.pattern(16,1)
+    assert ids.len() == 1536
+    let bytes = Vec.with_capacity<u8>(32*12288)
+    for group in 0i32..32 {
+        for child in 0i32..4 {
+            let col = group%8*2+child%2
+            let row = group/8*2+child/2
+            let origin = (row*257+col)*16
+            for local in ids {
+                let global = origin+local/17*257+local%17
+                assert global >= 0 && global < 257*129
+                bytes.push((global&255).to_u8())
+                bytes.push((global>>8).to_u8())
+            }
+        }
+    }
+    move bytes
+}
+
 // Bake one topology per level. Meshes continue to share the original
 // terrain samples and normals across all levels and both UDIMs.
 pub fn main() fails { std.sys.IoError } {
@@ -55,7 +77,18 @@ pub fn main() fails { std.sys.IoError } {
     source.push("    ]\n}\n\n")
     source.push(errors)
     source.push("    ]\n}\n")
+    let pages = leaf_pages()
+    source.push("\npriv fn cluster_hashes() -> [u32;32] {\n    [\n")
+    for group in 0u64..32 {
+        let hash = 2166136261u32
+        for byte in pages[group*12288..(group+1)*12288] {
+            hash = (hash ^ byte.to_u32()).wrapping_mul(16777619)
+        }
+        source.push("        ${hash}u32,\n")
+    }
+    source.push("    ]\n}\n")
     provide { std.sys.Host } {
+        std.sys.Fs.write_atomic("atlas.rgeo",pages)?
         std.sys.Fs.write_atomic("atlas-patterns.blood",std.bytes.of_str(source))?
     }
 }

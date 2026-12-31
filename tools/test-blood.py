@@ -81,6 +81,31 @@ pub fn fragment_shader() -> str { "" }
                 blood.stage(out, "probe", "native")
             subprocess.run(["blood", "test", "--engine", "native", "--release"], cwd=out, check=True)
 
+    def test_geometry_paging_is_optional(self):
+        for name, mode in (("atlas", "paged"), ("atlas-static", "fixed"), ("atlas-reference", "reference")):
+            config, files = blood.source_set(name)
+            sources = {path.name for path in files}
+            self.assertIn(mode + ".blood", sources)
+            self.assertEqual("clusterpages" in config["modules"], mode == "paged")
+            self.assertEqual("detail.blood" in sources, mode != "reference")
+            self.assertEqual("pool.blood" in sources, mode == "paged")
+
+    def test_pure_pool_does_not_require_atlas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in ("engine", "modules/clusterpages", "platform"):
+                shutil.copytree(blood.SRC / path, root / path)
+            sample = root / "samples/custom"
+            sample.mkdir(parents=True)
+            spec = {"api": 2, "modules": ["clusterpages"]}
+            (sample / "game.json").write_text(json.dumps(spec), encoding="utf-8")
+            out = root / "out"
+            out.mkdir()
+            with patch.object(blood, "SRC", root), patch.object(blood, "HOST", root / "platform"):
+                blood.stage(out, "custom", "html")
+            self.assertTrue((out / "pool.blood").is_file())
+            self.assertFalse((out / "atlas.rgeo").exists())
+
     def test_independent_inputs(self):
         _, sund = blood.source_set("sund")
         self.assertFalse(any(path.name == "faces.blood" for path in sund))

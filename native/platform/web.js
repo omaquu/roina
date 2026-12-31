@@ -429,6 +429,36 @@ export function createHost(canvas, onTrace) {
       gl.vertexAttribPointer(i, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
     }
   }
+  function uploadIndices(startIndex, ptr, n) {
+    const bank = vertexBank;
+    if (
+      n <= 0 ||
+      n % 3 ||
+      n > bank.capacity - startIndex ||
+      ptr & 1 ||
+      (ptr >>> 0) + n * 2 > memory.buffer.byteLength
+    )
+      return false;
+    const data = new Uint16Array(memory.buffer, ptr >>> 0, n);
+    for (const index of data) if (index >= bank.vertices) return false;
+    const start = stats ? performance.now() : 0;
+    gl.bindVertexArray(bank.vao);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, startIndex * 2, data);
+    if (gl.getError() !== gl.NO_ERROR) return false;
+    if (stats) {
+      stats[0] += n * 2;
+      stats[1] += (performance.now() - start) / 1000;
+    }
+    return true;
+  }
+  function indexRange(id, startIndex, count) {
+    meshes.set(id, {
+      vao: vertexBank.vao,
+      indexed: true,
+      offset: startIndex * 2,
+      count,
+    });
+  }
   function close() {
     // VT_RELEASE
     cancelJobs();
@@ -700,34 +730,20 @@ export function createHost(canvas, onTrace) {
       return 1;
     },
     roina_indexed(id, ptr, n) {
+      const bank = vertexBank;
       if (
         !gl ||
         lost ||
-        !vertexBank ||
+        !bank ||
+        bank.pageBase !== undefined ||
         id < 0 ||
         id >= 256 ||
         meshes.has(id) ||
-        n <= 0 ||
-        n % 3 ||
-        ptr & 1 ||
-        (ptr >>> 0) + n * 2 > memory.buffer.byteLength
+        !uploadIndices(bank.used, ptr, n)
       )
         return 0;
-      const data = new Uint16Array(memory.buffer, ptr >>> 0, n);
-      for (const index of data) if (index >= vertexBank.vertices) return 0;
-      const start = stats ? performance.now() : 0;
-      const bank = vertexBank;
-      if (n > bank.capacity - bank.used) return 0;
-      const offset = bank.used * 2;
-      gl.bindVertexArray(bank.vao);
-      gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, offset, data);
-      if (gl.getError() !== gl.NO_ERROR) return 0;
-      meshes.set(id, { vao: bank.vao, indexed: true, offset, count: n });
+      indexRange(id, bank.used, n);
       bank.used += n;
-      if (stats) {
-        stats[0] += n * 2;
-        stats[1] += (performance.now() - start) / 1000;
-      }
       return 1;
     },
     roina_mesh(id, ptr, n) {
