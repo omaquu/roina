@@ -1,21 +1,25 @@
 # Roina Engine · development handoff
 
-**Base:** `develop` · **Checkpoint:** Generation 2 / R-006 · **Updated:** 2026-12-30
+**Resume branch:** `feature/r-007-anime-atelier` · **Checkpoint:** Generation 2 / R-007A · **Updated:** 2026-12-30
 
 Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
 
-The 20 prototypes are [playable engine tests](docs/LAB.md). See [Dune Pilgrimage](docs/DUNE.md) for the new sand lab. Use `feature/r-006-living-sand` until it lands on `develop`. Check for a separate, newer `feature/r-007-anime-atelier` before starting more work. Never use the live `main` branch to resume.
+For remote continuation, check out `feature/r-007-anime-atelier`, read [Atelier](docs/ATELIER.md) and run `npm ci && npm run build:atelier`. Open `dist-atelier/atelier.html`. Run `npx playwright install chromium`, `npm run qa:atelier` and `npm run verify`. [Dune Pilgrimage](docs/DUNE.md) passed [CI](https://github.com/omaquu/roina/actions/runs/52778579021) and landed on `develop` as `8a3376b` ([PR #5](https://github.com/omaquu/roina/pull/5)). Its tree is identical to `dd22b2d`. Check the Atelier PR against develop before merging. After it lands, branch the next task from updated `origin/develop`. No force pushes, no `main` or Pages changes.
 
-## Next task: R-007 — reusable Blood character workshop
+## Next task: R-007 — finish a reusable character module and second consumer
 
-The owner asked for an anime creator inspired by the numeric sections and animation method of [Anime Pilot](https://github.com/andrewtdiz/anime-pilot). Use original characters and procedural clothing, no copied artwork. The first consumer is an editor; the second should be a game. Keep kernels independent of rendering and fail safely to JS. Do not edit the existing games to integrate the first editor.
+Keep the editor independent. Add a version-pinned Forge manifest and one opt-in game adapter that accepts schema-1 JSON, instantiates the same character and allows the module to be disabled and physically removed. Preserve the existing game actor and saved games. Pin Blood, use original art only and never require files from the original workstation.
 
 ## Acceptance
 
-- Ship a runnable standalone editor, guarded Blood lofting, a versioned JSON round trip and a JS control. Inspect the same character from several sides. Keep it removable and independent of the portal build.
+- Import editor JSON into the second consumer. Verify matched geometry, eye and hair colours, gait and scale, malformed-file rejection, blocked WASM, unload and rollback. Exercise at least two consecutive swaps with no leaked draw resources. Keep the hub functional with the optional feature disabled.
 - Keep `npm run verify`, the 20-game tour, memory, subpath and GPU checks green. Before merging, review PR checks and rerun any verification not completed before the workstation was shut down. No deployment.
 
 ## Verified
+
+Atelier export update: `src/atelier/bake.js` saves facial ink inside the GLB, not only in the live renderer. Offline browser QA checked both painted eye regions in the embedded 1024² map, the PNG signature, JSON round trip and blocked WASM. A normal hub rebuild produced the same `470dbf7556fc824581a91fa7f236678d2f1cef2b534a9fd08855545f6a85fc0b` HTML as R-006. Final Atelier HTML SHA-256: `833a06e5717aee8a931ccd58ccf15b4a4ee37b51b289d65c979d9c2a1579b99c`.
+
+R-007A: 465 Node tests passed on Node 24.14.0. Blood 0.0.28 section lofting matched the JS control on 30 input size combinations. Initial offline Chromium run: Aila used 50/50 Blood loft calls, 62,798 triangles. All three profiles and camera controls, valid and invalid JSON, PNG, static GLB, reduced motion, narrow viewport, JS and blocked WASM tested. The editor is a separate build, not a 21st game. The R-006 hardware sweep passed all 20 games, all five styles and 10,976 compute comparisons. No HTTP, warnings or errors in the 20-game sweep.
 
 R-006 starts at `776b950`. `npm ci && npm run build:dune` makes an offline HTML launching the actual trial. W to the SHIFT prompt, then hold Shift. **C, L, V, G** compare camera, light, relief and physical tracks. [Sand](engine/sand/README.md) computes boot pressure and flow. [Descent](engine/descent/README.md) computes speed and turn drag. The real input trial measured a 70 m continuous slide, accelerating past 11 m/s, with two sampled grooves and a retained bootprint. The native sand replay (14 tests / 32,670 compared cells), native acceleration (9 tests), pinned WASM / JS matching, offline visual comparisons and 16-size layout were exercised locally. The complete nine-realm route finished 102 glyphs in 95,044 fixed ticks with 84,932 Blood slide steps and 353,478 pressure / settling calls. The first browser run passed with Blood, forced JS and blocked WASM. Run `npm run qa:dune`, `npm run qa:sand-route`, `npm run qa:dune-layout` and the normal gates on the final revision. No change to scheduling defaults or the public site.
 
@@ -70,17 +74,23 @@ R-002 starts at `develop` revision `d0463fb`. The [streaming lab](tools/stream/R
 
 ## Limitations
 
+R-007A uses Blood for section vertex positions, not the editor, shader, clothing details or pose logic. It has no skeletal export or in-game character replacement yet. GLB is a static pose with standard materials; keep the JSON for animated editing. Recheck GLB face appearance and wardrobe clearance before treating it as production output.
+
 R-006 uses a sparse deformable height field, not individual physical grains. Press Shift at the crest; a late or interrupted attempt may need retry. No macro lens is required for the pass. Do not treat previous R-005 tour results as proof of the new build.
 
 Blood computes the voxel face mask, the sight grid and frame statistics. The grid models radius, not wall occlusion. JS builds columns and greedy quads; Three.js still renders. The pool is bounded, not a native work-stealing scheduler. A passed interaction does not certify a complete game or every renderer. The individual game HUDs still use their original English text. Test controls target a desktop keyboard and mouse. No standalone SDK, Rapier integration, ocean renderer, automatic upgrade bot, Steam or mobile export yet. CI does not establish hardware performance.
 
 ## Rollback
 
+Atelier: `?kernel=js` selects JS. The hub and Dune do not import the editor. Restore `dd22b2d` in a separate checkout if necessary; never reset the shared branch.
+
 R-006: G toggles physical marks, V changes relief, `?kernel=js` forces the reference path. Revert the R-006 PR on a branch off develop for a full rollback. The R-005 fallback is `776b950`.
 
 Use `?lab=0` for the full-size game viewport without the test layer, `?profile=0` to disable just the frame meter, or `?kernel=js` to select JS computation. `?game=block&jobs=0` selects synchronous terrain; `?game=block&jobs=4&kernel=js` uses JS workers. Remove `refill=1` for the standard scheduler. No save migration. To reproduce R-004, use a separate checkout at `c0779db` and rebuild. `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
 
 ## History
+
+- **R-007A · 2026-12-30:** standalone anime creator, Blood lofting, procedural courier, Finnish editor, persistence and export. Next: versioned second consumer.
 
 - **R-006 · 2026-12-30:** Blood sole stencil, thermal settling, downhill movement, paired tracks, moving sand, articulated explorer, lighting, camera and offline evidence. New task: character workshop.
 

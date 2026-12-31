@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#162536" />
+    <link rel="icon" href="data:," />
+    <title>ROINA · Anime Atelier</title>
+  </head>
+  <body>
+    <header>
+      <div class="mark">
+        <svg viewBox="0 0 52 42" fill="currentColor">
+          <path
+            d="M11 1H40L49 10 43 23 34 25 43 41H30L19 19H34L37 12H7Z M6 18H17L10 41H0Z"
+          /></svg
+        >ROINA<span>ENGINE</span>
+      </div>
+      <div class="bar">
+        <button id="open">Avaa JSON</button
+        ><input
+          id="file"
+          type="file"
+          accept=".json,application/json"
+          hidden
+        /><button id="save">Tallenna JSON</button
+        ><button id="glb" class="primary">Vie GLB ↓</button>
+      </div>
+    </header>
+    <main>
+      <section id="stage">
+        <div id="disc"></div>
+        <span class="cross" aria-hidden="true">＋</span>
+        <div class="meta">
+          <span>ROINA &nbsp;/&nbsp; CHARACTER LAB &nbsp; 01</span>
+          <h1>Anime Atelier</h1>
+        </div>
+        <canvas
+          id="model"
+          aria-label="Pyöritä hahmoa vetämällä, lähennä rullalla"
+          tabindex="0"
+        ></canvas>
+        <div id="badge">Ladataan…</div>
+        <div class="caption">
+          <b id="moniker"></b><small id="counts"></small>
+        </div>
+        <nav id="angles">
+          <button id="full">Koko</button><button id="bust">Muotokuva</button
+          ><button id="side">Sivu</button><button id="back">Selkä</button
+          ><button id="turn" title="Automaattinen kierto">Kierto</button>
+        </nav>
+        <button id="png" title="Tallenna kuva läpinäkyvällä taustalla">
+          PNG ↓
+        </button>
+      </section>
+      <aside>
+        <div class="sectionhead">
+          <h2>Hahmo</h2>
+          <button id="reset">Palauta ↺</button>
+        </div>
+        <div id="presets" class="row"></div>
+        <label class="name"
+          >Nimi<input id="name" type="text" autocomplete="off" maxlength="36"
+        /></label>
+        <h3>01 &nbsp; Muoto</h3>
+        <div id="shape"></div>
+        <h3>02 &nbsp; Hiukset ja asu</h3>
+        <div class="row" id="cuts"></div>
+        <div id="garments"></div>
+        <div id="colors"></div>
+        <h3>03 &nbsp; Liike</h3>
+        <div id="poses" class="row"></div>
+        <output id="message" role="status"
+          >Vedä kiertääksesi · Rullaa lähentääksesi</output
+        >
+      </aside>
+    </main>
+    <script type="module" src="/src/atelier/main.js"></script>
+  </body>
+</html>
