@@ -1,0 +1,18 @@
+namespace roina
+
+@export("roina_sound_enabled")
+pub fn sound_enabled() -> i32 { 1 }
+
+// One 60 Hz simulation tick produces 800 stereo frames. Append in tick
+// order so input timing survives multi-tick frames and varying refresh rates.
+pub fn sound_tick(mut scene: Scene, mut pcm: Vec<f32>) {
+    if mixer_active(scene.mixer) == 0 && pcm.len() == 0 { return }
+    let block: [f32;1600] = [0.0;1600]
+    let _ = mixer_render(mut scene.mixer,mut block,0)
+    for v in block { pcm.push(v) }
+}
+
+pub fn sound_submit(mut scene: Scene, pcm: [f32], clear: bool) needs { Host } {
+    if clear { let _ = Host.sound([]) }
+    if pcm.len() != 0 { scene.output = Host.sound(pcm) }
+}

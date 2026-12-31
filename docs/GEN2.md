@@ -1,8 +1,29 @@
 # Generation 2 · architecture record
 
-**[Blood engine and dual exports](BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sund Passage and Voxel Citadel exercise different module sets. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
+**[Blood engine and dual exports](BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
 
 [Current work](../HANDOFF.md) · [Contributor rules](../AGENTS.md)
+
+## Blood runtime contract
+
+The native and HTML clients select the same Blood sources by manifest. The fixed 60 Hz simulation owns one writable scene. Logical actions arrive through [controls](../native/engine/controls.blood). Short effects are mixed in Blood once per active tick. The display, device events, sound queue and GPU uploads belong to the owning thread. No worker owns a scene, sound device or graphics context. A successful CPU job returns its own data. Join results in input order, validate them, then upload. The browser uses a private WASM instance per worker for the startup batch. The [threading contract](BLOOD.md#threading-and-ownership) includes limits and fallback behavior. This is separate from the legacy streaming experiment below.
+
+For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describes discrete calls for sand deformation, ocean sampling and stereo levels. These wrappers use the real kernels without a game. The sample manifests are the source of truth for full interactive builds. A new module should document its inputs, units, ownership, failure behavior, test client and opt-out path.
+
+## Blood engine roadmap
+
+These are proposed milestones. Compare the same recorded inputs, device, resolution, quality and build flags. Publish raw timings and correctness results together.
+
+| Priority | Deliverable | Acceptance example |
+|---|---|---|
+| 1 | CPU and GPU timelines, worker queue and memory counters, deterministic input replay | Reproduce frame spikes for the same route. Report p50/p95/p99 frame times, job wait, upload bytes and driver errors. Report missing GPU timestamps explicitly. |
+| 2 | Persistent jobs and world streaming | Walk across chunk boundaries while jobs are outstanding. Bound requests and uploads, reject stale revisions, test cancellation on reset and compare serial and parallel state hashes. |
+| 3 | Shared physics and queries | Use the same collision layers, raycasts, swept capsules, contact events and rigid bodies in two clients. Include slopes, fast motion and sand and water contacts. |
+| 4 | Scene editor, reusable components and asset builds | Place a mesh, collider, sound and light once. Undo, save, reopen and build both targets without editing a sample. Validate references and asset versions before export. |
+| 5 | Scalable rendering and animation | Measure instancing, visibility, level of detail, PBR materials, shadows, skinning, animation blending and particles on a fixed scene. Compare image references and measured frame budgets on real devices. |
+| 6 | Shipping and iteration | Test save migration, rebinding persistence, gamepad hotplug, audio latency, crash reporting and clean installs on Windows and Linux. Verify offline browser recovery and package notices before any separate Steam release work. |
+
+A possible 60 Hz target is 16.67 ms per presented frame on a named reference machine. Collect actual p95 and p99 results before setting a performance gate. A startup geometry digest or software-rendered screenshot is insufficient for a frame rate claim.
 
 ## Existing browser lab
 

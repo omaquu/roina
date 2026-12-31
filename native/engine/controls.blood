@@ -1,0 +1,59 @@
+namespace roina
+
+// Logical actions 0..6: forward, back, left, right, pause, reset, view.
+// Letter numbers are zero-based A..Z. Arrows, Space and pad remain available.
+@repr(C)
+@derive(Copy)
+pub struct Bindings {
+    letters: [i32;7] = [22,18,0,3,15,17,2]
+    deadzone: i32 = 11000
+}
+
+pub fn rebind(mut map: Bindings, action: i32, letter: i32) -> bool {
+    if action < 0 || action > 6 || letter < 0 || letter > 25 { return false }
+    let slot = action.to_u64()
+    let old = map.letters[slot]
+    for i in 0u64..7 {
+        if map.letters[i] == letter { map.letters[i] = old }
+    }
+    map.letters[slot] = letter
+    true
+}
+
+pub fn controls(map: Bindings, raw: [i32;16]) -> [i32;10] {
+    let keys: [i32;10] = [0;10]
+    for i in 0u64..3 { keys[i] = raw[i] }
+    let letters = raw[14] | raw[15]
+    let buttons: [i32;7] = [4097,8194,16384,32768,512,8,4]
+    for i in 0u64..7 {
+        let mask = 1i32 << map.letters[i]
+        if (letters & mask) != 0 || raw[i+3] != 0 ||
+            (raw[10] != 0 && (raw[13] & buttons[i]) != 0) { keys[i+3] = 1 }
+    }
+    if raw[10] != 0 {
+        if raw[12] < -map.deadzone { keys[3] = 1 }
+        if raw[12] > map.deadzone { keys[4] = 1 }
+        if raw[11] < -map.deadzone { keys[5] = 1 }
+        if raw[11] > map.deadzone { keys[6] = 1 }
+    }
+    keys
+}
+
+test "pad disconnect, dead zone, aliases and latched keys" {
+    let raw: [i32;16] = [0;16]
+    let b = Bindings {}
+    raw[10] = 1
+    raw[11] = 11000
+    raw[12] = -30000
+    raw[13] = 525
+    raw[15] = 1 << 22
+    let a = controls(b,raw)
+    assert a[3] == 1 && a[6] == 0 && a[7] == 1 && a[8] == 1 && a[9] == 1
+    raw[10] = 0
+    let c = controls(b,raw)
+    assert c[3] == 1 && c[7] == 0 && c[8] == 0 && c[9] == 0
+    assert rebind(mut b,0,3)
+    assert !rebind(mut b,-1,0) && !rebind(mut b,3,26)
+    let d = controls(b,raw)
+    assert d[3] == 0 && d[6] == 1
+}

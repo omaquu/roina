@@ -1,34 +1,41 @@
 # Roina · Blood engine handoff
 
-**Resume branch:** `feature/r-008-blood-gpu` · **Checkpoint:** R-008 · **Updated:** 2026-12-31
+**Resume branch:** `feature/r-010-blood-labs` · **Checkpoint:** R-010 · **Updated:** 2026-12-31
 
 Start with [AGENTS.md](AGENTS.md), [Blood engine and exports](docs/BLOOD.md) and [the architecture notes](docs/GEN2.md). The owner's goal is a modular Blood engine with independent native and single-file browser builds. Games are test clients. Keep engine behavior in Blood and use platform adapters only for device and OS APIs. The original 20-game browser lab remains a compatibility baseline. Do not deploy.
 
 [Atelier #6](https://github.com/omaquu/roina/pull/6) landed in develop at 5bf3f44. [Forge #7](https://github.com/omaquu/roina/pull/7) is a separate optional Dune integration. Continue that work on its own branch while open. Retain the Blood engine priorities and both verification histories when integrating the two handoffs.
 
-## Next task: R-010 — shared Blood audio and input services
+[R-008 #8](https://github.com/omaquu/roina/pull/8) landed in develop at 4af07f2. Continue R-010 on the resume branch until merged. Run `python3 tools/modules.py catalog` for [Blood module calls](docs/BLOOD.md#call-a-module-from-an-agent). The dual exports cover four independent clients. R-009 remains a separate compiler experiment. Keep the 0.0.28 pin.
 
-Move the next reusable services behind the same Blood API. Start with a mixer for short sound effects and remappable input, including a gamepad. Keep platform adapters small. Verify changes in two test clients on both targets. Keep the earlier R-009 compiler experiment separate and the 0.0.28 pin in place.
+## Next task: R-011 — measure frame time and job cost in Blood
+
+Build a reusable opt-in profiler before expanding parallel work into live simulation. Record frame, fixed tick, worker scheduling and join, mesh upload and presentation times. Keep adapters limited to clock and graphics API calls. Expose a machine-readable trace and use the same recorded inputs with profiling on and off.
 
 ## Acceptance
 
-- Verify deterministic mix buffers, silence on pause, bounded voices, disconnect, rebinding, replay and teardown. Check a physical gamepad and verify Windows graphics on a real machine. No Steam upload.
-- Build both samples for native and HTML, run the isolation and graphics checks in [the guide](docs/BLOOD.md) and retain the established lab checks. Never add a game dependency to the engine.
+- Compare one and four native lanes, browser workers and denied-worker fallback on the same nine chunks. Include job counts, timings, peak buffered bytes, p50/p95/p99 and startup separately. Preserve the final mesh and gameplay results.
+- Run a second client with no jobs. Report unsupported GPU timing as unavailable. Never block a frame waiting for timer-query readback. Verify zero worker leaks on reset, exit and WebGL loss.
+- Build and run all four clients on both targets using [the guide](docs/BLOOD.md). Keep the [roadmap](docs/GEN2.md#blood-engine-roadmap) and existing lab regressions. No deployment.
 
 ## Verified
 
-R-008 starts at 5bf3f44. Blood 0.0.28 and Clang 19.1.7 built native Linux and browser binaries from the same engine and sample files. Native tests passed in both clients. With all six earlier modules enabled, 45 native tests passed. The voxel sample compiled with the ocean physically absent. SDL2 / Mesa llvmpipe rendered both scenes. Offline Chromium exercised input, reset and context restoration. GPU wave readback agreed with Blood at 588 positions and times within 0.2 mm. [Release checks at 0205ce1](https://github.com/omaquu/roina/actions/runs/52950340171) passed for HTML, Linux x64 and Windows x64. Both packaged EXEs ran --self-test. Both downloaded HTML files matched local builds byte for byte. Downloaded Linux executables produced the same first frames as the local builds on the same host.
+R-010 starts at 4af07f2. Local Linux x64 and offline Chromium 158, Blood 0.0.28, Clang 19. Native release suites passed for sand (24), sund (19), echo (15) and probe (19 at each width). The six original kernels together passed 53 tests. All four native self-tests and Mesa software GL captures succeeded. Four packaging tests and seven headless JSON tests passed. The browser suite exercised input, reset and context restoration. The 588 water readbacks stayed within 0.2 mm. Stereo buffer samples matched the WASM mixer. SDL virtual controller, dummy audio, device denial and simulated browser gamepad tests passed.
+
+Linux tracing observed multiple OS threads for the nine chunks with BLOOD_THREADS=4. Both widths produced 1,744,800 bytes with SHA-256 6fd8a9ec3b52cfabc0d5db316eb5925b41eee7367cc0a2539bc1229f58ae00e1. Four browser workers, worker denial and invalid-result recovery produced identical uploads. A valid test colour change altered the upload as expected. This proves consumption and byte parity. It does not show speedup.
 
 ## Limitations
 
-Two Blood test clients. The 20 legacy examples still use their original JS host. Windows rendering on hardware, controllers, audio, persistent saves, Steamworks and release testing remain open. No publishing or hardware performance claim.
+Job parallelism currently covers Voxel Citadel startup. The main thread still owns ticks, mixing and GPU submission. Browser workers have separate WASM memory. Slow frames can interrupt short audio playback. No physical gamepad, speaker, Windows graphics or hardware GPU performance verification here. No persistent saves, settings screen, Steamworks or release testing. The 20 legacy examples retain their original host.
 
 ## Rollback
 
-R-008 has independent builds. Open the previous browser lab unchanged, or select a manifest without the optional module and rebuild. The two exports share no persistent state with the older games.
+Return to R-008 at 4af07f2 for the original two-client builds. Modules are selected by each sample manifest. Disable parallel native execution with BLOOD_THREADS=1. The HTML export recovers locally if worker startup fails. No saved data migration or site rollback is needed.
 
 ## History
 
+- **R-010 · 2026-12-31** · [Blood module guide](docs/BLOOD.md), sand and echo clients, stereo mixer, controls, terrain mesh, ordered CPU jobs and JSON calls. Based on R-008.
+- **R-008 evidence** · R-008 starts at 5bf3f44. Blood 0.0.28 and Clang 19.1.7 built native Linux and browser binaries from the same engine and sample files. Native tests passed in both clients. With all six earlier modules enabled, 45 native tests passed. The voxel sample compiled with the ocean physically absent. SDL2 / Mesa llvmpipe rendered both scenes. Offline Chromium exercised input, reset and context restoration. GPU wave readback agreed with Blood at 588 positions and times within 0.2 mm. [Release checks at 0205ce1](https://github.com/omaquu/roina/actions/runs/52950340171) passed for HTML, Linux x64 and Windows x64. Both packaged EXEs ran --self-test. Both downloaded HTML files matched local builds byte for byte. Downloaded Linux executables produced the same first frames as the local builds on the same host.
 - **R-008 · 2026-12-31** · [Modular Blood engine](docs/BLOOD.md), detachable water and HUD modules, native and HTML builds and two test clients. [PR #8](https://github.com/omaquu/roina/pull/8) is based on the R-007A merge.
 - Earlier browser work is archived below. The next task above supersedes its older planning notes.
 

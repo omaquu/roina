@@ -1,0 +1,36 @@
+namespace roina
+
+// Scoped CPU jobs. Workers borrow shareable input and return owned results.
+// One item per claim balances uneven work. The caller receives the original
+// order after all workers join, so uploads and device calls stay on its thread.
+// wasm32 and single-thread pools take the same serial path.
+pub fn ordered_jobs<T: std.Shareable, U: std.Portable>(items: [T], run: T -> U from {}) -> Vec<U> needs { std.tasks.Tasks } {
+    if items.len() < 2 || std.tasks.Tasks.width() <= 1 {
+        let out = Vec.with_capacity<U>(items.len())
+        for item in items { out.push(run(item)) }
+        return move out
+    }
+    std.tasks.par_map_dynamic(items, 1, run)
+}
+
+test "ordered jobs return owned buffers in input order" {
+    provide { std.tasks.PoolTasks } {
+        let jobs: [i32;5] = [9,0,2,7,5]
+        let output = ordered_jobs(jobs) { id => Vec.filled<i32>(id.to_u64(), id) }
+        assert output.len() == jobs.len()
+        for i in 0u64..jobs.len() {
+            assert output[i].len() == jobs[i].to_u64()
+            for item in output[i] { assert item == jobs[i] }
+        }
+    }
+}
+
+test "zero and singleton jobs are valid" {
+    provide { std.tasks.PoolTasks } {
+        let empty: Vec<i32> = []
+        let none = ordered_jobs(empty) { x => x * 2 }
+        assert none.len() == 0
+        let one = ordered_jobs([3i32]) { x => x * 2 }
+        assert one.len() == 1 && one[0] == 6
+    }
+}

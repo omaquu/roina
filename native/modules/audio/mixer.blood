@@ -1,0 +1,248 @@
+namespace roina
+
+// Short noise transients, 48,000 stereo frames/s. No pointers, heap
+// allocations, device calls or shared noise state in the mixer.
+@repr(C)
+pub struct SfxVoice {
+    age: u32 = 0
+    length: u32 = 0
+    seed: u64 = 0
+    gain: f64 = 0.0
+    left: f64 = 0.0
+    right: f64 = 0.0
+    bandwidth: f64 = 0.0
+    cutoff: f64 = 0.0
+    attack: f64 = 0.0
+    level: f64 = 0.0
+    low: f64 = 0.0
+    bass: f64 = 0.0
+    tail_l: f64 = 0.0
+    tail_r: f64 = 0.0
+    last_l: f64 = 0.0
+    last_r: f64 = 0.0
+}
+
+@repr(C)
+pub struct Mixer {
+    voices: [SfxVoice;8] = [SfxVoice {}, SfxVoice {}, SfxVoice {}, SfxVoice {},
+        SfxVoice {}, SfxVoice {}, SfxVoice {}, SfxVoice {}]
+    seed: u64 = 73819
+    next: u64 = 0
+}
+
+pub fn mixer_reset(mut m: Mixer) { m = Mixer {} }
+
+pub fn mixer_active(m: Mixer) -> u32 {
+    let count = 0u32
+    for v in m.voices {
+        if v.length != 0 { count += 1 }
+    }
+    count
+}
+
+// 0: impact, 1: snap, 2: spray. Pan is -1 left, 0 centre, +1 right.
+// Steal the quietest remaining envelope, rotating through ties. Do not
+// steal a louder voice for a distant sound or advance the seed on rejection.
+pub fn mixer_play(mut m: Mixer, kind: i32, gain: f64, pan: f64) -> bool {
+    if kind < 0 || kind > 2 || !(gain > 0.0 && gain <= 1.0) { return false }
+    if !(pan >= -1.0 && pan <= 1.0) { return false }
+    let slot = m.next
+    let best: f64 = 2.0
+    for offset in 0u64..8 {
+        let i = (m.next + offset) % 8
+        let v = m.voices[i]
+        if v.length == 0 {
+            slot = i
+            best = 0.0
+            break
+        }
+        let remaining = 1.0 - v.age.to_f64() / v.length.to_f64()
+        let weight = v.gain * remaining * remaining
+        if weight < best {
+            slot = i
+            best = weight
+        }
+    }
+    if gain < best { return false }
+
+    let l = m.voices[slot].last_l
+    let r = m.voices[slot].last_r
+    m.next = (slot + 1) % 8
+    m.seed = (m.seed * 16807) % 2147483647
+    let v = SfxVoice {
+        gain: gain
+        left: gain * std.f64.sqrt((1.0 - pan) * 0.5)
+        right: gain * std.f64.sqrt((1.0 + pan) * 0.5)
+        seed: m.seed
+        tail_l: l
+        tail_r: r
+        last_l: l
+        last_r: r
+        attack: 96.0
+    }
+    if kind == 0 {
+        v.length = 12000
+        v.bandwidth = 0.058
+        v.cutoff = 0.012
+        v.level = 3.8
+    } else if kind == 1 {
+        v.length = 3360
+        v.bandwidth = 0.82
+        v.cutoff = 0.16
+        v.level = 1.0
+    } else {
+        v.length = 19200
+        v.bandwidth = 0.43
+        v.cutoff = 0.125
+        v.level = 1.55
+        v.attack = 720.0
+    }
+    m.voices[slot] = v
+    true
+}
+
+// Listener-relative metres. Pan smoothly through centre inside one metre.
+// Two sources at equal distances get equal gain in any direction.
+pub fn mixer_at(mut m: Mixer, kind: i32, gain: f64, dx: f64, dz: f64) -> bool {
+    if !(gain > 0.0 && gain <= 1.0) { return false }
+    if !(std.f64.abs(dx) <= 100000000.0 && std.f64.abs(dz) <= 100000000.0) { return false }
+    let d2 = dx * dx + dz * dz
+    let pan = dx / std.f64.sqrt(std.f64.max(1.0, d2))
+    mixer_play(mut m, kind, gain / std.f64.sqrt(1.0 + d2 / 16.0), pan)
+}
+
+priv fn sfx_sample(mut v: SfxVoice) {
+    // Park-Miller product fits u64. Two one-pole filters shape the transient.
+    v.seed = (v.seed * 48271) % 2147483647
+    let noise = v.seed.to_f64() / 1073741824.0 - 1.0
+    v.low += (noise - v.low) * v.bandwidth
+    v.bass += (v.low - v.bass) * v.cutoff
+    let age = v.age.to_f64()
+    let fade = std.f64.min(1.0, age / v.attack)
+    let decay = 1.0 - (age + 1.0) / v.length.to_f64()
+    let sample = (v.low - v.bass) * v.level * fade * decay * decay
+    // A replacement begins at the exact previous sample, even after
+    // multiple steals between blocks. Fade that value out over 2 ms.
+    let tail = std.f64.max(0.0, 1.0 - age / 96.0)
+    v.last_l = sample * v.left + v.tail_l * tail
+    v.last_r = sample * v.right + v.tail_r * tail
+    v.age += 1
+    if v.age == v.length { v.length = 0 }
+}
+
+// Interleaved L/R. Reject odd lengths before touching output or voices.
+// Pause writes digital silence without consuming even one sample of state.
+pub fn mixer_render(mut m: Mixer, mut pcm: [f32], paused: i32) -> u32 {
+    if pcm.len() % 2 != 0 || pcm.len() / 2 > 4294967295 { return 0 }
+    let frames = pcm.len() / 2
+    for i in 0u64..frames {
+        let l = 0.0
+        let r = 0.0
+        if paused == 0 {
+            for j in 0u64..8 {
+                if m.voices[j].length == 0 { continue }
+                sfx_sample(mut m.voices[j])
+                l += m.voices[j].last_l
+                r += m.voices[j].last_r
+            }
+        }
+        pcm[2*i] = std.f64.clamp(l, -1.0, 1.0).to_f32()
+        pcm[2*i+1] = std.f64.clamp(r, -1.0, 1.0).to_f32()
+    }
+    frames.to_u32()
+}
+
+test "audio rejects invalid events and incomplete stereo frames without writes" {
+    let m = Mixer {}
+    for bad in [std.f64.NAN, std.f64.INFINITY, std.f64.NEG_INFINITY, 1.01, -1.01] {
+        assert !mixer_play(mut m, 0, bad, 0.0)
+        assert !mixer_play(mut m, 1, 0.6, bad)
+        assert !mixer_at(mut m, 2, bad, 15.0, 0.0)
+    }
+    assert !mixer_at(mut m, 0, 0.5, 0.0, std.f64.NAN)
+    assert !mixer_at(mut m, 2, 1.0, 100000001.0, 0.0)
+    assert !mixer_play(mut m, -1, 1.0, 0.0)
+    assert !mixer_play(mut m, 3, 1.0, 0.0)
+    assert !mixer_play(mut m, 0, 0.0, 0.0)
+    assert mixer_active(m) == 0 && m.seed == 73819
+    assert mixer_play(mut m, 1, 0.5, 0.0)
+    let odd: [f32;3] = [9.0;3]
+    assert mixer_render(mut m, mut odd, 0) == 0
+    assert odd[0] == 9.0 && odd[2] == 9.0 && m.voices[0].age == 0
+}
+
+test "audio pause freezes playback, split blocks match and reset rewinds variations" {
+    let a = Mixer {}
+    let b = Mixer {}
+    let one: [f32;512] = [1.0;512]
+    let half: [f32;256] = [1.0;256]
+    assert mixer_render(mut a, mut one, 0) == 256
+    for v in one { assert v == 0.0 }
+    for kind in 0i32..3 {
+        assert mixer_play(mut a, kind, 0.5, 0.2)
+        assert mixer_play(mut b, kind, 0.5, 0.2)
+    }
+    assert mixer_render(mut a, mut one, 0) == 256
+    assert mixer_render(mut b, mut half, 0) == 128
+    for i in 0u64..256 { assert half[i] == one[i] }
+    assert mixer_render(mut b, mut half, 1) == 128
+    for v in half { assert v == 0.0 }
+    assert mixer_render(mut b, mut half, 0) == 128
+    for i in 0u64..256 { assert half[i] == one[i + 256] }
+    mixer_reset(mut b)
+    assert mixer_active(b) == 0
+    for kind in 0i32..3 { assert mixer_play(mut b, kind, 0.5, 0.2) }
+    assert mixer_render(mut b, mut half, 0) == 128
+    for i in 0u64..256 { assert half[i] == one[i] }
+}
+
+priv fn sfx_energy(x: f64, z: f64, kind: i32) -> (f64,f64) {
+    let m = Mixer {}
+    let buffer: [f32;1024] = [0.0;1024]
+    assert mixer_at(mut m, kind, 0.2, x, z)
+    assert mixer_render(mut m, mut buffer, 0) == 512
+    let l: f64 = 0.0
+    let r: f64 = 0.0
+    for i in 0u64..512 {
+        l += (buffer[2*i] * buffer[2*i]).to_f64()
+        r += (buffer[2*i+1] * buffer[2*i+1]).to_f64()
+    }
+    (l,r)
+}
+
+test "audio pans at equal power, attenuates with distance and varies by effect" {
+    let front = sfx_energy(0.0, 4.0, 0)
+    let left = sfx_energy(-4.0, 0.0, 0)
+    let right = sfx_energy(4.0, 0.0, 0)
+    assert front.0 == front.1 && front.0 > 0.0
+    assert right.0 == 0.0 && left.1 == 0.0 && right.1 == left.0
+    assert std.f64.abs(2.0 * front.0 - left.0) < 0.000001
+    assert sfx_energy(0.0, 0.0, 0).0 > front.0
+    assert sfx_energy(0.0, 20.0, 0).0 < front.0
+    let snap = sfx_energy(0.0, 4.0, 1)
+    let spray = sfx_energy(0.0, 4.0, 2)
+    assert front.0 != snap.0 && snap.0 != spray.0 && spray.0 != front.0
+}
+
+test "audio caps voices, preserves a stolen tail and bounds both channels" {
+    let m = Mixer {}
+    let pcm: Vec<f32> = Vec.filled(38400, 0.0)
+    for i in 0i32..8 {
+        assert mixer_play(mut m, 2, if i == 5 { 0.4 } else { 1.0 }, 0.0)
+    }
+    assert mixer_active(m) == 8
+    assert m.voices[0].seed != m.voices[1].seed
+    assert !mixer_play(mut m, 0, 0.1, 0.0)
+    let start: [f32;480] = [0.0;480]
+    assert mixer_render(mut m, mut start, 0) == 240
+    assert start[0] == 0.0 && start[1] == 0.0
+    let previous = m.voices[5].last_l
+    assert previous != 0.0
+    assert mixer_play(mut m, 1, 1.0, 0.0)
+    assert mixer_active(m) == 8 && m.voices[5].age == 0
+    assert m.voices[5].tail_l == previous
+    assert mixer_render(mut m, mut pcm, 0) == 19200
+    for v in pcm { assert v >= -1.0 && v <= 1.0 }
+    assert mixer_active(m) == 0
+    for i in 37918u64..38400 { assert pcm[i] == 0.0 }
+}

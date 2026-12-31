@@ -1,0 +1,7 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 3 { return 0 }
+    wave(sea_state(),args[0],args[1],args[2],mut output)
+}

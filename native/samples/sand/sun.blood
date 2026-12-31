@@ -1,0 +1,127 @@
+namespace roina
+
+priv fn desert_frame() -> str {
+    r#"#version 330 core
+layout(std140) uniform Frame {
+    mat4 vp;
+    vec4 eyeTime;
+    vec4 hopper;
+};
+"#
+}
+
+pub fn vertex_shader() -> str {
+    let source = desert_frame()
+    source.push(r#"
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 colorKind;
+uniform mat4 model;
+out vec3 world;
+out vec3 up;
+out vec3 tint;
+flat out int kind;
+void main(){
+    kind = int(colorKind.a + 0.5);
+    tint = colorKind.rgb;
+    up = mat3(model) * normal;
+    world = (model * vec4(position,1.0)).xyz;
+    vec4 p = vp * vec4(world,1.0);
+    gl_Position = kind == 4 ? vec4(position.xy,-1.0,1.0) : vec4(p.xy,2.0*p.z-p.w,p.w);
+}
+"#)
+    source
+}
+
+pub fn fragment_shader() -> str {
+    let source = desert_frame()
+    source.push(r#"
+in vec3 world;
+in vec3 up;
+in vec3 tint;
+flat in int kind;
+out vec4 fragment;
+
+float grain(vec2 p) {
+    vec3 a = fract(p.xyx * vec3(0.103,0.113,0.127));
+    a += dot(a,a.yzx + 31.32);
+    return fract((a.x + a.y) * a.z);
+}
+
+// Layered ridge silhouettes behind a fixed physical test tray.
+vec3 dunes(vec3 ray) {
+    float a = atan(ray.x,-ray.z);
+    float h = ray.y;
+    vec3 fog = vec3(1.0,0.685,0.352);
+    vec3 sky = mix(fog,vec3(0.065,0.475,0.674),smoothstep(-0.02,0.24,h));
+    float glow = length(ray - normalize(vec3(0.38,0.068,-1.0)));
+    sky += vec3(1.0,0.668,0.304) * (0.36*exp(-5.0*glow) + 1.0-smoothstep(0.044,0.047,glow));
+    float crag = 0.062*sin(9.0*a) + 0.044*cos(15.0*a) + 0.025*sin(29.0*a);
+    float cliff = 0.066 * smoothstep(0.004,0.014,crag);
+    float skyline = 0.002 + crag * 0.385 + cliff;
+    if (h < skyline) sky = mix(vec3(0.605,0.239,0.168),fog,0.52+0.1*sin(19.0*a));
+    float ridge = -0.024 + 0.063*sin(5.0*a+0.8) + 0.014*sin(14.0*a);
+    if (h < ridge) sky = mix(vec3(0.583,0.163,0.094),vec3(1.0,0.512,0.154),
+        smoothstep(-0.02,0.02,0.184*cos(5.0*a+0.8)+0.05*cos(14.0*a)));
+    float shelf = -0.162 - 0.077*cos(7.0*a);
+    if (h < shelf) sky = mix(vec3(0.494,0.117,0.052),vec3(0.961,0.356,0.093),
+        smoothstep(0.0,0.21,0.3*sin(7.0*a)-h-0.18));
+    if (h < -0.26) {
+        vec2 p = eyeTime.xz - ray.xz * ((eyeTime.y+0.27)/h);
+        float ripples = sin(27.0*p.y + 8.0*p.x + 2.8*sin(2.4*p.x + p.y));
+        float edge = max(abs(p.x),abs(p.y));
+        vec3 floorColor = vec3(0.783,0.294,0.076) * (0.95+0.05*ripples);
+        floorColor *= 0.42 + 0.58*smoothstep(1.34,1.84,edge);
+        sky = mix(sky,floorColor,smoothstep(0.26,0.48,-h));
+    }
+    return sky;
+}
+
+vec3 grains(vec3 ray, vec3 n, vec3 light) {
+    vec2 p = world.xz;
+    float x = 68.0*p.y + 21.0*p.x + 2.61*sin(3.82*p.x+2.42*p.y);
+    float loose = 1.0 - smoothstep(0.001,0.019,abs(world.y));
+    float ripple = sin(x) + 0.36*sin(2.0*x+0.51);
+    float dust = grain(floor(425.0*p));
+    vec3 fine = normalize(n + vec3(0.026,0.0,0.08)*loose*ripple);
+    float diffuse = max(0.0,dot(fine,light));
+    float rim = smoothstep(0.0,0.032,world.y);
+    float depth = smoothstep(0.0,0.067,-world.y);
+    vec3 shade = mix(vec3(0.363,0.108,0.053),vec3(0.986,0.519,0.159),diffuse);
+    shade = mix(shade, vec3(0.116,0.034,0.024),depth*0.78);
+    shade += rim*vec3(0.255,0.189,0.092);
+    shade *= 0.91 + 0.17*dust;
+    shade += 0.26*step(0.981,dust)*diffuse;
+    float border = max(abs(p.x),abs(p.y));
+    shade *= 1.0 - 0.42*smoothstep(1.185,1.28,border);
+    vec2 shadow = p - hopper.xy - vec2(0.34,0.079)*(0.55+hopper.z);
+    float cover = 1.0-smoothstep(0.6,1.0+hopper.z,length(shadow*vec2(1.93,3.21)));
+    shade *= 1.0 - cover*vec3(0.63,0.61,0.49);
+    return shade;
+}
+
+void main() {
+    if (kind == 4) {
+        fragment = vec4(tint,1.0);
+        return;
+    }
+    vec3 ray = normalize(world-eyeTime.xyz);
+    vec3 light = normalize(vec3(-0.84,0.619,-0.23));
+    vec3 color;
+    if (kind == 2) color = dunes(ray);
+    else if (kind == 1) color = grains(ray,normalize(up),light);
+    else {
+        vec3 n = normalize(up);
+        float d = max(dot(n, light),0.0);
+        vec3 ambient = mix(vec3(0.46,0.221,0.124),vec3(0.621,0.772,0.867),0.5+0.5*n.y);
+        color = tint*(ambient+vec3(1.1,0.763,0.458)*d);
+        float shine = max(dot(n,normalize(light-ray)),0.0);
+        color += 0.37 * pow(shine,21.0) * vec3(1.0,0.8,0.57);
+        color += 0.18 * pow(1.0-clamp(dot(n,-ray),0.0,1.0),3.0)*vec3(1.0,0.725,0.342);
+        if(tint.g>0.71 && tint.b>0.6 && tint.r<0.44) color += vec3(0.029,0.68,0.52);
+    }
+    fragment = vec4(pow(max(color,vec3(0.0)),vec3(1.0/2.2)),1.0);
+}
+"#)
+    source
+}

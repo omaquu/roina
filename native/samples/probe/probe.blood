@@ -112,31 +112,85 @@ priv fn face(mut mesh: Vec<f32>, field: [u8], index: u64, side: u64, center: [f3
     }
 }
 
-priv fn island() -> Vec<f32> {
+// Every job owns its field, halo, face masks and output. No host calls.
+priv fn island_chunk(chunk: i32) -> Vec<f32> {
     let mesh: Vec<f32> = []
     let field: Vec<u8> = Vec.filled(10976, 0)
     let masks: Vec<u8> = Vec.filled(10976, 0)
-    for chunk in 0i32..9 {
-        let ox = 12 * (chunk % 3) - 19
-        let oz = 12 * (chunk / 3) - 19
-        for i in 0u64..10976 {
-            field[i] = material(ox + (i % 14).to_i32(), (i / 196).to_i32() - 18, oz + (i / 14 % 14).to_i32())
-        }
-        if voxel.faces(field, mut masks) == 0 { continue }
-        for i in 0u64..10976 {
-            if masks[i] == 0 { continue }
-            let center = [(ox + (i % 14).to_i32()).to_f32(), (i / 196).to_f32() - 18.0, (oz + (i / 14 % 14).to_i32()).to_f32()]
-            for side in 0u64..6 {
-                if masks[i] & (1u8 << side.to_u8()) != 0 { face(mut mesh, field, i, side, center) }
-            }
+    let ox = 12 * (chunk % 3) - 19
+    let oz = 12 * (chunk / 3) - 19
+    for i in 0u64..10976 {
+        field[i] = material(ox + (i % 14).to_i32(), (i / 196).to_i32() - 18, oz + (i / 14 % 14).to_i32())
+    }
+    if voxel.faces(field, mut masks) == 0 { return move mesh }
+    for i in 0u64..10976 {
+        if masks[i] == 0 { continue }
+        let center = [(ox + (i % 14).to_i32()).to_f32(), (i / 196).to_f32() - 18.0, (oz + (i / 14 % 14).to_i32()).to_f32()]
+        for side in 0u64..6 {
+            if masks[i] & (1u8 << side.to_u8()) != 0 { face(mut mesh, field, i, side, center) }
         }
     }
     move mesh
 }
 
-pub fn game_setup() -> bool needs { Host } {
-    let mesh = island()
+priv fn island() -> Vec<f32> needs { std.tasks.Tasks } {
+    let chunks = ordered_jobs([0i32,1,2,3,4,5,6,7,8]) { id => island_chunk(id) }
+    let count = 0u64
+    for part in chunks { count += part.len() }
+    let mesh = Vec.with_capacity<f32>(count)
+    for part in chunks { mesh.append_copy(part) }
+    move mesh
+}
+
+// This fixed procedural scene exposes 7,270 quads. Pin the batch size to
+// reject even whole-quad truncation before opening a worker buffer. The
+// serial parity fixture below catches topology changes when editing the map.
+priv const ISLAND_WORDS: i32 = 7270 * 60
+
+pub fn game_setup() -> bool needs { Host, std.tasks.Tasks } {
+    let mesh = read_job_batch(ISLAND_WORDS, ISLAND_WORDS)
+    if !valid_island(mesh) { mesh = island() }
     Host.mesh(0, mesh) == 1 && Host.mesh(1, sky_cube()) == 1
+}
+
+// Each worker owns a separate WASM instance. This entry point has no scene,
+// canvas or GPU state. It runs the exact chunk builder used by PoolTasks.
+@export("roina_job_count")
+pub fn probe_job_count() -> i32 { 9 }
+
+@export("roina_job")
+pub fn probe_job(id: i32) -> i32 needs { Host } {
+    if id < 0 || id >= 9 { return 0 }
+    let part = island_chunk(id)
+    Host.job_result(part)
+}
+
+// All nine chunks contain geometry. Recover the owner of each quad from
+// its centre minus half a normal, so shuffled and missing chunks fall back.
+priv fn valid_island(mesh: [f32]) -> bool {
+    if mesh.len() != ISLAND_WORDS.to_u64() { return false }
+    let previous: i32 = -1
+    for i in 0u64..mesh.len()/10 {
+        let j = 10 * i
+        for k in 0u64..3 {
+            if !(std.f32.abs(mesh[j+k]) <= 37.0) { return false }
+            let color = mesh[j+k+6]
+            if !(color >= 0.0 && color <= 1.0) { return false }
+        }
+        let nx = mesh[j+3]
+        let ny = mesh[j+4]
+        let nz = mesh[j+5]
+        if nx*nx + ny*ny + nz*nz != 1.0 || mesh[j+9] != 0.0 { return false }
+        if i % 6 == 2 {
+            let x = ((mesh[j-20] + mesh[j] - nx) * 0.5).to_i32() + 18
+            let z = ((mesh[j-18] + mesh[j+2] - nz) * 0.5).to_i32() + 18
+            if x < 0 || x >= 36 || z < 0 || z >= 36 { return false }
+            let owner = x/12 + 3*(z/12)
+            if owner != previous && owner != previous+1 { return false }
+            previous = owner
+        }
+    }
+    previous == 8
 }
 
 pub fn game_tick(mut s: Scene, keys: [i32]) {
@@ -212,7 +266,7 @@ pub fn game_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32) 
 
 pub fn game_metric(s: Scene) -> f64 { s.distance }
 
-pub fn game_test() -> bool {
+pub fn game_test() -> bool needs { std.tasks.Tasks } {
     let s = Scene {}
     let keys: [i32;10] = [0;10]
     keys[3] = 1
@@ -220,15 +274,43 @@ pub fn game_test() -> bool {
     for _ in 0..120 { game_tick(mut s, keys) }
     if s.distance != 24.0 || s.azimuth < 3.2 { return false }
     let mesh = island()
-    mesh.len() > 60000 && mesh.len() % 60 == 0
+    valid_island(mesh)
 }
 
 test "Voxel Citadel generates an exposed surface and bounded camera replay" {
-    assert game_test()
+    provide { std.tasks.PoolTasks } { assert game_test() }
+}
+
+test "ordered jobs and independent serial chunks produce bit-identical meshes" {
+    let mesh = provide { std.tasks.PoolTasks } { island() }
+    let offset = 0u64
+    for chunk in 0i32..9 {
+        let part = island_chunk(chunk)
+        assert part.len() > 0 && offset + part.len() <= mesh.len()
+        for i in 0u64..part.len() {
+            assert mesh[offset+i].to_bits() == part[i].to_bits()
+        }
+        offset += part.len()
+    }
+    assert offset == mesh.len()
+}
+
+test "probe rejects incomplete, reordered and malformed worker batches" {
+    let mesh = provide { std.tasks.PoolTasks } { island() }
+    assert valid_island(mesh)
+    assert !valid_island(island_chunk(0))
+    let last = mesh.len() - 1
+    mesh[last] = 4.0
+    assert !valid_island(mesh)
+    mesh[last] = 0.0
+    mesh[6] = std.f32.NAN
+    assert !valid_island(mesh)
+    for k in 0u64..60 { mesh[k] = mesh[mesh.len()-60+k] }
+    assert !valid_island(mesh)
 }
 
 test "every chunk emits only faces between material and open air" {
-    let mesh = island()
+    let mesh = provide { std.tasks.PoolTasks } { island() }
     for i in 0u64..(mesh.len() / 60) {
         // Recover the two neighbouring cell centres using opposite corners
         // of each quad and the supplied normal, including at chunk boundaries.
