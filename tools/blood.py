@@ -1,6 +1,7 @@
 """Build the same selected Blood sources against one of two tiny platform hosts."""
 import argparse
 import base64
+from functools import lru_cache
 import hashlib
 import html
 import json
@@ -80,8 +81,64 @@ def source_set(name):
     return config, files
 
 
+def model_options(config):
+    if "meshasset" not in config["modules"]:
+        if "model" in config or "cluster_triangles" in config:
+            raise ValueError("Select meshasset to import a model")
+        return None
+    name = config.get("model")
+    limit = config.get("cluster_triangles", 128)
+    if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+\.obj", name, re.ASCII | re.I):
+        raise ValueError("model must be an OBJ filename in the game folder")
+    if type(limit) is not int or not 1 <= limit <= 256:
+        raise ValueError("cluster_triangles must be an integer from 1 to 256")
+    return name, limit
+
+
+def model_bytes(path):
+    if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".obj":
+        raise ValueError(f"Expected a regular OBJ file at {path}")
+    with path.open("rb") as source:
+        data = source.read(8388609)
+    if not 0 < len(data) <= 8388608:
+        raise ValueError("Expected 1 byte to 8 MiB of OBJ data")
+    return data
+
+
+def prepare_mesh_cooker(folder):
+    for path in (SRC / "modules/meshasset/cook").glob("*.blood"):
+        shutil.copyfile(path, folder / path.name)
+    (folder / "package.blood").write_text(
+        f'Package {{ name: "meshcook", version: "0.1.0", toolchain: "{VERSION}" }}\n', encoding="utf-8")
+
+
+@lru_cache(maxsize=1)
+def cook_model(data, limit):
+    """Reuse identical cooked bytes for both targets in a single build."""
+    with tempfile.TemporaryDirectory(prefix="roina-mesh-") as directory:
+        folder = Path(directory)
+        prepare_mesh_cooker(folder)
+        exe = folder / ("cook.exe" if os.name == "nt" else "cook")
+        subprocess.run(["blood", "build", "meshcook.main", "--release", "-o", str(exe)],
+                       cwd=folder, check=True, stdout=sys.stderr)
+        (folder / "input.obj").write_bytes(data)
+        (folder / "limit.txt").write_text(str(limit), encoding="ascii")
+        result = subprocess.run([str(exe)], cwd=folder, stdout=subprocess.PIPE, text=True)
+        if result.returncode:
+            raise ValueError(result.stdout.strip() or "Blood model import failed")
+        return (folder / "model.blood").read_bytes()
+
+
 def stage(folder, name, target):
     config, files = source_set(name)
+    try:
+        model = model_options(config)
+        if model:
+            filename, limit = model
+            data = model_bytes(SRC / "samples" / name / filename)
+            (folder / "cooked-model.blood").write_bytes(cook_model(data, limit))
+    except ValueError as exc:
+        raise SystemExit(f"{name}: {exc}") from exc
     native = target == "native"
     if native:
         files += [HOST / "host.c", HOST / "desktop.blood"]

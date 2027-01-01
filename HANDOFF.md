@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-031 · 2027-01-01** · Continue the requested [Blood Game SDK](docs/GAME-SDK.md) on `feature/r-031-blood-game-sdk` until merged. [R-019](https://github.com/omaquu/roina/pull/17) is on develop at [b48099c](https://github.com/omaquu/roina/commit/b48099c36263047e22a0f28c4d1e145763eaa18e). Keep Forge separate. No deployment.
+**R-032 · 2027-01-01** · Continue [Blood model import](docs/MESH-ASSETS.md) on `feature/r-032-blood-mesh-import` until merged. [R-031](https://github.com/omaquu/roina/pull/18) is on develop at [a05c817](https://github.com/omaquu/roina/commit/a05c81752b42d43f8c51b191cb2b5b70ab36c892). Keep Forge separate. No deployment.
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -14,23 +14,38 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
+Blood 0.0.28 check and lint were clean. All 11 importer tests passed with page guards, including extreme offsets. Both properties passed at 32 seeds. All 19 Prism tests, eight SDK project checks and three importer integration checks passed. Built separate one-triangle and 16,384-triangle projects, captured Linux frames and started their offline HTML exports. The latter used 49,152 unique vertices and all 128 clusters.
+
+The [Prism check](docs/MESH-ASSETS.md#reproduce) matched ordered IDs, triangle counts and final state across 96 Linux llvmpipe and offline Chromium SwiftShader frames. The smallest submission was 461 of 764 triangles. The individual draw fallback matched all scene pixels in three zoomed CULL/ALL comparisons. These counts do not measure frame time.
+
+## Limitations
+
+One resident static OBJ bank, six palette slots and CPU frustum selection. No automatic LOD or imported texture maps. No physical GPU or interactive Windows verification. See R-025 and R-027 in the [roadmap](docs/GEN2.md#blood-engine-roadmap).
+
+## Rollback
+
+Keep imported project sources before reverting. Create games without --model to use Relay. Existing clients do not select meshasset. The runtime ABI, Atlas pack formats, deployed games and main are unchanged.
+
+## History of SDK work
+
+- **R-032** adds the [Blood importer](native/modules/meshasset/cook/), [indexed asset module](native/modules/meshasset/asset.blood), [Prism client](native/samples/prism/) and SDK option to create an editable viewer from a model.
+- **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
+
+### R-031 verification
+
 Blood 0.0.28 check, lint and all 28 Relay tests passed. Created an independent omapeli project, changed its light and HTML title, tested it at pool width one and built native and HTML. All 28 tests also passed with page guards and both seeded properties passed at 32 seeds. Seven isolated project tests passed. npm run verify passed with 465 tests and the offline smoke checks.
 
 The [SDK checks](docs/GAME-SDK.md#reproduce) compared 96 frames on Linux x64 Mesa llvmpipe and offline Chromium SwiftShader at 640 × 360. Ordered gate draw IDs, triangle counts, requests, upload bytes, draw counts and final simulation state matched. The first two frames uploaded the two detail pages. The gate pass peaked at 4,032 triangles versus 10,752 for seven full-detail gates. The live test rejected a partial page, recovered, replaced a slot after a crossing and reset. The material override changed more than 3,500 pixels in the test region. These are correctness checks.
 
 Windows x64 built and self-tested Relay and a new SDK project. The GitHub Linux run passed all 28 Relay tests under AddressSanitizer with leak detection. The first browser comparison stopped before parsing the first frame because the outer Xvfb redirect captured an SDL diagnostic. Redirect only the executable stdout inside the display wrapper and keep strict JSON parsing. The local offline course also reached all seven gates and reset in both Relay and the customized project.
 
-## Limitations
+### R-031 limitations
 
 This is a source SDK preview. The [object stream](docs/GAME-SDK.md#virtual-mesh-pages) uses CPU selection and one synchronous generated detail page per frame. It expects two authored levels with equal-cost assets per batch. The opaque [PBR palette](docs/GAME-SDK.md#pbr-materials) has six slots with linear vertex colours. R-025 and R-027 remain open. No physical GPU or interactive Windows session was available here. The Linux runner checks leaks separately because local LeakSanitizer cannot operate under ptrace.
 
-## Rollback
+### R-031 rollback
 
 Keep the previous clients and build them directly with tools/blood.py. No existing game selects pbr or vmesh. Save user project directories before reverting the SDK. There is no change to the shared runtime ABI, Atlas pack formats, deployed games or Steam.
-
-## History of SDK work
-
-- **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
 
 ### R-019 verification
 

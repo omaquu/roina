@@ -1,0 +1,144 @@
+namespace roina
+
+// One immutable indexed bank per device. Only setup decodes the payload.
+// Cluster boundaries are exclusive triangle offsets. Mesh 255 belongs to
+// the optional profiler. On any device failure the caller aborts setup.
+priv fn asset_range(first: i32, ends: [i32]) -> bool {
+    if ends.is_empty() || ends.len() > 128 || first < 0 || first > 255-ends.len().to_i32() { return false }
+    let previous = 0i32
+    for end in ends {
+        if end <= previous || end > 16384 || end-previous > 256 { return false }
+        previous = end
+    }
+    true
+}
+
+priv struct Decoded {
+    vertices: Vec<f32> = []
+    indices: Vec<u16> = []
+}
+
+priv fn decode_asset(v: [u8], e: [u8], triangles: i32) -> Decoded {
+    if triangles < 1 || triangles > 16384 || v.is_empty() || v.len() > 49152*40 ||
+        v.len()%40 != 0 || e.len() != 6*triangles.to_u64() { return Decoded {} }
+    let bank = Decoded { vertices:Vec.with_capacity<f32>(v.len()/4), indices:Vec.with_capacity<u16>(e.len()/2) }
+    for i in 0u64..v.len()/4 {
+        let f = std.f32.from_bits(std.bytes.load_u32_le(v,i*4))
+        if !std.f32.is_finite(f) { return Decoded {} }
+        bank.vertices.push(f)
+    }
+    for i in 0u64..e.len()/2 {
+        let id = std.bytes.load_u16_le(e,i*2)
+        if id.to_u64() >= v.len()/40 { return Decoded {} }
+        bank.indices.push(id)
+    }
+    move bank
+}
+
+pub fn upload_asset(first: i32) -> bool needs { Host } {
+    let ends = cluster_ends()
+    if !asset_range(first,ends) { return false }
+    let vertices = std.enc.base64_decode_vec(std.bytes.of_str(vertex_data()),.Standard) ?? []
+    let indices = std.enc.base64_decode_vec(std.bytes.of_str(index_data()),.Standard) ?? []
+    let bank = decode_asset(vertices,indices,ends[ends.len()-1])
+    if bank.indices.is_empty() || Host.vertex_bank(bank.vertices,bank.indices.len().to_i32()) != 1 { return false }
+    let start = 0u64
+    for i in 0u64..ends.len() {
+        let next = ends[i].to_u64()*3
+        if Host.indexed(first+i.to_i32(),bank.indices.view_of()[start..next]) != 1 { return false }
+        start = next
+    }
+    true
+}
+
+// Spectral norm squared is bounded above by the maximum absolute row
+// sum of A^T A. This remains conservative with shear or unequal scales.
+priv fn world_spheres(model: [f32;16], local: [f64], mut bounds: [f64]) -> bool {
+    if local.len() != bounds.len() || local.len()%4 != 0 ||
+        model[3] != 0.0 || model[7] != 0.0 || model[11] != 0.0 || model[15] != 1.0 { return false }
+    for v in model { if !std.f32.is_finite(v) { return false } }
+    let largest = 0.0f64
+    for i in 0u64..3 {
+        let row = 0.0f64
+        for j in 0u64..3 {
+            let dot = 0.0f64
+            for k in 0u64..3 { dot += model[4*i+k].to_f64()*model[4*j+k].to_f64() }
+            row += std.f64.abs(dot)
+        }
+        largest = std.f64.max(largest,row)
+    }
+    let scale = std.f64.sqrt(largest)
+    for i in 0u64..local.len()/4 {
+        let at = i*4
+        let radius = local[at+3]*scale
+        let magnitude = 1.0+radius
+        for k in 0u64..3 {
+            let centre = model[12+k].to_f64()
+            magnitude += std.f64.abs(centre)
+            for j in 0u64..3 {
+                let term = model[4*j+k].to_f64()*local[at+j]
+                magnitude += std.f64.abs(term)
+                centre += term
+            }
+            bounds[at+k] = centre
+        }
+        // Cover f32 rounding, including cancellation for offset assets.
+        bounds[at+3] = radius+0.000002*magnitude
+    }
+    true
+}
+
+pub fn draw_asset(first: i32, camera: [f64], model: [f32;16], all: bool, profile: i32) -> bool needs { Host } {
+    let ends = cluster_ends()
+    let local = cluster_bounds()
+    let bounds: [f64;512] = [0.0;512]
+    let out: [f64;144] = [0.0;144]
+    let ids: [i32;128] = [0;128]
+    if !asset_range(first,ends) || !world_spheres(model,local,mut bounds[0..local.len()]) { return false }
+    let n = ends.len()
+    let stop = plan(camera,bounds[0..n*4],mut out[0..16+n]).to_u64()
+    if stop < 16 { return false }
+    let count = if all { n } else { stop-16 }
+    let triangles = 0i32
+    for i in 0u64..count {
+        let cluster = if all { i } else { out[16+i].to_u64() }
+        ids[i] = first+cluster.to_i32()
+        triangles += ends[cluster]-(if cluster == 0 { 0 } else { ends[cluster-1] })
+    }
+    if count > 0 && Host.draw_group(ids[0..count],model) != 1 { return false }
+    if profile != 0 {
+        let row = "{\"type\":\"asset\",\"all\":$all,\"total\":$n,\"triangles\":$triangles,\"full\":${ends[n-1]},\"ids\":["
+        for i in 0u64..count {
+            if i != 0 { row.push(",") }
+            row.push("${ids[i]}")
+        }
+        row.push("]}")
+        Host.trace(row)
+    }
+    true
+}
+
+test "asset bounds survive translation, scale, rotation and shear" {
+    let model = transform(2.0,1.0,-5.0,1.5707963267948966,2.0)
+    let w: [f64;4] = [0.0;4]
+    assert world_spheres(model,[1.0,0.0,0.0,0.5],mut w)
+    assert std.f64.abs(w[0]-2.0) < 0.00001 && w[1] == 1.0 && w[2] == -3.0
+    assert w[3] >= 1.0 && w[3] < 1.001
+    model[4] = 4.0
+    assert world_spheres(model,[0.0,0.0,0.0,1.0],mut w) && w[3] >= std.f64.sqrt(20.0)
+    model[15] = 0.0
+    assert !world_spheres(model,[0.0,0.0,0.0,1.0],mut w)
+}
+
+test "asset setup rejects restart indices, bad lengths and overlapping reservations" {
+    assert asset_range(253,[1,3]) && !asset_range(254,[1,3])
+    assert !asset_range(0,[1,1]) && !asset_range(0,[257])
+    let v: [u8;120] = [0;120]
+    let ids: [u8;6] = [0,0,1,0,2,0]
+    assert decode_asset(v,ids,1).vertices.len() == 30
+    assert decode_asset(v,ids[0..5],1).indices.is_empty()
+    assert decode_asset(v[0..80],ids,1).indices.is_empty()
+    ids[4] = 255
+    ids[5] = 255
+    assert decode_asset(v,ids,1).indices.is_empty()
+}

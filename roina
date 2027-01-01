@@ -51,6 +51,7 @@ def manifest(folder):
             raise ValueError("Unknown modules: " + ", ".join(sorted(missing)))
         if "vmesh" in selected and "clusterlod" not in selected:
             raise ValueError("vmesh also needs clusterlod")
+        blood.model_options(config)
         if not any(folder.glob("*.blood")):
             raise ValueError("No Blood source files in project")
     except ValueError as exc:
@@ -58,19 +59,25 @@ def manifest(folder):
     return config
 
 
-def create(samples, name, title):
+def create(samples, name, title, model=None):
     if name in blood.ATLAS:
         raise ValueError(f"Reserved Atlas build name: {name}")
-    template = samples / "relay"
+    template = samples / ("prism" if model else "relay")
+    payload = blood.model_bytes(model) if model else None
     config = manifest(template)
     check_title(title)
     config["title"] = title
+    if payload is not None:
+        config["model"] = "model.obj"
+        config["cluster_triangles"] = 128
     dest = samples / name
     # Reserve the name exclusively, even for an empty or linked directory.
     dest.mkdir()
     try:
         for source in template.glob("*.blood"):
             shutil.copyfile(source, dest / source.name)
+        if payload is not None:
+            (dest / "model.obj").write_bytes(payload)
         (dest / "game.json").write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n",
                                         encoding="utf-8")
     except OSError:
@@ -99,7 +106,8 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="roina", description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("modules", help="list available game.json module names")
-    new = commands.add_parser("new", help="create a playable project from Relay")
+    new = commands.add_parser("new", help="create a project from Relay or Prism")
+    new.add_argument("--model", type=Path, help="copy an OBJ and start a Prism viewer project")
     new.add_argument("--title", help="HTML title (default: project name)")
     test = commands.add_parser("test", help="check, lint and run native Blood tests")
     run = commands.add_parser("run", help="build and launch the desktop game")
@@ -116,7 +124,7 @@ def main(argv):
     check_name(name)
     samples = ROOT / "native/samples"
     if args.action == "new":
-        create(samples, name, name if args.title is None else args.title)
+        create(samples, name, name if args.title is None else args.title, args.model)
         return
     manifest(samples / ("atlas" if name in blood.ATLAS else name))
     if args.action == "run":
