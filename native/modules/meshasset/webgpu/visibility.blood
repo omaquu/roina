@@ -21,6 +21,102 @@ struct Draw {
 @group(0) @binding(4) var<storage, read> source: array<u32>;
 @group(0) @binding(5) var<storage, read_write> compact: array<u32>;
 
+// Match the GL 4.3 layout. The prefix contains nine consecutive mip
+// levels. The immutable local AABBs start immediately after the prefix.
+@group(0) @binding(6) var<storage, read_write> bank: array<f32>;
+const widths = array<u32,9>(161u,81u,41u,21u,11u,6u,3u,2u,1u);
+const offsets = array<u32,9>(0u,14651u,18377u,19320u,19572u,19638u,19656u,19662u,19664u);
+
+@compute @workgroup_size(128)
+fn buildDepth(@builtin(num_workgroups) groups: vec3u, @builtin(workgroup_id) col: vec3u,
+              @builtin(local_invocation_index) y: u32) {
+    let x = col.x;
+    var level = 0u;
+    while level < 8u && widths[level] != groups.x { level++; }
+    let h = (90u >> level) + 1u;
+    if y >= h { return; }
+    let dst = offsets[level] + y*widths[level] + x;
+    if level == 0u {
+        let center = (vec2f(f32(x), f32(y))*2.0 + 1.0) / vec2f(161.0,91.0) - 1.0;
+        var inside = true;
+        for (var i = 0u; i < 4u; i++) {
+            inside = inside && dot(draw.cover[i].xy,center) > draw.cover[i].z;
+        }
+        bank[dst] = select(1.0,draw.cover[4].x,inside);
+        return;
+    }
+    let w = widths[level-1u];
+    let prev = offsets[level-1u] + 2u*(y*w+x);
+    var z = bank[prev];
+    if 2u*x+1u < w { z = max(z,bank[prev+1u]); }
+    if 2u*y+1u < (90u >> (level-1u))+1u {
+        z = max(z,bank[prev+w]);
+        if 2u*x+1u < w { z = max(z,bank[prev+w+1u]); }
+    }
+    bank[dst] = z;
+}
+
+// A partially overlapping parent may include a gap outside the object.
+// Go finer in that case, stopping immediately on a fully-contained hole.
+fn behindDepth(lo: vec2u, hi: vec2u, nearest: f32) -> bool {
+    for (var level = 8; level >= 0; level--) {
+        let scale = 1u << u32(level);
+        let a = lo / scale;
+        let b = hi / scale;
+        var proven = true;
+        for (var y = a.y; y <= b.y && proven; y++) {
+            for (var x = a.x; x <= b.x; x++) {
+                if bank[offsets[level]+y*widths[level]+x] < nearest { continue; }
+                let tile = vec2u(x,y)*scale;
+                if all(tile >= lo) && all(tile+scale-1u <= hi) { return false; }
+                proven = false;
+                break;
+            }
+        }
+        if proven { return true; }
+    }
+    return false;
+}
+
+fn hiddenBox(leaf: u32) -> bool {
+    let base = 19665u + 6u*leaf;
+    var lo = draw.model[3].xyz;
+    var hi = lo;
+    var mag = 1.0 + abs(lo);
+    for (var k = 0u; k < 3u; k++) {
+        let a = draw.model[k].xyz * bank[base+k];
+        let b = draw.model[k].xyz * bank[base+k+3u];
+        lo += min(a,b);
+        hi += max(a,b);
+        mag += max(abs(a),abs(b));
+    }
+    lo -= 0.0000025*mag;
+    hi += 0.0000025*mag;
+    var l = vec2f(1.0);
+    var r = vec2f(-1.0);
+    var nearest = 1.0;
+    for (var i = 0u; i < 8u; i++) {
+        let p = select(lo,hi,(vec3u(i)&vec3u(1u,2u,4u))!=vec3u(0u));
+        if !all(abs(p)<=vec3f(1e8)) { return false; }
+        let c = vp*vec4f(p,1.0);
+        let bound = abs(vp[0]*p.x)+abs(vp[1]*p.y)+abs(vp[2]*p.z)+abs(vp[3]);
+        let m = max(max(bound.x,bound.y),max(bound.z,bound.w));
+        if !(c.w > 0.00001 && m <= 1e37) { return false; }
+        let ndc = c.xyz / c.w;
+        let pad = 0.0000025*(1.0 + m/c.w)*(1.0 + max(abs(ndc.x),abs(ndc.y)));
+        if !(pad < 0.005 && ndc.z > pad && ndc.z < 1.0-pad) { return false; }
+        l = min(l,ndc.xy-(pad+0.003));
+        r = max(r,ndc.xy+(pad+0.003));
+        nearest = min(nearest,ndc.z-pad);
+    }
+    l = max(l,vec2f(-1.0));
+    r = min(r,vec2f(1.0));
+    if any(l >= r) { return false; }
+    let a = vec2u((l+1.0)*vec2f(80.5,45.5));
+    let b = min(vec2u((r+1.0)*vec2f(80.5,45.5)),vec2u(160u,90u));
+    return all(a <= b) && behindDepth(a,b,nearest-2.0/65535.0);
+}
+
 fn outside(plane: vec4f, sphere: vec4f, epsilon: f32) -> bool {
     return dot(plane, vec4f(sphere.xyz, 1.0)) < -sphere.w * length(plane.xyz) - epsilon;
 }
@@ -59,7 +155,9 @@ fn selectClusters(@builtin(local_invocation_index) i: u32) {
     var count = 0u;
     if i < arrayLength(&clusters) {
         let c = clusters[i];
-        if draw.bypass == 1u || visible(c.sphere) { count = c.span.y; }
+        if draw.bypass == 1u || visible(c.sphere) {
+            if draw.bypass != 3u || !hiddenBox(i) { count = c.span.y; }
+        }
     }
     prefix[i] = count;
     workgroupBarrier();

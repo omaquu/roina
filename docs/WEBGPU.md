@@ -1,5 +1,7 @@
 # GPU mesh rendering · R-033 and R-035
 
+See [R-024](GPU-HIZ.md) for the optional depth hierarchy ahead of selection and gather in the paged Quarry build. The two-dispatch resident path below remains available.
+
 Build `./roina build prism html`, open `dist-web/prism.html`, press **Esc** and choose **Try WebGPU**. You can also append `?webgpu` to the file URL. Press Esc to see the active backend and switch back. Zoom with W/S, orbit with A/D, compare **CULL** and **ALL** with C and reset with R. The HUD shows the number of clusters in the asset.
 
 The same choice is available to [OBJ projects](MESH-ASSETS.md) using meshasset and pbr. WebGL 2 remains the default. WebGPU requires a browser and origin that expose it. The game works offline in supported browsers. If setup fails, the adapter falls back to WebGL 2 and reports that in the menu. A device lost during play stops the game and offers restart or WebGL 2.

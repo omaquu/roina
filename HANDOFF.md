@@ -1,31 +1,32 @@
 # Roina · Blood engine handoff
 
-**R-023 · 2027-01-01** · Continue on feature/r-023-blood-hiz until merged. [#25](https://github.com/omaquu/roina/pull/25), [#26](https://github.com/omaquu/roina/pull/26) and [#27](https://github.com/omaquu/roina/pull/27) merged into develop in order, ending at f2cd0ec. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
+**R-024 · 2027-01-01** · Continue on feature/r-024-blood-gpu-hiz until merged. [#28](https://github.com/omaquu/roina/pull/28) landed in develop at 72b0a6f. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
 
-## Next task: R-024 — GPU-driven visibility
+## Next task: R-025 — deeper virtual mesh cuts
 
-Use the [Blood Hi-Z reference](docs/HIZ.md) and [Quarry](docs/QUARRY-HIZ.md) controls to extend indirect cluster selection on desktop compute and offline WebGPU. Keep the CPU implementation and device fallback. Start with the same opaque panel, boxes and depth convention. Keep route progression independent of all visibility decisions.
+Extend the [paged model](docs/MESH-PAGES.md) beyond two levels. Start with a bounded parent/child hierarchy and persistent coarse fallback for a single imported asset. Keep the new [GPU and CPU depth comparisons](docs/GPU-HIZ.md) and make sure the active bounds include all descendant geometry.
 
 ## Acceptance
 
-- Compare per-frame submissions and colour against the frustum-only and CPU variants. Include holes, depth ties, odd sizes, camera jumps, missing fine pages and a lost graphics context. Keep any uncertain draws.
-- Keep GPU results on the device during gameplay. Restrict buffer and pixel readbacks to verification. Record depth memory, compaction, CPU submit and available GPU timings separately for open and occluded views.
-- Preserve the [Ridge checks](docs/ATLAS.md#compare-the-two-exports), [Patrol](docs/PATROL.md) route digests, the original analytic Quarry, resident Prism and both [Frontier recordings](docs/FRONTIER-QA.md). Retain the single-file export.
+- Prove complete nonoverlapping coverage and crack-free boundaries across mixed LODs. A missing, corrupt or delayed page must preserve a resident fallback and leave unrelated slots intact.
+- Compare visible pixels and actual gathered indices against the CPU cut on the same recorded inputs. Include camera jumps, depth ties and a lost graphics device. Publish resident bytes, transfers and timings separately.
+- Retain the single-file export, desktop and browser CPU paths, regular Quarry, resident Prism, Ridge Pass and both [Frontier recordings](docs/FRONTIER-QA.md). Keep NPC movement independent of draw selection.
 
 ## Verified
 
-Blood 0.0.28 check and lint passed for Patrol, Quarry Hi-Z and Ridge Hi-Z with 26, 30 and 37 tests respectively. Linux self-tests, desktop cold RGB comparisons and recorded traces passed. Offline Chromium matched all 96 colour frames per pair and Ridge texture feedback, including delayed terrain. Patrol and Quarry saved 651,880 and 19,194 submitted triangles over their routes. The marked courier moved behind the stall, returned at the overhead cut and arrived at tick 80. A separate live keyboard run reached the same goal outside the camera and found it again at tick 160. The [77-call catalog](docs/BLOOD.md#call-a-module-from-an-agent) includes routes and hiz.
+Blood 0.0.28 check and lint passed on both experimental Quarry clients with 31 tests each. GL 4.3 matched CPU RGB and every ordered index across 96 frames with and without fine pages. WebGPU matched 96 presented frames against the frustum-only build and 298,254 compacted indices against desktop. The browser check validated all 45 active depth chains, odd edges, isolated holes, depth ties, camera changes, device loss, restart and missing-adapter fallback. The forced GL 3.3 fallback passed.
 
 ## Limitations
 
-This is a per-view CPU proof for known opaque geometry. The opt-in passes can increase tail frame times. Timings use software rendering. Physical GPU playtesting and release sign-off remain open. The waypoint sampler handles authored paths and waits. Dynamic pathfinding, collision avoidance and event catch-up in unloaded regions remain game responsibilities.
+This GPU pass tests the known opaque shutter in the paged path. The current schedule adds nine compute dispatches to active views. Profiling also computes the CPU cut as an independent reference. The numbers are from software rendering. General scene depth, GPU traversal of deeper LOD trees, physical device performance and release sign-off remain open.
 
 ## Rollback
 
-Build patrol-control, quarry-hiz-control or atlas-ridge-control for plain frustum selection. Keep the existing quarry and atlas-ridge builds for analytic occlusion. The routes module works independently. Return to the develop tree at f2cd0ec to omit R-023.
+Omit ROINA_GPU and the webgpu option to use the CPU hierarchy. Choose quarry-hiz-control for the frustum-only experiment or quarry for the original analytic classifier. Return to the develop tree at 72b0a6f to omit R-024.
 
 ## History of SDK work
 
+- **R-023** adds [Blood Hi-Z](docs/HIZ.md) and [Patrol](docs/PATROL.md) routes in [#28](https://github.com/omaquu/roina/pull/28). All 97 couriers retained their route digests. The marked courier arrived offscreen at tick 80 and reappeared at its goal. The 96-frame comparisons saved 651,880 Patrol and 19,194 Quarry triangles.
 - **R-022** adds [Frontier](docs/FRONTIER.md) and [population](docs/POPULATION.md) in [#27](https://github.com/omaquu/roina/pull/27). Both policies passed 51 tests and two 96-frame recordings on desktop and offline Chromium with and without workers. The moving region tracks up to 144 nearby wisps with a 512-entry session journal. Use frontier for fixed dispatch.
 - **R-039** adds [adaptive dispatch](docs/DISPATCH.md), [spatial queries](docs/SPATIAL.md) and [dynamic PBR lights](docs/LIGHTING.md) in [#26](https://github.com/omaquu/roina/pull/26). All 18 dispatch traces matched settled geometry and gameplay. Crowd tested 400 of 4096 centres and retained 90 on frame one. Crowd and Lantern matched for 96 frames on desktop and offline Chromium. Lighting supports four point lights plus sun and eleven sphere or box proxies. Redirect JSONL files inside the Xvfb shell.
 - **R-038** adds [Bloodlathe](docs/BLOODLATHE.md) in [#25](https://github.com/omaquu/roina/pull/25). Shoal passed 22 Blood tests. The fish, walking fox and 65-joint mannequin each passed 96 offline replay frames, including float32 scale rounding on the latter two rigs. The eight upstream authoring schemas were exercised. Complete image-to-model generation remains untested.

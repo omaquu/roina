@@ -74,7 +74,7 @@ pub fn upload_pages(first: i32) -> bool needs { Host } {
     let v = std.enc.base64_decode_vec(std.bytes.of_str(vertex_data()),.Standard) ?? []
     let e = std.enc.base64_decode_vec(std.bytes.of_str(coarse_data()),.Standard) ?? []
     let bank = decode_asset(v,e,ends[ends.len()-1])
-    !bank.indices.is_empty() && upload_reserved(first,bank,ends,6144)
+    !bank.indices.is_empty() && upload_reserved(first,bank,ends,6144) && upload_depth_bank()
 }
 
 @derive(Copy)
@@ -173,14 +173,26 @@ pub fn draw_pages(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
         if Host.detail_records(records[0..8*n]) != 1 { return false }
         c.synced = true
     }
+    let usable = front && height>=48 && camera[7]*height.to_f64()>=48.0
     if gpu {
-        if Host.gpu_draw(first,model,if analytic { 2 } else { 0 },p) != 1 { return false }
+        let before = clock_if(profile)
+        let active = PAGE_HIZ && usable && depth_packet(wall,out[..16],mut p)
+        let mode = if active { 3i32 } else if analytic { 2 } else { 0 }
+        if Host.gpu_draw(first,model,mode,p) != 1 { return false }
         if profile == 0 { return true }
+        if PAGE_EXPERIMENT {
+            let submit_us = us(Host.now()-before)
+            let bytes = if active { 78660i32 } else { 0 }
+            let levels = if active { 9i32 } else { 0 }
+            let reserved = if PAGE_HIZ { 78660+24*n.to_i32() } else { 0 }
+            Host.trace("{\"type\":\"gpu_hiz\",\"active\":$active,\"bytes\":$bytes,\"levels\":$levels,\"reserved\":$reserved,\"capacity\":196608,\"submit_us\":$submit_us}")
+        }
     }
+    // A profiled run computes an independent CPU reference below.
+    // Its result never controls device compaction or the indirect draw.
     // Visibility cannot change prefetch priorities, cache residency or
     // per-cluster LOD. Compare against exactly the same active page cut.
     let rejected: [u8;128] = [0;128]
-    let usable = front && !gpu && height>=48 && camera[7]*height.to_f64()>=48.0
     if PAGE_EXPERIMENT {
         rejected = page_hiz(wall,usable,out[..stop],model,c.active,coarse,full,profile)
     }

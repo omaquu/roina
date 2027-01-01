@@ -81,12 +81,17 @@ priv fn cross(a:Point,b:Point,c:Point) -> f64 {
     (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
 }
 
-// Submit three vertices or an ordered convex quad. The caller guarantees
-// continuous opaque coverage (both triangles for a quad) in this draw.
-// Each cell needs a *single* complete witness. Never join partial coverage.
-pub fn cover(mut h:Pyramid,polygon:[[f64;3]]) {
+priv struct Footprint {
+    left:i32 = 0, right:i32 = 0, bottom:i32 = 0, top:i32 = 0
+    far:f64 = 1.0
+    edges:[[f64;3];4] = [[0.0;3];4]
+}
+
+// Compute the same inward half spaces for the CPU rasterizer and
+// the optional GPU upload. No depth storage or per-cell work here.
+priv fn footprint(matrix:[f64],w:i32,d:i32,polygon:[[f64;3]]) -> Footprint {
     let n = polygon.len()
-    if h.sealed || h.levels==0 || (n!=3 && n!=4) { return }
+    if n!=3 && n!=4 { return Footprint {} }
     let p:[Point;4] = [Point {};4]
     let x0 = 1.0f64
     let y0 = 1.0f64
@@ -95,8 +100,8 @@ pub fn cover(mut h:Pyramid,polygon:[[f64;3]]) {
     let far = 0.0f64
     let margin = 0.0f64
     for i in 0u64..n {
-        let a = project(h.matrix,polygon[i])
-        if a.error>=1.0 { return }
+        let a = project(matrix,polygon[i])
+        if a.error>=1.0 { return Footprint {} }
         p[i] = a
         x0 = std.f64.min(x0,a.x)
         x1 = std.f64.max(x1,a.x)
@@ -109,9 +114,7 @@ pub fn cover(mut h:Pyramid,polygon:[[f64;3]]) {
     y0 = std.f64.max(y0,-1.0)
     x1 = std.f64.min(x1,1.0)
     y1 = std.f64.min(y1,1.0)
-    if x0>=x1 || y0>=y1 { return }
-    let w = h.width[0]
-    let d = h.height[0]
+    if x0>=x1 || y0>=y1 { return Footprint {} }
     let half_x = 1.0/w.to_f64()
     let half_y = 1.0/d.to_f64()
     let left = ((x0+1.0)*0.5*w.to_f64()).to_i32()
@@ -123,24 +126,38 @@ pub fn cover(mut h:Pyramid,polygon:[[f64;3]]) {
     for i in 0u64..n {
         let a = p[i]
         let b = p[(i+1)%n]
-        if sign*cross(a,b,p[(i+2)%n])<=0.0000000001 { return }
+        if sign*cross(a,b,p[(i+2)%n])<=0.0000000001 { return Footprint {} }
         let nx = sign*(a.y-b.y)
         let ny = sign*(b.x-a.x)
         // Minimum edge function over the entire expanded tile.
         let pad = std.f64.abs(nx)*(half_x+margin)+std.f64.abs(ny)*(half_y+margin)
         edges[i] = [nx,ny,nx*a.x+ny*a.y+pad]
     }
-    for row in bottom..top {
+    Footprint {left,right,bottom,top,far,edges}
+}
+
+// Submit three vertices or an ordered convex quad. The caller guarantees
+// continuous opaque coverage (both triangles for a quad) in this draw.
+// Each cell needs a *single* complete witness. Never join partial coverage.
+pub fn cover(mut h:Pyramid,polygon:[[f64;3]]) {
+    if h.sealed || h.levels==0 { return }
+    let w = h.width[0]
+    let d = h.height[0]
+    let half_x = 1.0/w.to_f64()
+    let half_y = 1.0/d.to_f64()
+    let face = footprint(h.matrix,w,d,polygon)
+    let n = polygon.len()
+    for row in face.bottom..face.top {
         let y = (2.0*row.to_f64()+1.0)*half_y-1.0
-        for col in left..right {
+        for col in face.left..face.right {
             let at = (row*w+col).to_u64()
-            if h.z[at]<=far.to_f32() { continue }
+            if h.z[at]<=face.far.to_f32() { continue }
             let x = (2.0*col.to_f64()+1.0)*half_x-1.0
             let inside = for i in 0u64..n {
-                let edge = edges[i]
+                let edge = face.edges[i]
                 if x*edge[0]+y*edge[1]<=edge[2] { break false }
             } else { true }
-            if inside { h.z[at] = far.to_f32() }
+            if inside { h.z[at] = face.far.to_f32() }
         }
     }
 }

@@ -21,6 +21,96 @@ layout(std430, binding = 1) buffer Arguments { uint args[]; };
 layout(std430, binding = 2) readonly buffer Indices { uint source[]; };
 layout(std430, binding = 3) writeonly buffer Visible { uint compacted[]; };
 
+// The last 6 words per leaf are immutable local-space bounds, shared by
+// both LODs. Every depth cell is overwritten on every active draw.
+layout(std430, binding = 4) buffer DepthBank { float bank[]; };
+const uint widths[9] = uint[9](161u,81u,41u,21u,11u,6u,3u,2u,1u);
+const uint offsets[9] = uint[9](0u,14651u,18377u,19320u,19572u,19638u,19656u,19662u,19664u);
+
+void buildDepth(uint x, uint y) {
+    uint level = 0u;
+    while (level < 8u && widths[level] != gl_NumWorkGroups.x) ++level;
+    uint h = (90u >> level) + 1u;
+    if (y >= h) return;
+    uint dst = offsets[level] + y*widths[level] + x;
+    if (level == 0u) {
+        vec2 center = (vec2(x,y)*2.0 + 1.0) / vec2(161.0,91.0) - 1.0;
+        bool inside = true;
+        for (int i = 0; i < 4; ++i) {
+            inside = inside && dot(cover[i].xy,center) > cover[i].z;
+        }
+        bank[dst] = inside ? cover[4].x : 1.0;
+        return;
+    }
+    uint w = widths[level-1u];
+    uint prev = offsets[level-1u] + 2u*(y*w+x);
+    float z = bank[prev];
+    if (2u*x+1u < w) z = max(z,bank[prev+1u]);
+    if (2u*y+1u < (90u >> (level-1u))+1u) {
+        z = max(z,bank[prev+w]);
+        if (2u*x+1u < w) z = max(z,bank[prev+w+1u]);
+    }
+    bank[dst] = z;
+}
+
+// Descend if a boundary tile includes a hole outside the requested
+// rectangle. A hole wholly inside it already proves we must draw.
+bool behindDepth(uvec2 lo, uvec2 hi, float nearest) {
+    for (int level = 8; level >= 0; --level) {
+        uint scale = 1u << uint(level);
+        uvec2 a = lo / scale;
+        uvec2 b = hi / scale;
+        bool proven = true;
+        for (uint y = a.y; y <= b.y && proven; ++y) {
+            for (uint x = a.x; x <= b.x; ++x) {
+                if (bank[offsets[level]+y*widths[level]+x] < nearest) continue;
+                uvec2 tile = uvec2(x,y)*scale;
+                if (all(greaterThanEqual(tile,lo)) && all(lessThanEqual(tile+scale-1u,hi))) return false;
+                proven = false;
+                break;
+            }
+        }
+        if (proven) return true;
+    }
+    return false;
+}
+
+bool hiddenBox(uint leaf) {
+    uint base = 19665u + 6u*leaf;
+    vec3 lo = model[3].xyz, hi = lo, mag = 1.0 + abs(lo);
+    for (uint k = 0u; k < 3u; ++k) {
+        vec3 a = model[k].xyz * bank[base+k];
+        vec3 b = model[k].xyz * bank[base+k+3u];
+        lo += min(a,b);
+        hi += max(a,b);
+        mag += max(abs(a),abs(b));
+    }
+    lo -= 0.0000025*mag;
+    hi += 0.0000025*mag;
+    vec2 l = vec2(1.0), r = vec2(-1.0);
+    float nearest = 1.0;
+    for (uint i = 0u; i < 8u; ++i) {
+        vec3 p = mix(lo,hi,notEqual(uvec3(i)&uvec3(1u,2u,4u),uvec3(0u)));
+        if (!all(lessThanEqual(abs(p),vec3(1e8)))) return false;
+        vec4 c = vp*vec4(p,1.0);
+        vec4 bound = abs(vp[0]*p.x)+abs(vp[1]*p.y)+abs(vp[2]*p.z)+abs(vp[3]);
+        float m = max(max(bound.x,bound.y),max(bound.z,bound.w));
+        if (!(c.w > 0.00001 && m <= 1e37)) return false;
+        vec3 ndc = c.xyz / c.w;
+        float pad = 0.0000025*(1.0 + m/c.w)*(1.0 + max(abs(ndc.x),abs(ndc.y)));
+        if (!(pad < 0.005 && ndc.z > pad && ndc.z < 1.0-pad)) return false;
+        l = min(l,ndc.xy-(pad+0.003));
+        r = max(r,ndc.xy+(pad+0.003));
+        nearest = min(nearest,ndc.z-pad);
+    }
+    l = max(l,vec2(-1.0));
+    r = min(r,vec2(1.0));
+    if (any(greaterThanEqual(l,r))) return false;
+    uvec2 a = uvec2((l+1.0)*vec2(80.5,45.5));
+    uvec2 b = min(uvec2((r+1.0)*vec2(80.5,45.5)),uvec2(160u,90u));
+    return all(lessThanEqual(a,b)) && behindDepth(a,b,nearest-2.0/65535.0);
+}
+
 bool outside(vec4 plane, vec4 sphere, float epsilon) {
     return dot(plane, vec4(sphere.xyz, 1.0)) < -sphere.w * length(plane.xyz) - epsilon;
 }
@@ -57,11 +147,17 @@ shared uint prefix[128];
 
 void main() {
     uint i = gl_LocalInvocationIndex;
+    if (phase == 2) {
+        buildDepth(gl_WorkGroupID.x,i);
+        return;
+    }
     if (phase == 0) {
         uint count = 0u;
         if (i < uint(clusters.length())) {
             Cluster c = clusters[i];
-            if (bypass == 1 || visible(c.sphere)) count = c.span.y;
+            if (bypass == 1 || visible(c.sphere)) {
+                if (bypass != 3 || !hiddenBox(i)) count = c.span.y;
+            }
         }
         prefix[i] = count;
         barrier();
