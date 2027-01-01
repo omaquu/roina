@@ -8,6 +8,13 @@ const games = new Map(
   Object.entries(modules).map(([path, C]) => [path.split("/")[2], C]),
 );
 try {
+  if (
+    import.meta.env.MODE === "forge" &&
+    new URLSearchParams(location.search).get("forge") !== "0"
+  ) {
+    const { default: ForgeDune } = await import("roina:dune");
+    games.set("dune", ForgeDune);
+  }
   new CoreEngine(games);
 } catch (err) {
   const box = document.querySelector("#error");

@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
+import { verifyCourierPin } from "./tools/forge-pin.mjs";
 import { readFileSync } from "node:fs";
 // The downloadable HTML travels on its own, so keep dependency notices inside it.
 const notices = [
@@ -29,12 +30,25 @@ const licensePlugin = {
     );
   },
 };
-export default defineConfig(({ mode }) => ({
-  base: "./",
-  plugins: [licensePlugin, viteSingleFile()],
-  build: {
-    target: "es2022",
-    assetsInlineLimit: 10000000,
-    ...(mode === "atelier" ? { rollupOptions: { input: "atelier.html" } } : {}),
-  },
-}));
+export default defineConfig(({ mode }) => {
+  if (mode === "forge" || mode === "atelier") verifyCourierPin();
+  return {
+    base: "./",
+    // The dev server resolves imports before testing MODE. Even a removed
+    // courier package must leave the stock entry resolvable.
+    resolve: {
+      alias: {
+        "roina:dune":
+          mode === "forge" ? "/src/forge/dune.js" : "/src/games/dune/index.js",
+      },
+    },
+    plugins: [licensePlugin, viteSingleFile()],
+    build: {
+      target: "es2022",
+      assetsInlineLimit: 10000000,
+      ...(mode === "atelier"
+        ? { rollupOptions: { input: "atelier.html" } }
+        : {}),
+    },
+  };
+});

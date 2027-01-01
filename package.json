@@ -8,6 +8,8 @@
   "build": "vite build",
   "build:dune": "vite build --mode dune --outDir dist-dune",
   "build:atelier": "vite build --mode atelier --outDir dist-atelier",
+  "build:forge": "vite build --mode forge --outDir dist-forge",
+  "qa:forge": "node tools/qa-forge.mjs",
   "qa:atelier": "node tools/qa-atelier.mjs",
   "preview": "vite preview",
   "test": "node --test tests/*.test.js",

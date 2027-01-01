@@ -3,7 +3,7 @@
 **Resume from another computer**
 
 ```sh
-git clone --branch feature/r-007-anime-atelier https://github.com/omaquu/roina.git
+git clone --branch feature/r-007-forge-courier https://github.com/omaquu/roina.git
 cd roina
 npm ci
 npm run build:atelier
@@ -17,6 +17,10 @@ Open `dist-atelier/atelier.html` directly, or serve this file alone on a static 
 ## Use the editor
 
 The controls are in Finnish. Pick **Aila**, **Otso** or **Säde**. Drag the actor or turn the wheel; camera buttons show the body, portrait, side and back. **Kierto** toggles automatic rotation. Edit height, build, head and eye scale, three cuts, hair and coat length and five colours. Try **Kävely** (walk) and **Juoksu** (run), pause on a pose with **Pysäytä**. The actor is always dressed. **Tallenna JSON** is the editable source of truth; load it with **Avaa JSON**. JSON input is limited to 8 KiB and validated before replacement. **PNG** saves a transparent view. **Vie GLB** captures a static mesh pose with standard materials, not the live animator or the cel shader. Keep the JSON too.
+
+## Play the character
+
+Use [Forge for Dune Pilgrimage](FORGE.md) to load the saved recipe into the game. The editor and game use the same actor factory, colours and schema. The optional third and fourth arguments of `actor.pose(seconds, pace, phaseRadians, bankRadians)` let a game synchronize steps and fit the soles to a cross slope. The editor keeps its original cadence and level floor.
 
 ## GLB appearance
 

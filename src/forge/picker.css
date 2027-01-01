@@ -1,0 +1,122 @@
+.duneHud #forgeOpen {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 6px;
+  background: var(--night);
+  border: 1px solid #fff3;
+  color: var(--teal);
+}
+#forgeOpen svg {
+  width: 17px;
+  height: 17px;
+}
+#forgeOpen .forgeName {
+  color: white;
+  max-width: 13ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.duneHud #forgeOpen:hover {
+  border-color: var(--teal);
+}
+@container (max-width:640px) {
+  .duneCompass:has(#forgeOpen) {
+    max-width: calc(100% - 2 * var(--gutter));
+  }
+  .duneCompass:has(#forgeOpen) small {
+    white-space: normal;
+  }
+  .duneHud #forgeOpen {
+    position: static;
+    flex-shrink: 0;
+    padding: 8px 6px;
+    gap: 4px;
+  }
+  #forgeOpen .forgeName {
+    display: none;
+  }
+}
+@container (max-width:380px) {
+  #forgeOpen span {
+    display: none;
+  }
+}
+#forgePicker {
+  padding: 15px;
+  margin-bottom: 10px;
+  background: #102731;
+  border: 1px solid #8ae6ce44;
+  border-radius: 7px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+#forgePicker .forgeHeading,
+.forgePresets,
+.forgeFiles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#forgePicker .forgeHeading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.forgeHeading b {
+  font: 700 23px/1.1 var(--display);
+  overflow-wrap: anywhere;
+}
+.forgeHeading small {
+  color: #8ae6ce;
+  font-size: 12px;
+}
+#menu #forgePicker button {
+  flex: 1;
+  gap: 6px;
+  min-height: 38px;
+  font-size: 12px;
+}
+#menu #forgePicker button:disabled {
+  opacity: 0.45;
+  cursor: default;
+  color: inherit;
+}
+#menu #forgePicker button[aria-pressed="true"] {
+  border-color: var(--dye);
+  background: #ffffff10;
+}
+.forgePresets button::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: var(--dye);
+  border-radius: 50%;
+}
+#menu #forgeLoad {
+  color: #8ae6ce;
+  border-color: #8ae6ce77;
+}
+#forgePicker output {
+  display: block;
+  margin-top: 10px;
+  color: #b8ced5;
+  font:
+    13px/1.4 Arial,
+    sans-serif;
+}
+#forgePicker output[data-error="true"] {
+  color: #ffb299;
+}
+@media (max-width: 440px), (max-height: 650px) {
+  #menu:has(#forgePicker) {
+    padding: 16px;
+  }
+  #forgePicker {
+    padding: 10px;
+  }
+}

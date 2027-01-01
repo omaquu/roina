@@ -116,7 +116,11 @@ Each new consumer can import the numerical layer without Three.js, borrow a comp
 
 ## R-007A · procedural avatar editor
 
-[Anime Atelier](ATELIER.md) is a separate build, not a game dependency. The optional [Blood loft ABI](../engine/anime/anime.blood) produces positions from typed rings. Schema-1 recipes, a Three.js adapter, custom face shader and procedural poses belong to the consumer layer. Do not import the editor into a game. A game adapter and removable Forge packaging are next.
+[Anime Atelier](ATELIER.md) is a separate build, not a game dependency. The optional [Blood loft ABI](../engine/anime/anime.blood) produces positions from typed rings. Schema-1 recipes, a Three.js adapter, custom face shader and procedural poses belong to the consumer layer. Do not import the editor into a game.
+
+## R-007B · Forge courier 1.0.0
+
+The [Forge build](FORGE.md) adds one optional consumer of the same Blood lofts in Dune. The [host](../tools/forge-pin.mjs) pins the manifest and kernel separately. The game supplies the actor's parent transform, a contact frame in metres and the phase of the walking cycle in radians. A courier owns its materials and geometry until replacement, restore or scene exit. The ordinary hub can be built with the module physically absent. This is the first module contract. A general game SDK remains future work.
 
 ## Earlier browser roadmap
 
@@ -124,7 +128,6 @@ The R-008 implementation uses direct GL on both targets. [The current engine han
 
 | Order | Scope | Exit test |
 |---|---|---|
-| R-007 | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
 | R-008 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
 | R-009 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |
 | Later | Native jobs, renderer, desktop/Steam, mobile packaging | Real devices and independent build tests per target; retain portable HTML |

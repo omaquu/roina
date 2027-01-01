@@ -24,6 +24,8 @@ npm run verify
 
 **[Anime Atelier](docs/ATELIER.md)** — `npm run build:atelier`, then open `dist-atelier/atelier.html`. A standalone procedural 3D character editor with Blood lofting, a Finnish interface and editable JSON. `npm run qa:atelier` tests the packaged file. The editor is not bundled into the game hub.
 
+**[Play your Atelier character in Dune](docs/FORGE.md)** — Run `npm run build:forge` and open `dist-forge/index.html`. Choose **Hahmo → Tuo JSON** to load an editor recipe, or try a preset. Use **Palauta** to restore the surveyor. The standard hub remains independent.
+
 **Verify the playable tests:** `npm run qa:lab` runs the full offline tour on real controls, `npm run qa:lab -- --tour-only --js` exercises the JS alternative, and `npm run qa:lab-layout` checks both languages. Read [the test catalog](docs/LAB.md) for all 20 pass conditions and [Trial API 1](engine/lab/README.md) to add another. Press backquote for the [rolling frame meter](engine/pacing/README.md) and actual backends. Append `?lab=0` to disable the test layer without changing the game rules.
 
 **Measure streaming in the browser:** after `npm run verify`, run `npm run bench:stream` with other GPU workloads closed. This replays a real BlockCraft input sequence in the built offline game. It compares synchronous JS, one and four Blood workers, and four JS workers. See [R-002: measurements and interpretation](docs/STREAMING.md). The Node-only `bench:voxel` measures a different workload.

@@ -89,22 +89,24 @@ Return to R-011 at 6fc5f88. Set BLOOD_THREADS=1 for the desktop serial reference
 
 # Roina Engine · development handoff
 
-**Resume branch:** `feature/r-007-anime-atelier` · **Checkpoint:** Generation 2 / R-007A · **Updated:** 2026-12-30
+**Resume branch:** `feature/r-007-forge-courier` · **Checkpoint:** Generation 2 / R-007B · **Updated:** 2026-12-31
 
-Start with [AGENTS.md](AGENTS.md). The [technical notes](docs/GEN2.md) cover the ABI, optional compiler, benchmarks and longer roadmap. The live Pages site is not this branch.
+Start with [AGENTS.md](AGENTS.md) and [the technical notes](docs/GEN2.md). [Atelier PR #6](https://github.com/omaquu/roina/pull/6) landed on `develop` at `5bf3f44`. Resume this integration on the branch above until it lands. Build with `npm ci && npm run build:atelier && npm run build:forge`. Open the [Forge guide](docs/FORGE.md) for the controls, file locations, verification and removal check. Keep the new PR separate from the editor. Do not deploy.
 
-For remote continuation, check out `feature/r-007-anime-atelier`, read [Atelier](docs/ATELIER.md) and run `npm ci && npm run build:atelier`. Open `dist-atelier/atelier.html`. Run `npx playwright install chromium`, `npm run qa:atelier` and `npm run verify`. [Dune Pilgrimage](docs/DUNE.md) passed [CI](https://github.com/omaquu/roina/actions/runs/52778579021) and landed on `develop` as `8a3376b` ([PR #5](https://github.com/omaquu/roina/pull/5)). Its tree is identical to `dd22b2d`. Check the Atelier PR against develop before merging. After it lands, branch the next task from updated `origin/develop`. No force pushes, no `main` or Pages changes.
+## Next task: R-008 — ocean lab and Three.js bridge
 
-## Next task: R-007 — finish a reusable character module and second consumer
-
-Keep the editor independent. Add a version-pinned Forge manifest and one opt-in game adapter that accepts schema-1 JSON, instantiates the same character and allows the module to be disabled and physically removed. Preserve the existing game actor and saved games. Pin Blood, use original art only and never require files from the original workstation.
+Build one removable water preset in a standalone lab. Supply a CPU sampler and a Three.js surface driven by the same parameters and clock. Leave existing games, scheduler defaults and compiler pins unchanged.
 
 ## Acceptance
 
-- Import editor JSON into the second consumer. Verify matched geometry, eye and hair colours, gait and scale, malformed-file rejection, blocked WASM, unload and rollback. Exercise at least two consecutive swaps with no leaked draw resources. Keep the hub functional with the optional feature disabled.
-- Keep `npm run verify`, the 20-game tour, memory, subpath and GPU checks green. Before merging, review PR checks and rerun any verification not completed before the workstation was shut down. No deployment.
+- Compare sampled height and normals with the rendered waves over a fixed timeline, including pause and restart. Document units, numerical tolerances, device and visual checks. Demonstrate a floating object using the sampler. Keep any Rapier integration optional.
+- Verify offline operation, module removal and the standard hub. Run `npm run verify`, the 20-game tour, memory, subpath and GPU checks. Before merging R-007B check CI and rerun any outstanding checks in [Forge](docs/FORGE.md).
 
 ## Verified
+
+R-007B starts at `5bf3f44`. Node 24.24.0 passed 476 tests. The default HTML retained SHA-256 `470dbf7556fc824581a91fa7f236678d2f1cef2b534a9fd08855545f6a85fc0b` with and without the module directories. The stripped Vite dev entry also resolved. Chromium 158 with software WebGL imported the edited 1.81 m Merituuli from the offline editor with 52/52 Blood lofts. All 71,522 triangles, mesh buffer digest, scale, hair and eye colours matched. After repeated swaps, restoring the surveyor returned the test view to 45 geometries, 6 textures and 13 programs. A follow-up to `12a10f2` fits the soles to cross slopes and checks both edges of both boots across the three profiles. WebGPU required explicit Vulkan and SwiftShader launch flags here and matched all 10,976 voxel values. See the PR for final browser results.
+
+**Earlier baseline · R-007A**
 
 Atelier export update: `src/atelier/bake.js` saves facial ink inside the GLB, not only in the live renderer. Offline browser QA checked both painted eye regions in the embedded 1024² map, the PNG signature, JSON round trip and blocked WASM. A normal hub rebuild produced the same `470dbf7556fc824581a91fa7f236678d2f1cef2b534a9fd08855545f6a85fc0b` HTML as R-006. Final Atelier HTML SHA-256: `833a06e5717aee8a931ccd58ccf15b4a4ee37b51b289d65c979d9c2a1579b99c`.
 
@@ -163,13 +165,17 @@ R-002 starts at `develop` revision `d0463fb`. The [streaming lab](tools/stream/R
 
 ## Limitations
 
-R-007A uses Blood for section vertex positions, not the editor, shader, clothing details or pose logic. It has no skeletal export or in-game character replacement yet. GLB is a static pose with standard materials; keep the JSON for animated editing. Recheck GLB face appearance and wardrobe clearance before treating it as production output.
+R-007B changes the visible actor for one Dune session. The sand planner is unchanged and footsteps can diverge from the boot mesh on steep slopes and in reverse. This session uses software rendering. No hardware performance or native compiler claim.
+
+R-007A uses Blood for section vertex positions, not the editor, shader, clothing details or pose logic. It has no skeletal export. GLB is a static pose with standard materials; keep the JSON for animated editing. Recheck GLB face appearance and wardrobe clearance before treating it as production output.
 
 R-006 uses a sparse deformable height field, not individual physical grains. Press Shift at the crest; a late or interrupted attempt may need retry. No macro lens is required for the pass. Do not treat previous R-005 tour results as proof of the new build.
 
 Blood computes the voxel face mask, the sight grid and frame statistics. The grid models radius, not wall occlusion. JS builds columns and greedy quads; Three.js still renders. The pool is bounded, not a native work-stealing scheduler. A passed interaction does not certify a complete game or every renderer. The individual game HUDs still use their original English text. Test controls target a desktop keyboard and mouse. No standalone SDK, Rapier integration, ocean renderer, automatic upgrade bot, Steam or mobile export yet. CI does not establish hardware performance.
 
 ## Rollback
+
+R-007B: use **Palauta / Restore** in pause or reload with `?forge=0`. Rebuild the regular hub for a build without courier code. See [physical removal](docs/FORGE.md). The pre-integration revision is `5bf3f44`.
 
 Atelier: `?kernel=js` selects JS. The hub and Dune do not import the editor. Restore `dd22b2d` in a separate checkout if necessary; never reset the shared branch.
 
@@ -178,6 +184,8 @@ R-006: G toggles physical marks, V changes relief, `?kernel=js` forces the refer
 Use `?lab=0` for the full-size game viewport without the test layer, `?profile=0` to disable just the frame meter, or `?kernel=js` to select JS computation. `?game=block&jobs=0` selects synchronous terrain; `?game=block&jobs=4&kernel=js` uses JS workers. Remove `refill=1` for the standard scheduler. No save migration. To reproduce R-004, use a separate checkout at `c0779db` and rebuild. `12b03ef` is the older, pre-Blood hub. Do not reset a shared branch.
 
 ## History
+
+- **R-007B · 2026-12-31:** pinned Forge courier and optional Dune game adapter. Editor JSON import, gait synchronization, rollback and disposal. Next task is R-008.
 
 - **R-007A · 2026-12-30:** standalone anime creator, Blood lofting, procedural courier, Finnish editor, persistence and export. Next: versioned second consumer.
 
