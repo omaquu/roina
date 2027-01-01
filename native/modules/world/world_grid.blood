@@ -6,9 +6,11 @@ pub const EDGE_M: i32 = 32
 priv const EDGE_MM: i64 = 32000
 priv const EXTENT: i64 = 72057594037927935
 
+@repr(C)
 @derive(Copy)
 pub struct Key { x: i64, z: i64 }
 
+@repr(C)
 @derive(Copy)
 pub struct Position { key: Key, x_mm: i32 = 0, z_mm: i32 = 0 }
 

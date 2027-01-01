@@ -2,6 +2,8 @@
 
 Voxel Citadel exercises a [reusable 3×3 window](../native/modules/streaming/window.blood) on both export targets. The original nine-part citadel remains one fixed landmark at the origin. A separate set of nine moving cells contains [procedural gardens](../native/samples/probe/gardens.blood). The first frame displays the landmark. Subsequent frames populate the window, then reuse geometry as the camera travels.
 
+For 64-bit world keys and moving NPCs use [Frontier](FRONTIER.md#streaming-contract). It adds an optional region prefix and primes the centre cell on startup. The following instructions cover Probe and its original unprefixed messages.
+
 ## Try it
 
 Open probe.html offline or run the packaged Probe executable. W and S travel two metres per active tick. A and D orbit. C cycles between the Z route, the overhead X route and a closer Z route. The top right display shows the requested cell, travel axis and loaded count. Cross a boundary, turn back, or pause and resume. R returns to the origin and clears the old window. Escape exits.

@@ -19,6 +19,11 @@ pub struct StreamLimits {
 
 @repr(C)
 pub struct StreamWindow {
+    // Optional high-precision region identity. Each word fits losslessly
+    // in the f32 response. Zero stamp length preserves the Probe format.
+    stamp: [i32;12] = [0;12]
+    stamp_len: u64 = 0
+    peak_bytes: i32 = 0
     revision: i32 = 0
     x: i32 = 0
     z: i32 = 0

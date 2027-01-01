@@ -53,6 +53,35 @@ class Projects(unittest.TestCase):
         sdk.main(["new", "second"])
         self.assertEqual(json.loads((self.samples / "second/game.json").read_text())["title"], "second")
 
+    def test_frontier_seed_and_dependencies(self):
+        src = self.samples / "frontier"
+        src.mkdir()
+        (src / "trail.blood").touch()
+        spec = dict(self.spec, modules=["world"], world_seed=731)
+        (src / "game.json").write_text(json.dumps(spec))
+        world = self.root / "native/modules/world"
+        world.mkdir()
+        (world / "world.blood").touch()
+        for seed in (0, 2**64 - 1):
+            name = f"w{seed}"
+            sdk.main(["new", name, "--template", "frontier", "--seed", str(seed)])
+            self.assertEqual(sdk.manifest(self.samples / name)["world_seed"], seed)
+            self.assertTrue((self.samples / name / "trail.blood").is_file())
+        self.assertEqual(sdk.manifest(src)["world_seed"], 731)
+        for args in (["--seed", "1"], ["--template", "frontier", "--seed", "-1"],
+                     ["--template", "frontier", "--seed", str(2**64)]):
+            with self.assertRaises(ValueError):
+                sdk.main(["new", "invalid", *args])
+            self.assertFalse((self.samples / "invalid").exists())
+        with self.assertRaises(ValueError):
+            sdk.main(["new", "frontier-adaptive"])
+        for seed in (True, 1.0, "123", -1, 2**64):
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options(dict(spec, world_seed=seed))
+        for modules in (["world", "population"], ["world", "region", "streaming"], ["spatial"]):
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options(dict(spec, modules=modules))
+
     def test_redirected_effect_search(self):
         for encoding in ("ascii", "cp1252"):
             data = subprocess.check_output(

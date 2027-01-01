@@ -8,10 +8,14 @@ priv fn mesh_mark(mesh: [f32]) -> u32 {
     h
 }
 
-priv fn encode_cell(x: i32, z: i32, mesh: [f32]) -> Vec<f32> {
+priv fn stamped_cell(x:i32,z:i32,mesh:[f32],stamp:[i32]) -> Vec<f32> {
     if mesh.len() == 0 || mesh.len()%30 != 0 || mesh.len() > 262080 { return [] }
     let h = mesh_mark(mesh)
-    let packet = Vec.with_capacity<f32>(mesh.len()+6)
+    let packet = Vec.with_capacity<f32>(mesh.len()+6+stamp.len())
+    for word in stamp {
+        if word < 0 || word > 65535 { return [] }
+        packet.push(word.to_f32())
+    }
     packet.push(x.to_f32())
     packet.push(z.to_f32())
     packet.push(mesh.len().to_f32())
@@ -22,7 +26,9 @@ priv fn encode_cell(x: i32, z: i32, mesh: [f32]) -> Vec<f32> {
 }
 
 // Both transports invoke the same pure builder, one copied pair per job.
-pub fn stream_result(id: i32, targets: [i32], build: [i32;2] -> Vec<f32> from {}) -> i32 needs { Host } {
+pub fn stream_result(id: i32, snapshot: [i32], build: [i32;2] -> Vec<f32> from {}) -> i32 needs { Host } {
+    let offset = if snapshot.len() >= 14 { 12u64 } else { 0u64 }
+    let targets = snapshot[offset..]
     if targets.len() < 2 || targets.len() > 7 || id < 0 || id.to_u64() >= targets.len()/2 { return 0 }
     // A final sentinel requests a duration word after each complete packet.
     // Keep both the coordinate list and wire format unchanged for fixed Probe.
@@ -34,7 +40,7 @@ pub fn stream_result(id: i32, targets: [i32], build: [i32;2] -> Vec<f32> from {}
     if x < -2048 || x > 2048 || z < -2048 || z > 2048 { return 0 }
     let start = if timed { Host.now() } else { 0.0 }
     let mesh = build([x,z])
-    let packet = encode_cell(x,z,mesh)
+    let packet = stamped_cell(x,z,mesh,snapshot[..offset])
     if packet.len() == 0 { return 0 }
     if timed { packet.push(std.f64.clamp((Host.now()-start)*1000000.0,0.0,1000000.0).to_f32()) }
     Host.job_result(packet)
@@ -42,12 +48,17 @@ pub fn stream_result(id: i32, targets: [i32], build: [i32;2] -> Vec<f32> from {}
 
 // Verify the whole batch before replacing any resident tile. read_job_batch
 // also rejects non-finite data and caps the allocation before copying.
-priv fn decode_cells(data: [f32], targets: [i32], limit: i32, mut ends: [u64;3], mut marks: [u32;3], mut durations: [f32]) -> bool {
+priv fn decode_batch(data:[f32],targets:[i32],stamp:[i32],limit:i32,mut ends:[u64;3],
+    mut marks:[u32;3],mut durations:[f32]) -> bool {
     if targets.len() == 0 || targets.len() > 6 || targets.len()%2 != 0 { return false }
     if durations.len() != 0 && durations.len() != targets.len()/2 { return false }
     let at = 0u64
     for i in 0u64..targets.len()/2 {
-        if at+5 > data.len() { return false }
+        if at+stamp.len()+5 > data.len() { return false }
+        for word in stamp {
+            if data[at] != word.to_f32() { return false }
+            at += 1
+        }
         if data[at] != targets[2*i].to_f32() || data[at+1] != targets[2*i+1].to_f32() { return false }
         let length = data[at+2]
         if !(length >= 30.0 && length <= limit.to_f32()) { return false }
@@ -74,6 +85,10 @@ priv fn install_cell(mut w: StreamWindow, x: i32, z: i32, mesh: [f32], mark: u32
         Host.mesh_release(w.spare)
         return false
     }
+    // Both meshes coexist until the replaced ID is released.
+    let live = mesh.len().to_i32()*4
+    for bytes in w.bytes { live += bytes }
+    w.peak_bytes = std.num.max(w.peak_bytes,live)
     let old = w.ids[i]
     if w.bytes[i] != 0 {
         Host.mesh_release(old)
@@ -95,33 +110,51 @@ test "stream packets reject truncated swapped oversized and corrupted tiles befo
     let marks: [u32;3] = [0;3]
     let stats: [f32;3] = [0.0;3]
     let keys = [0i32,1,1,1]
-    let a = encode_cell(0,1,[1.0f32;60])
-    let b = encode_cell(1,1,[2.0f32;30])
+    let a = stamped_cell(0,1,[1.0f32;60],keys[..0])
+    let b = stamped_cell(1,1,[2.0f32;30],keys[..0])
     a.append_copy(b)
-    assert decode_cells(a,keys,60,mut ends,mut marks,mut stats[..0])
+    assert decode_batch(a,keys,keys[..0],60,mut ends,mut marks,mut stats[..0])
     assert ends[0] == 65 && ends[1] == 100 && marks[0] != marks[1]
-    assert !decode_cells(a,[1,1,0,1],60,mut ends,mut marks,mut stats[..0])
-    assert !decode_cells(a,keys,59,mut ends,mut marks,mut stats[..0])
-    assert !decode_cells(a[..99],keys,60,mut ends,mut marks,mut stats[..0])
+    assert !decode_batch(a,[1,1,0,1],keys[..0],60,mut ends,mut marks,mut stats[..0])
+    assert !decode_batch(a,keys,keys[..0],59,mut ends,mut marks,mut stats[..0])
+    assert !decode_batch(a[..99],keys,keys[..0],60,mut ends,mut marks,mut stats[..0])
     a[99] = 0.125
-    assert !decode_cells(a,keys,60,mut ends,mut marks,mut stats[..0])
+    assert !decode_batch(a,keys,keys[..0],60,mut ends,mut marks,mut stats[..0])
     a[2] = std.f32.NAN
-    assert !decode_cells(a,keys,60,mut ends,mut marks,mut stats[..0])
+    assert !decode_batch(a,keys,keys[..0],60,mut ends,mut marks,mut stats[..0])
 }
 
 test "worker time trailers cannot be mistaken for cell geometry" {
     let ends: [u64;3] = [0;3]
     let marks: [u32;3] = [0;3]
     let stats: [f32;2] = [0.0;2]
-    let data = encode_cell(0,0,[1.0f32;30])
-    data.push(75.0)
-    data.append_copy(encode_cell(1,1,[2.0f32;60]))
     let keys = [0i32,0,1,1]
-    assert !decode_cells(data,keys,60,mut ends,mut marks,mut stats)
+    let data = stamped_cell(0,0,[1.0f32;30],keys[..0])
+    data.push(75.0)
+    data.append_copy(stamped_cell(1,1,[2.0f32;60],keys[..0]))
+    assert !decode_batch(data,keys,keys[..0],60,mut ends,mut marks,mut stats)
     data.push(42.25)
-    assert decode_cells(data,keys,60,mut ends,mut marks,mut stats)
+    assert decode_batch(data,keys,keys[..0],60,mut ends,mut marks,mut stats)
     assert ends[0]==35 && ends[1]==101 && stats[0]==75.0 && stats[1]==42.25
-    assert !decode_cells(data,keys,60,mut ends,mut marks,mut stats[..0])
+    assert !decode_batch(data,keys,keys[..0],60,mut ends,mut marks,mut stats[..0])
     data[35] = std.f32.NAN
-    assert !decode_cells(data,keys,60,mut ends,mut marks,mut stats)
+    assert !decode_batch(data,keys,keys[..0],60,mut ends,mut marks,mut stats)
+}
+
+test "same local coordinates cannot admit a tile from a different region or seed" {
+    let stamp:[i32;12] = [14;12]
+    let keys:[i32;4] = [0,0,1,0]
+    let packet = stamped_cell(0,0,[1.0f32;30],stamp)
+    packet.append_copy(stamped_cell(1,0,[2.0f32;30],stamp))
+    let ends:[u64;3] = [0;3]
+    let marks:[u32;3] = [0;3]
+    let stats:[f32;3] = [0.0;3]
+    assert decode_batch(packet,keys,stamp,30,mut ends,mut marks,mut stats[..0])
+    assert ends[0]==47 && ends[1]==94
+    for i in 0u64..12 {
+        packet[47+i] = 15.0
+        assert !decode_batch(packet,keys,stamp,30,mut ends,mut marks,mut stats[..0])
+        packet[47+i] = 14.0
+    }
+    assert !decode_batch(packet[..55],keys,stamp,30,mut ends,mut marks,mut stats[..0])
 }

@@ -35,8 +35,8 @@ def pinned(module):
 
 
 def sample_name(name):
-    if name == "probe-adaptive":
-        return "probe"
+    if name in ("probe-adaptive", "frontier-adaptive"):
+        return name.removesuffix("-adaptive")
     return "atlas" if name in ATLAS else name
 
 
@@ -93,6 +93,15 @@ def source_set(name):
 
 
 def model_options(config):
+    selected = set(config["modules"])
+    if "population" in selected and not {"spatial", "world"} <= selected:
+        raise ValueError("population needs spatial and world")
+    if "region" in selected and not {"world", "streaming", "jobs"} <= selected:
+        raise ValueError("region needs world, jobs and streaming")
+    if "world_seed" in config:
+        seed = config["world_seed"]
+        if "world" not in selected or type(seed) is not int or not 0 <= seed < 2**64:
+            raise ValueError("world_seed needs world and an unsigned 64-bit integer")
     if "lighting" in config["modules"] and "pbr" not in config["modules"]:
         raise ValueError("lighting needs the pbr material module")
     if "meshpages" in config["modules"] and not supports_webgpu(config):
@@ -152,12 +161,17 @@ def supports_webgpu(config):
 def stage(folder, name, target):
     config, files = source_set(name)
     try:
+        model = model_options(config)
+        if "world_seed" in config:
+            budget = 600 if name == "frontier-adaptive" else 0
+            (folder / "world-config.blood").write_text(
+                f"namespace roina\npriv const WORLD_SEED: u64 = {config['world_seed']}u64\n"
+                f"priv const WORLD_OWNER_US: i32 = {budget}\n", encoding="utf-8")
         import bloodlathe
         lathe = bloodlathe.filename(config)
         if lathe:
             data = bloodlathe.read(SRC / "samples" / sample_name(name) / lathe)
             (folder / "actor.blood").write_bytes(bloodlathe.source(data, config.get("clip")))
-        model = model_options(config)
         if model:
             backend = "cpu"
             if supports_webgpu(config):

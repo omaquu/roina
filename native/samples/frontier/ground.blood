@@ -1,0 +1,67 @@
+namespace roina
+
+// Short-lived low detail fill. Sample every metre on outer edges so
+// adjacent resident terrain uses exactly the same boundary vertices.
+priv fn low_point(key:world.Key,x:i32,z:i32,u:i32,v:i32) -> [f64;3] {
+    [(x+u).to_f64(),hill(WORLD_SEED,key,u,v),(z+v).to_f64()]
+}
+
+priv fn fill_cell(mut mesh:Vec<f32>,key:world.Key,x:i32,z:i32) {
+    for v in 0i32..4 {
+        for u in 0i32..4 {
+            let c = low_point(key,x,z,u*8+4,v*8+4)
+            for edge in [[-4i32,-4,0,1],[-4,4,1,0],[4,4,0,-1],[4,-4,-1,0]] {
+                let a = u*8+4+edge[0]
+                let b = v*8+4+edge[1]
+                let border = (edge[2]==0 && (a==0 || a==32)) || (edge[3]==0 && (b==0 || b==32))
+                let step = if border { 1i32 } else { 8i32 }
+                let p = low_point(key,x,z,a,b)
+                let i = step
+                while i<=8 {
+                    let q = low_point(key,x,z,a+edge[2]*i,b+edge[3]*i)
+                    facet(mut mesh,c,p,q,[0.046,0.17,0.137],0)
+                    p = q
+                    i += step
+                }
+            }
+        }
+    }
+}
+
+priv fn ground(mut s:Scene,mut q:Queue) -> bool needs { Host } {
+    let mask = 0i32
+    let bit = 1i32
+    for dz in -1i32..2 {
+        for dx in -1i32..2 {
+            let id = region_mesh(s.terrain,dx,dz)
+            let x = dx.to_f64()*32.0
+            let z = dz.to_f64()*32.0
+            if id>=0 {
+                q.add_world(id,transform(x,0.0,z,0.0,1.0),[x+16.0,0.0,z+16.0],26.0)
+            } else { mask += bit }
+            bit *= 2
+        }
+    }
+    if mask==0 {
+        if s.floor_mask>0 { Host.mesh_release(3) }
+    } else {
+        if s.floor_mask!=mask || s.floor_revision!=s.terrain.window.revision {
+            let mesh = Vec.with_capacity<f32>(47520)
+            bit = 1
+            for dz in -1i32..2 {
+                for dx in -1i32..2 {
+                    if (mask & bit)!=0 {
+                        let key = world.Key {x:s.player.key.x+dx.to_i64(),z:s.player.key.z+dz.to_i64()}
+                        fill_cell(mut mesh,key,dx*32,dz*32)
+                    }
+                    bit *= 2
+                }
+            }
+            if Host.mesh(3,mesh)!=1 { return false }
+        }
+        q.add(3,transform(0.0,0.0,0.0,0.0,1.0),96.0)
+    }
+    s.floor_mask = mask
+    s.floor_revision = s.terrain.window.revision
+    true
+}

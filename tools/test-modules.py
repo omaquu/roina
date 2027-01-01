@@ -46,7 +46,7 @@ class HeadlessModules(unittest.TestCase):
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
-                             ("lighting", "radiance"), ("spatial", "grid"),
+                             ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
@@ -56,6 +56,8 @@ class HeadlessModules(unittest.TestCase):
                 dest = Path(directory)
                 modules.stage(dest, name)
                 files = {"package.blood", "call.blood", kernel + ".blood"}
+                if name == "population":
+                    files.update({"grid.blood", "world_grid.blood"})
                 if name == "clusterlod":
                     files.add("frame.blood")
                     self.assertEqual((dest / "frame.blood").read_bytes(),
@@ -151,6 +153,17 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("bloodlathe", time=1.5, yaw=-1.57079632679),
                          dict(row=24, column=4, phase=.5))
         self.assertEqual(self.invoke("bloodlathe", time=1, loops=0)["column"], 7)
+
+    def test_population_edits_survive_reuse(self):
+        hit = self.invoke("population")
+        old = self.invoke("population", collect=0)
+        self.assertEqual((hit["hits"], hit["nearest_id"], hit["picked"]), (1, 5, 5))
+        self.assertEqual((hit["active"], hit["saved"], old["active"]), (143, 1, 144))
+        self.assertNotEqual(hit["digest"], old["digest"])
+        self.assertEqual(self.invoke("population", radius=96, cell_x=9007199254740991,
+                                     cell_z=-9007199254740991)["hits"], 144)
+        with self.assertRaises(ValueError):
+            modules.arguments("population", {"cell_z": 9007199254740992})
 
     def test_realtime_modules(self):
         self.assertEqual(self.invoke("dispatch", missing=0)["jobs"], 0)

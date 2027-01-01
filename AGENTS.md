@@ -8,6 +8,8 @@ The shared engine lives in `native/engine/`. Read [the export guide](docs/BLOOD.
 
 Use the [Bloodlathe agent workflow](docs/LATHE-AGENT.md) to create a model. [Shoal](docs/BLOODLATHE.md) imports a GLB with `./roina new actor --lathe model.glb` and runs skeletal animation in Blood on both targets.
 
+**[Frontier · Wisp Trail](docs/FRONTIER.md)** · Create a seeded world with `./roina new mytrail --template frontier --seed 731`. Try the [population call](docs/POPULATION.md) or [compare the two recordings](docs/FRONTIER-QA.md) on both targets. Keep absolute keys and seeds exact through worker and trace round trips. Test both Frontier and Probe when editing shared streaming.
+
 Use [adaptive dispatch](docs/DISPATCH.md) to compare terrain jobs, [spatial queries](docs/SPATIAL.md) for nearby NPCs and [dynamic PBR lights](docs/LIGHTING.md) for direct light and shadows. Try `probe-adaptive`, `crowd` and `lantern` in the desktop and offline HTML packages. For headless requests use `dispatch`, `spatial` and `lighting` from the catalog. Keep rendering and grid writes on the owner thread. Run both input tapes before changing dispatch.
 
 ## Finding reusable visual effects

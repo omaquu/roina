@@ -152,6 +152,23 @@ MODULES = {
         "outputs": {"jobs": "Cells", "parallel": "Dispatch flag", "lanes": "Background lanes",
                     "owner_us": "Owner cost", "worker_us": "Worker cost", "over_budget": "Progress override"},
     },
+    "population": {
+        "source": "native/modules/population/field.blood",
+        "description": "Query a 3x3 world, optionally collect one wisp, evict the area and return at the same tick.",
+        "inputs": {
+            "seed": number(731, 0, 4294967295, "World seed", "integer"),
+            "cell_x": number(0, -9007199254740991, 9007199254740991, "Signed 32 m cell X", "integer"),
+            "cell_z": number(0, -9007199254740991, 9007199254740991, "Signed 32 m cell Z", "integer"),
+            "tick": number(1, 0, 4294967295, "Tick at 60 Hz", "integer"),
+            "x": number(16, -32, 64, "Query X in metres from the centre cell minimum"),
+            "z": number(16, -32, 64, "Query Z in metres from the centre cell minimum"),
+            "radius": number(2.2, 0, 96, "Inclusive radius in metres"),
+            "collect": number(1, 0, 1, "Pick the nearest before revisiting", "integer"),
+        },
+        "outputs": {"hits": "Initial matches", "nearest_id": "Initial live slot or -1",
+                    "distance": "Nearest metres or -1", "picked": "Removed slot or -1",
+                    "active": "Population on return", "saved": "Recorded edits", "digest": "Revisited state"},
+    },
     "spatial": {
         "source": "native/modules/spatial/grid.blood",
         "description": "Query a moving population of 4096 entities within an inclusive XZ radius.",
@@ -390,6 +407,9 @@ def stage(folder, name):
             shutil.copyfile(blood.SRC / "modules/occlusion/horizon.blood", folder / "horizon.blood")
         patterns, _ = blood.cook_grid(folder)
         (folder / "atlas-patterns.blood").write_bytes(patterns)
+    if name == "population":
+        for src in ("world/world_grid.blood", "spatial/grid.blood"):
+            shutil.copyfile(blood.SRC / "modules" / src, folder / Path(src).name)
     if name == "clusterlod":
         shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")
     if name == "clusterpages":
