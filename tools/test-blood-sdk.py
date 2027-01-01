@@ -82,6 +82,12 @@ class Projects(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sdk.blood.model_options(dict(spec, modules=modules))
 
+    def test_depth_variants_cannot_shadow_authored_projects(self):
+        for name in ("patrol-control", "quarry-hiz", "quarry-hiz-control", "atlas-ridge-hiz"):
+            with self.assertRaisesRegex(ValueError, "Reserved"):
+                sdk.main(["new", name])
+            self.assertFalse((self.samples / name).exists())
+
     def test_redirected_effect_search(self):
         for encoding in ("ascii", "cp1252"):
             data = subprocess.check_output(

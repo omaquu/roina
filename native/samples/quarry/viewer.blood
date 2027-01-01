@@ -126,7 +126,10 @@ priv fn quarry_hud(width: i32, height: i32, view: i32, paused: i32) -> Vec<f32> 
     }
     hud.label(40,17,2,if paused != 0 { "PAUSED" } else { "QUARRY" },0xfff0cc)
     hud.label(18,37,1,"${asset_clusters()} CLUSTERS",ice)
-    hud.label(91,37,1,mode,gold)
+    if PAGE_EXPERIMENT {
+        // Both depth policies and their reference view share the same HUD.
+        hud.label(85,37,1,if view==2 { "OPEN" } else { "PANEL" },gold)
+    } else { hud.label(91,37,1,mode,gold) }
     let x = (width/scale-251)/2
     let y = height/scale-30
     if x > 0 && y > 70 {

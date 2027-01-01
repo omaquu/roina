@@ -1,5 +1,7 @@
 # Roina Game SDK · source preview
 
+**[Patrol · Lantern Market](PATROL.md)** · Try `./roina new mymarket --template patrol`. The [Hi-Z pass](HIZ.md) skips fully hidden couriers while the simulation keeps them moving. Agents can call `routes` and `hiz` independently.
+
 **[Frontier · Wisp Trail](FRONTIER.md)** · Create a seeded world with `./roina new mytrail --template frontier --seed 731`. Try the [population call](POPULATION.md) or [compare the two recordings](FRONTIER-QA.md) on both targets.
 
 Use [adaptive dispatch](DISPATCH.md) to compare terrain jobs, [spatial queries](SPATIAL.md) for nearby NPCs and [dynamic PBR lights](LIGHTING.md) for direct light and shadows. Try `probe-adaptive`, `crowd` and `lantern` in the desktop and offline HTML packages.

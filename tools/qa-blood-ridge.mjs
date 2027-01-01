@@ -11,8 +11,9 @@ const browser = await chromium.launch({
 const errors = [];
 const OFF = 0,
   FULL = 1,
-  ADAPTIVE = 2;
-const suffix = ["-control", "-full", ""];
+  ADAPTIVE = 2,
+  HIZ = 3;
+const suffix = ["-control", "-full", "", "-hiz"];
 const rowsOf = (rows, type) => rows.filter((r) => r.type === type);
 const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
 const triangles = (id) => (id < 8 ? 704 : id < 40 ? 576 : 512);
@@ -224,6 +225,17 @@ async function route(variant, inspect = false) {
   );
   await page.close();
   const cuts = rowsOf(rows, "occlusion");
+  if (variant === HIZ) {
+    const samples = rowsOf(rows, "hiz");
+    assert.equal(samples.length, 96);
+    for (const [i, h] of samples.entries()) {
+      assert.equal(h.mode, "ridge");
+      assert.equal(h.saved, cuts[i].triangles_before - cuts[i].triangles_after);
+      assert.equal(h.culled, cuts[i].culled);
+      assert.equal(h.bytes, cuts[i].reason === 0 ? 78660 : 0);
+      if (i >= 45) assert.equal(h.bytes, 0);
+    }
+  }
   const frames = rowsOf(rows, "frame");
   const geo = rowsOf(rows, "geometry");
   const vt = rowsOf(rows, "svt");
@@ -318,11 +330,12 @@ async function comparePixels() {
   const control = await route(OFF, true);
   const full = await route(FULL, true);
   const adaptive = await route(ADAPTIVE, true);
+  const depth = await route(HIZ, true);
   compareRoutes(control, full, adaptive);
   const hidden = new Set();
   const returned = new Set();
   for (const [i, cut] of adaptive.cuts.entries()) {
-    for (const candidate of [full, adaptive]) {
+    for (const candidate of [full, adaptive, depth]) {
       assert.deepEqual(
         candidate.cuts[i].ids,
         control.cuts[i].ids,
@@ -345,12 +358,12 @@ async function comparePixels() {
     }
   }
   assert.ok(returned.size > 0, "No hidden patch reappeared");
-  for (const candidate of [full, adaptive]) {
+  for (const candidate of [full, adaptive, depth]) {
     assert.ok(candidate.stats.triangles < control.stats.triangles);
     assert.ok(candidate.stats.draws < control.stats.draws);
   }
-  const variants = [control, full, adaptive];
-  console.log("96 colour and feedback frames matched across all three builds", {
+  const variants = [control, full, adaptive, depth];
+  console.log("96 colour and feedback frames matched across all four builds", {
     revealedCells: returned.size,
     fallbackDraws: variants.map((v) => v.stats.draws),
     triangles: variants.map((v) => v.stats.triangles),
@@ -436,11 +449,15 @@ try {
   const control = await route(OFF);
   const full = await route(FULL);
   const adaptive = await route(ADAPTIVE);
+  const depth = await route(HIZ);
+  assert.deepEqual(depth.result, control.result);
+  assert.deepEqual(depth.targets, control.targets);
   compareRoutes(control, full, adaptive);
   console.table({
     web_control: control.stats,
     web_full: full.stats,
     web_adaptive: adaptive.stats,
+    web_hiz: depth.stats,
   });
   await comparePixels();
   await live();

@@ -29,10 +29,12 @@ priv struct RidgeResult {
 }
 
 priv fn atlas_filter(mut state: Visibility, ids: [i32], triangles: i32, bounds: [f64],
-                     camera: [f64], frame: i32, revision: i32, trace: bool) -> [u8;32] needs { Host } {
+                     camera: [f64], frame: i32, revision: i32, trace: bool, height:i32) -> [u8;32] needs { Host } {
     // Neither clock reads nor diagnostic string building run during play.
     let start = if trace { Host.now() } else { 0.0 }
-    let result = ridge_mask(mut state,ids,bounds,camera,frame,revision)
+    let result = if RIDGE_MODE==3 && (height<48 || camera[7]*height.to_f64()<48.0) {
+        RidgeResult { reason:3 }
+    } else { ridge_pass(mut state,ids,bounds,camera,frame,revision,trace) }
     let elapsed = if trace { us(Host.now()-start) } else { 0u64 }
     let mask = result.mask
     if trace {

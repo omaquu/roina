@@ -1,31 +1,32 @@
 # Roina · Blood engine handoff
 
-**R-022 · 2027-01-01** · Continue on feature/r-022-blood-frontier until merged. Based on [#26](https://github.com/omaquu/roina/pull/26) at 62a3cf5, after [#25](https://github.com/omaquu/roina/pull/25). Keep main and deployment separate. See [release checks](docs/RELEASE.md).
+**R-023 · 2027-01-01** · Continue on feature/r-023-blood-hiz until merged. [#25](https://github.com/omaquu/roina/pull/25), [#26](https://github.com/omaquu/roina/pull/26) and [#27](https://github.com/omaquu/roina/pull/27) merged into develop in order, ending at f2cd0ec. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
 
-## Next task: R-023 — hierarchical depth for moving views
+## Next task: R-024 — GPU-driven visibility
 
-Build a conservative depth hierarchy from opaque scene geometry. Start with a Blood reference and compare the existing [Ridge views](docs/ATLAS.md#ridge-pass) and [Quarry](docs/MESH-PAGES.md) against frustum-only output. Keep the existing analytic occluders and fixed dispatch available as controls.
+Use the [Blood Hi-Z reference](docs/HIZ.md) and [Quarry](docs/QUARRY-HIZ.md) controls to extend indirect cluster selection on desktop compute and offline WebGPU. Keep the CPU implementation and device fallback. Start with the same opaque panel, boxes and depth convention. Keep route progression independent of all visibility decisions.
 
 ## Acceptance
 
-- Prove conservative coverage for odd sizes, gaps, near-plane clipping, camera cuts, depth discontinuities, teleports and unloaded terrain. Show objects whenever occlusion is uncertain.
-- Compare visible pixels, submitted triangles, memory and per-pass cost on the same recorded inputs in native and offline HTML. Separate worker, CPU and GPU timings. Include open and heavily occluded views.
-- Preserve the two [Frontier recordings](docs/FRONTIER-QA.md), Probe's worker fallback and the CPU-only path. Keep the feature opt-in until correctness and cost are verified on target devices.
+- Compare per-frame submissions and colour against the frustum-only and CPU variants. Include holes, depth ties, odd sizes, camera jumps, missing fine pages and a lost graphics context. Keep any uncertain draws.
+- Keep GPU results on the device during gameplay. Restrict buffer and pixel readbacks to verification. Record depth memory, compaction, CPU submit and available GPU timings separately for open and occluded views.
+- Preserve the [Ridge checks](docs/ATLAS.md#compare-the-two-exports), [Patrol](docs/PATROL.md) route digests, the original analytic Quarry, resident Prism and both [Frontier recordings](docs/FRONTIER-QA.md). Retain the single-file export.
 
 ## Verified
 
-[Frontier](docs/FRONTIER.md) and its adaptive build each passed Blood 0.0.28 check, clean lint, 51 tests and Linux self-tests. Two 96-frame recordings compare single-lane and four-lane Linux, offline Chromium with workers and Chromium with workers disabled. Geometry and simulation agree across both policies for each tape. The controlled reversal also checks the actual WebGL buffers before and after stale replies. The SDK accepted a full-width unsigned seed and reproduced the additional pickup at seed 637. Probe dispatch and corrupt, reordered, stalled and blocked worker checks passed. The [75-call catalog](docs/BLOOD.md#call-a-module-from-an-agent) includes population. The browser lab passed npm run verify.
+Blood 0.0.28 check and lint passed for Patrol, Quarry Hi-Z and Ridge Hi-Z with 26, 30 and 37 tests respectively. Linux self-tests, desktop cold RGB comparisons and recorded traces passed. Offline Chromium matched all 96 colour frames per pair and Ridge texture feedback, including delayed terrain. Patrol and Quarry saved 651,880 and 19,194 submitted triangles over their routes. The marked courier moved behind the stall, returned at the overhead cut and arrived at tick 80. A separate live keyboard run reached the same goal outside the camera and found it again at tick 160. The [77-call catalog](docs/BLOOD.md#call-a-module-from-an-agent) includes routes and hiz.
 
 ## Limitations
 
-The moving 96 m square uses bounded signed keys. It tracks up to 144 nearby wisps. Each session remembers 512 pickups and refuses additional edits at capacity. No disk save, terrain deformation or pathfinding in this client. The adaptive 600 µs target may select local execution and can take extra frames to settle. Test timings are from software rendering. Keep physical GPU, Windows playtesting and release sign-off separate.
+This is a per-view CPU proof for known opaque geometry. The opt-in passes can increase tail frame times. Timings use software rendering. Physical GPU playtesting and release sign-off remain open. The waypoint sampler handles authored paths and waits. Dynamic pathfinding, collision avoidance and event catch-up in unloaded regions remain game responsibilities.
 
 ## Rollback
 
-Switch to frontier for fixed dispatch. Omit region, population and their client to retain the earlier runtime. Probe keeps the unprefixed message format. Return to #26 to drop all R-022 changes.
+Build patrol-control, quarry-hiz-control or atlas-ridge-control for plain frustum selection. Keep the existing quarry and atlas-ridge builds for analytic occlusion. The routes module works independently. Return to the develop tree at f2cd0ec to omit R-023.
 
 ## History of SDK work
 
+- **R-022** adds [Frontier](docs/FRONTIER.md) and [population](docs/POPULATION.md) in [#27](https://github.com/omaquu/roina/pull/27). Both policies passed 51 tests and two 96-frame recordings on desktop and offline Chromium with and without workers. The moving region tracks up to 144 nearby wisps with a 512-entry session journal. Use frontier for fixed dispatch.
 - **R-039** adds [adaptive dispatch](docs/DISPATCH.md), [spatial queries](docs/SPATIAL.md) and [dynamic PBR lights](docs/LIGHTING.md) in [#26](https://github.com/omaquu/roina/pull/26). All 18 dispatch traces matched settled geometry and gameplay. Crowd tested 400 of 4096 centres and retained 90 on frame one. Crowd and Lantern matched for 96 frames on desktop and offline Chromium. Lighting supports four point lights plus sun and eleven sphere or box proxies. Redirect JSONL files inside the Xvfb shell.
 - **R-038** adds [Bloodlathe](docs/BLOODLATHE.md) in [#25](https://github.com/omaquu/roina/pull/25). Shoal passed 22 Blood tests. The fish, walking fox and 65-joint mannequin each passed 96 offline replay frames, including float32 scale rounding on the latter two rigs. The eight upstream authoring schemas were exercised. Complete image-to-model generation remains untested.
 - **R-037** adds [Wobble](docs/WOBBLE.md), [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md) in [#24](https://github.com/omaquu/roina/pull/24), with 96-frame parity for all three clients.

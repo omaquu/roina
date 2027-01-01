@@ -1,0 +1,94 @@
+namespace routes
+
+// Absolute fixed-step time keeps travel independent of culling and streaming.
+// Each point holds X mm, Z mm and ticks to the next point. A duplicate
+// position gives a timed wait. Non-looping routes ignore the final duration.
+@repr(C)
+@derive(Copy)
+pub struct Position {
+    x_mm:i32 = 0
+    z_mm:i32 = 0
+    goal:i32 = -1
+    arrived:bool = false
+    valid:bool = false
+}
+
+priv fn interpolate(a:i32,b:i32,elapsed:i64,duration:i64) -> i32 {
+    // At most (2^32-1)*(2^31-1), inside signed i64. Each segment starts
+    // exactly on its waypoint, so rounding never accumulates across ticks.
+    (a.to_i64()+(b.to_i64()-a.to_i64())*elapsed/duration).to_i32()
+}
+
+pub fn follow(points:[[i32;3]],tick:u64,looping:bool) -> Position {
+    let n = points.len()
+    if n==0 || n>2147483647 { return Position {} }
+    let segments = if looping && n>1 { n } else { n-1 }
+    let period = 0u64
+    for i in 0u64..segments {
+        let duration = points[i][2]
+        if duration<=0 { return Position {} }
+        period += duration.to_u64()
+    }
+    if period==0 || (!looping && tick>=period) {
+        let last = points[n-1]
+        return Position {x_mm:last[0],z_mm:last[1],goal:(n-1).to_i32(),arrived:true,valid:true}
+    }
+    let t = tick%period
+    for i in 0u64..segments {
+        let a = points[i]
+        let d = a[2].to_u64()
+        if t<d {
+            let j = (i+1)%n
+            let b = points[j]
+            return Position {
+                x_mm:interpolate(a[0],b[0],t.to_i64(),d.to_i64()),
+                z_mm:interpolate(a[1],b[1],t.to_i64(),d.to_i64()),
+                goal:j.to_i32(),valid:true
+            }
+        }
+        t -= d
+    }
+    Position {}
+}
+
+test "waypoints include a timed stop, final arrival and closing leg" {
+    let path = [[-25i32,100,10],[25,-100,4],[25,-100,12],[25,20,7]]
+    let half = follow(path,5,false)
+    assert half.valid && !half.arrived && half.goal==1 && half.x_mm==0 && half.z_mm==0
+    for i in 10u64..14 {
+        let stop = follow(path,i,false)
+        assert stop.x_mm==25 && stop.z_mm== -100 && stop.goal==2
+    }
+    assert follow(path,14,false).goal==3
+    assert follow(path,25,false).z_mm==10
+    let finish = follow(path,26,false)
+    assert finish.arrived && finish.x_mm==25 && finish.z_mm==20
+    assert follow(path,std.u64.MAX,false).z_mm==20
+    assert follow(path,26,true).goal==0 && !follow(path,26,true).arrived
+    assert follow(path,33,true).x_mm== -25
+}
+
+test "bad routes fail even before the malformed leg" {
+    let path = [[0i32,1,1],[9,8,0],[7,7,-4]]
+    assert !follow(path[..0],4,false).valid
+    assert !follow(path,0,false).valid
+    assert !follow(path[..2],1,true).valid
+    assert follow(path[..2],1,false).arrived
+    assert follow(path[..1],std.u64.MAX,true).arrived
+}
+
+test "longest legal leg and opposite i32 endpoints do not overflow" {
+    let path = [[std.i32.MIN,std.i32.MAX,std.i32.MAX],[std.i32.MAX,std.i32.MIN,0]]
+    let last = follow(path,2147483646,false)
+    assert last.x_mm==2147483644 && last.z_mm== -2147483645
+    assert follow(path,2147483647,false).x_mm==std.i32.MAX
+}
+
+test "resampling a loop after invisible ticks matches continuous movement" (t:u64) {
+    let path = [[-5000i32,-120,80],[5000,-120,50],[1000,470,97]]
+    let resumed = follow(path,t,true)
+    let wrapped = follow(path,t%227,true)
+    assert resumed.valid && resumed.x_mm==wrapped.x_mm && resumed.z_mm==wrapped.z_mm
+    assert resumed.goal==wrapped.goal && !resumed.arrived
+    assert resumed.x_mm>= -5000 && resumed.x_mm<=5000 && resumed.z_mm>= -120 && resumed.z_mm<=470
+}
