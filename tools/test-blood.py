@@ -10,6 +10,19 @@ import blood
 
 
 class Packages(unittest.TestCase):
+    def test_frontier_policy_and_module_isolation(self):
+        for name, budget in (("frontier", 0), ("frontier-adaptive", 600), ("probe", None)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                blood.stage(folder, name, "html")
+                config = folder / "world-config.blood"
+                for source in (config, folder / "field.blood", folder / "region.blood"):
+                    self.assertEqual(source.is_file(), budget is not None)
+                if budget is not None:
+                    text = config.read_text()
+                    self.assertIn("WORLD_SEED: u64 = 731u64", text)
+                    self.assertIn(f"WORLD_OWNER_US: i32 = {budget}", text)
+
     def test_omit_ocean_physically(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

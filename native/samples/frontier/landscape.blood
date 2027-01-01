@@ -1,0 +1,353 @@
+namespace roina
+
+// Local metres, linear colour. The facets double as simple actor geometry.
+// Six radial samples and triangular profiles avoid platform-dependent
+// transcendental functions in the worker's checksummed terrain meshes.
+priv const PETAL: [[f64;2];6] = [
+    [0.0,1.0],[0.8660254037844386,0.5],[0.8660254037844386,-0.5],
+    [0.0,-1.0],[-0.8660254037844386,-0.5],[-0.8660254037844386,0.5]
+]
+
+priv fn pigment(c:[f64;3],s:f64) -> [f64;3] {
+    [c[0]*s,c[1]*s,c[2]*s]
+}
+
+priv fn paint_point(mut mesh:Vec<f32>,p:[f64;3],n:[f64;3],c:[f64;3],slot:i32) {
+    for f in p { mesh.push(f.to_f32()) }
+    for f in n { mesh.push(f.to_f32()) }
+    for f in c { mesh.push(f.to_f32()) }
+    mesh.push(slot.to_f32())
+}
+
+priv fn facet(mut mesh:Vec<f32>,p:[f64;3],q:[f64;3],r:[f64;3],c:[f64;3],slot:i32) {
+    let a = [q[0]-p[0],q[1]-p[1],q[2]-p[2]]
+    let b = [r[0]-p[0],r[1]-p[1],r[2]-p[2]]
+    let n = [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+    let normal = pigment(n,1.0/std.f64.sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]))
+    for vertex in [p,q,r] { paint_point(mut mesh,vertex,normal,c,slot) }
+}
+
+priv fn petal_point(o:[f64;3],rx:f64,rz:f64,i:u64) -> [f64;3] {
+    let p = PETAL[i%6]
+    [o[0]+rx*p[0],o[1],o[2]+rz*p[1]]
+}
+
+priv fn mantle(mut mesh:Vec<f32>,base:[f64;3],cap:[f64;3],lo:[f64;2],hi:[f64;2],color:[f64;3],slot:i32) {
+    for i in 0u64..6 {
+        let a = petal_point(base,lo[0],lo[1],i)
+        let b = petal_point(base,lo[0],lo[1],i+1)
+        let d = petal_point(cap,hi[0],hi[1],i)
+        facet(mut mesh,a,b,d,color,slot)
+        facet(mut mesh,d,b,petal_point(cap,hi[0],hi[1],i+1),color,slot)
+    }
+}
+
+priv fn spindle(mut mesh:Vec<f32>,o:[f64;3],r:[f64;3],color:[f64;3],slot:i32) {
+    for i in 0u64..6 {
+        let a = petal_point(o,r[0],r[2],i)
+        let b = petal_point(o,r[0],r[2],i+1)
+        facet(mut mesh,a,b,[o[0],o[1]+r[1],o[2]],color,slot)
+        facet(mut mesh,b,a,[o[0],o[1]-r[1],o[2]],pigment(color,0.63),slot)
+    }
+}
+
+// Grid triangles are split along the (0,1) to (1,0) diagonal. Use exactly
+// those planes for actor feet, tree roots and the top of the drawn terrain.
+priv fn path_plane(a:f64,b:f64,c:f64,d:f64,u:f64,v:f64) -> f64 {
+    if u+v<=1.0 { a+(b-a)*u+(c-a)*v }
+    else { d+(b-d)*(1.0-v)+(c-d)*(1.0-u) }
+}
+
+priv fn hill(seed:u64,key:world.Key,x:i32,z:i32) -> f64 {
+    (world.height_mm(seed,key,x,z) ?? 0).to_f64()*0.00018
+}
+
+pub fn frontier_height(seed:u64,p:world.Position) -> f64 {
+    let x = p.x_mm/1000
+    let z = p.z_mm/1000
+    path_plane(hill(seed,p.key,x,z),hill(seed,p.key,x+1,z),
+        hill(seed,p.key,x,z+1),hill(seed,p.key,x+1,z+1),
+        (p.x_mm%1000).to_f64()*0.001,(p.z_mm%1000).to_f64()*0.001)
+}
+
+// Wind the path along the Z axis. Its centre and surface colour agree
+// across both seams, including for negative and distant coordinates.
+priv fn trail(seed:u64,key:world.Key,z:i32) -> f64 {
+    16.0+hill(seed ^ 0x7d940ac8,key,16,z)*1.12
+}
+
+priv struct MeadowPoint {
+    pos:[f64;3]
+    normal:[f64;3]
+    color:[f64;3]
+}
+
+priv fn rooted(nodes:[MeadowPoint],x:f64,z:f64) -> [f64;3] {
+    // Boundary vertices use the last valid quad at interpolation weight 1.
+    let u = std.f64.clamp(x,0.0,32.0)
+    let v = std.f64.clamp(z,0.0,32.0)
+    let col = std.f64.min(std.f64.floor(u),31.0)
+    let row = std.f64.min(std.f64.floor(v),31.0)
+    let i = col.to_u64()+33*row.to_u64()
+    let h = path_plane(nodes[i].pos[1],nodes[i+1].pos[1],nodes[i+33].pos[1],nodes[i+34].pos[1],
+        u-col,v-row)
+    [u,h,v]
+}
+
+priv fn meadow(mut mesh:Vec<f32>,seed:u64,key:world.Key,trees:[[f64;2]]) -> Vec<MeadowPoint> {
+    let nodes = Vec.with_capacity<MeadowPoint>(1089)
+    // The 1 m apron supplies the other half of the edge slope.
+    let apron = Vec.with_capacity<f64>(1225)
+    for z in -1i32..34 {
+        for x in -1i32..34 {
+            let at = world.Key {
+                x:key.x+(if x<0 { -1 } else if x>32 { 1 } else { 0 }),
+                z:key.z+(if z<0 { -1 } else if z>32 { 1 } else { 0 })
+            }
+            apron.push(hill(seed,at,if x==32 { 32 } else { (x+32)%32 },if z==32 { 32 } else { (z+32)%32 }))
+        }
+    }
+    for z in 0i32..33 {
+        let path = trail(seed,key,z)
+        for x in 0i32..33 {
+            let i = (z+1).to_u64()*35+(x+1).to_u64()
+            let pos = [x.to_f64(),apron[i],z.to_f64()]
+            let normal = [0.5*(apron[i-1]-apron[i+1]),1.0,0.5*(apron[i-35]-apron[i+35])]
+            let moisture = std.f64.clamp(0.5+hill(seed ^ 0x22240713,key,x,z)*0.20,0.0,1.0)
+            let shade = 1.0f64
+            for tree in trees {
+                let dx = pos[0]-tree[0]
+                let dz = pos[2]-tree[1]
+                shade *= std.f64.clamp(0.39+0.12*(dx*dx+dz*dz),0.0,1.0)
+            }
+            let soil = std.f64.clamp(1.95-std.f64.abs(pos[0]-path),0.0,1.0)
+            let c = [0.018+0.041*moisture+0.20*soil,0.089+0.166*moisture+0.028*soil,
+                0.146+0.052*moisture+0.019*soil]
+            nodes.push(MeadowPoint {pos,normal,color:pigment(c,shade)})
+        }
+    }
+    for z in 0u64..32 {
+        for x in 0u64..32 {
+            let i = x+33*z
+            for j in [i,i+33,i+1,i+1,i+33,i+34] {
+                paint_point(mut mesh,nodes[j].pos,nodes[j].normal,nodes[j].color,0)
+            }
+        }
+    }
+    move nodes
+}
+
+priv fn scatter(mut state:u64) -> f64 {
+    state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+    (state>>40).to_f64()/16777216.0
+}
+
+priv fn autumn(mut mesh:Vec<f32>,root:[f64;3],scale:f64,red:bool) {
+    let x = root[0]
+    let y = root[1]
+    let z = root[2]
+    let bark:[f64;3] = [0.096,0.029,0.044]
+    let crown:[f64;3] = if red { [0.82,0.093,0.036] } else { [0.99,0.405,0.027] }
+    let fork = [x+0.1*scale,y+1.6*scale,z]
+    mantle(mut mesh,[x,y-0.18,z],fork,[0.32*scale,0.28*scale],[0.13*scale,0.15*scale],bark,2)
+    for side in [-1.0f64,1.0] {
+        let branch = [x+0.84*side*scale,y+(2.31+side*0.15)*scale,z+0.46*side*scale]
+        mantle(mut mesh,[x,y+1.18*scale,z],branch,[0.13,0.14],[0.076,0.077],bark,2)
+        spindle(mut mesh,branch,[1.13*scale,0.87*scale,0.97*scale],pigment(crown,0.68+0.17*side),1)
+    }
+    let rim = [x-0.13*scale,y+2.86*scale,z]
+    let top = [x-0.34*scale,y+3.44*scale,z]
+    mantle(mut mesh,fork,rim,[0.15,0.15],[0.10,0.09],bark,2)
+    spindle(mut mesh,rim,[1.72*scale,1.15*scale,1.35*scale],crown,1)
+    spindle(mut mesh,top,[1.29*scale,0.79*scale,1.01*scale],
+        if red { [0.99,0.29,0.024] } else { [0.99,0.73,0.09] },1)
+}
+
+priv fn geode(mut mesh:Vec<f32>,o:[f64;3]) {
+    spindle(mut mesh,o,[0.72,0.29,0.59],[0.098,0.087,0.201],2)
+    for i in -1i32..2 {
+        let s = i.to_f64()
+        let core = [o[0]+0.28*s,o[1]+0.38-s*s*0.15,o[2]+0.11*s]
+        let top = [core[0]+0.23*s,core[1]+0.94-0.46*s*s,core[2]+0.11]
+        for j in 0u64..6 {
+            let a = petal_point(core,0.20,0.23,j)
+            let b = petal_point(core,0.20,0.23,j+1)
+            facet(mut mesh,a,b,top,if j%2==0 { [0.009,0.26,0.61] } else { [0.033,0.55,0.79] },5)
+            facet(mut mesh,b,a,o,[0.037,0.09,0.29],2)
+        }
+    }
+}
+
+// A tuft catches different hues on its three blades. Small four-point
+// flowers have a slightly tilted top so they stay legible from a low view.
+priv fn tuft(mut mesh:Vec<f32>,o:[f64;3],h:f64,blue:bool,flower:bool) {
+    let g:[f64;3] = if blue { [0.054,0.335,0.43] } else { [0.052,0.427,0.215] }
+    for i in -1i32..2 {
+        let s = i.to_f64()
+        let x = o[0]+0.094*s
+        let z = o[2]+0.029*s
+        let tip = [x+h*(0.39*s+0.25),o[1]+h*(1.0-0.27*s*s),z-0.13*s*s]
+        let n:[f64;3] = [s*0.5,1.0,0.30]
+        paint_point(mut mesh,[x-0.061,o[1]-0.073,z],n,pigment(g,0.43),1)
+        paint_point(mut mesh,[x+0.062,o[1]-0.073,z+0.04],n,pigment(g,0.43),1)
+        paint_point(mut mesh,tip,n,pigment(g,1.55),1)
+    }
+    if flower {
+        let c:[f64;3] = if blue { [0.30,0.065,0.55] } else { [0.59,0.053,0.12] }
+        let x = o[0]+h*0.25
+        let y = o[1]+h
+        let z = o[2]
+        let petals = [[x+0.14,y,z],[x,y+0.065,z-0.15],[x-0.14,y,z],[x,y-0.065,z+0.15]]
+        for k in 0u64..4 {
+            facet(mut mesh,[x,y+0.048,z],petals[k],petals[(k+1)%4],c,5)
+        }
+    }
+}
+
+// Follow the terrain below each vertex so the stones sit on the same
+// slope as the path. Small changes of shape break up the 1 m grid.
+priv fn stepping_stones(mut mesh:Vec<f32>,nodes:[MeadowPoint],seed:u64,key:world.Key,mut state:u64) {
+    for i in 0i32..8 {
+        for j in 0i32..4 {
+            let z = i.to_f64()*4.0+j.to_f64()*0.74+0.59+scatter(mut state)*0.73
+            let x = trail(seed,key,z.to_i32())+scatter(mut state)*1.6-0.8
+            let o = rooted(nodes,x,z)
+            let r = 0.14+0.34*scatter(mut state)
+            let c = pigment([0.43,0.27,0.20],0.72+0.57*scatter(mut state))
+            let points:[[f64;3];6] = [[0.0;3];6]
+            for k in 0u64..6 {
+                let p = petal_point(o,1.14*r,(0.56+0.35*scatter(mut state))*r,k)
+                points[k] = rooted(nodes,p[0],p[2])
+                points[k][1] += 0.016
+            }
+            for k in 0u64..6 {
+                facet(mut mesh,points[k],points[(k+1)%6],[x,o[1]+0.044,z],c,2)
+            }
+        }
+    }
+}
+
+priv fn leaf_litter(mut mesh:Vec<f32>,nodes:[MeadowPoint],root:[f64;2],mut state:u64) {
+    for i in 0u64..11 {
+        let o = rooted(nodes,root[0]+4.2*scatter(mut state)-2.1,root[1]+4.2*scatter(mut state)-2.1)
+        let x = o[0]
+        let z = o[2]
+        let d = PETAL[i%6]
+        let r = 0.079+0.116*scatter(mut state)
+        let a = rooted(nodes,x+r*d[0],z+r*d[1])
+        let b = rooted(nodes,x-r*d[0],z-r*d[1])
+        a[1] += 0.029
+        b[1] += 0.029
+        let color:[f64;3] = if i%3==0 { [0.87,0.14,0.023] } else { [0.95,0.50,0.041] }
+        for s in [-0.56f64,0.56] {
+            let c = rooted(nodes,x+r*d[1]*s,z-r*d[0]*s)
+            c[1] += 0.014
+            for p in [a,b,c] {
+                paint_point(mut mesh,p,[s*0.52,1.0,0.0],color,1)
+            }
+        }
+    }
+}
+
+pub fn frontier_land(seed:u64,key:world.Key) -> Vec<f32> {
+    let _ = world.height_mm(seed,key,0,0) catch { std.Malformed { .. } => return [] }
+    let state = seed ^ (key.x+72057594037927936).to_u64().wrapping_mul(0x9e3779b97f4a7c15) ^
+        (key.z+72057594037927936).to_u64().wrapping_mul(0xd1b54a32d192ed03)
+    let roots = Vec.with_capacity<[f64;2]>(6)
+    for i in 0u64..6 {
+        let offset = 2.64+scatter(mut state)*8.74
+        let x = if i%2==0 { offset } else { 32.0-offset }
+        let z = 2.64+9.75*(i/2).to_f64()+7.14*scatter(mut state)
+        roots.push([x,z])
+    }
+    // Worst case 2,048 ground triangles + 576 tree, 192 crystal,
+    // 240 rock, 1,728 grass, 576 petal, 192 stone and 132 leaf triangles = 5,684.
+    let mesh = Vec.with_capacity<f32>(170520)
+    let nodes = meadow(mut mesh,seed,key,roots)
+    for p in roots {
+        let scale = 0.71+0.55*scatter(mut state)
+        let red = scatter(mut state)<0.31
+        autumn(mut mesh,rooted(nodes,p[0],p[1]),scale,red)
+    }
+    for i in 0i32..24 {
+        let offset = 1.0+10.0*scatter(mut state)
+        let x = if i%2==0 { offset } else { 32.0-offset }
+        let z = 1.0+30.0*scatter(mut state)
+        let o = rooted(nodes,x,z)
+        if i%6==0 {
+            geode(mut mesh,o)
+        } else {
+            let r = 0.26+0.49*scatter(mut state)
+            spindle(mut mesh,o,[r,r*0.69,r*0.89],[0.081+r*0.11,0.12+r*0.08,0.28],2)
+        }
+    }
+    for i in 0i32..576 {
+        let x = ((i%24).to_f64()+0.14+0.535*scatter(mut state))*4.0/3.0
+        let z = ((i/24).to_f64()+0.20+0.62*scatter(mut state))*4.0/3.0
+        if std.f64.abs(x-trail(seed,key,z.to_i32()))<1.46 { continue }
+        let h = 0.15+0.33*scatter(mut state)
+        let blue = scatter(mut state)>0.42
+        tuft(mut mesh,rooted(nodes,x,z),h,blue,i%4==((i/4)*7+i/24+i/16)%4)
+    }
+    stepping_stones(mut mesh,nodes,seed,key,mut state)
+    for p in roots { leaf_litter(mut mesh,nodes,p,mut state) }
+    move mesh
+}
+
+test "adjacent meadows share position, normal, pigment at distant signed keys" {
+    let a = world.Key { x:-9007199254740993,z:-2 }
+    let b = world.Key { x:a.x+1,z:a.z }
+    let c = world.Key { x:a.x,z:a.z+1 }
+    let main = frontier_land(731,a)
+    let east = frontier_land(731,b)
+    let south = frontier_land(731,c)
+    assert main.len()%30==0 && main.len()<=170520 && east.len()!=0 && south.len()!=0
+    // Each 1 m quad stores TL, BL, TR, TR, BL, BR. Compare both endpoints.
+    for i in 0u64..32 {
+        for j in [0u64,1] {
+            let r = (i*32+31)*60+20+30*j
+            let l = i*32*60+10*j
+            let d = (31*32+i)*60+10+40*j
+            let u = i*60+20*j
+            assert main[r]==32.0 && east[l]==0.0 && main[d+2]==32.0 && south[u+2]==0.0
+            for k in 0u64..10 {
+                if k!=0 { assert main[r+k]==east[l+k] }
+                if k!=2 { assert main[d+k]==south[u+k] }
+            }
+        }
+    }
+}
+
+test "landscape reproduces, obeys actor planes and keeps its upload budget" {
+    let key = world.Key { x:0,z:0 }
+    let mesh = frontier_land(731,key)
+    assert mesh==frontier_land(731,key) && mesh!=frontier_land(732,key)
+    for k in 0u64..mesh.len()/10 {
+        let i = k*10
+        assert mesh[i]>=0.0 && mesh[i]<=32.0 && mesh[i+2]>=0.0 && mesh[i+2]<=32.0
+        for j in 0u64..10 { assert std.f32.is_finite(mesh[i+j]) }
+    }
+    for i in 0i32..32 {
+        let at = (33*i).to_u64()*60+1
+        for m in [0i32,250,730,999] {
+            let p = world.Position {key,x_mm:i*1000+m,z_mm:i*1000+m}
+            let t = m.to_f64()*0.001
+            let mid = 0.5*(mesh[at+10].to_f64()+mesh[at+20].to_f64())
+            let y = if t<0.5 { mid+(mesh[at].to_f64()-mid)*(1.0-2.0*t) }
+                else { mid+(mesh[at+50].to_f64()-mid)*(2.0*t-1.0) }
+            assert std.f64.abs(y-frontier_height(731,p))<0.00001
+        }
+    }
+    assert frontier_land(1,world.Key { x:0,z:72057594037927936 }).is_empty()
+}
+
+test "outer stepping stones stay on the last quad for unlucky seeds and distant keys" {
+    for pair in [(363u64,0i64),(731u64,1931i64),(0xffffffffffffffffu64,-72057594037927935i64)] {
+        let mesh = frontier_land(pair.0,world.Key {x:pair.1,z:0})
+        assert mesh.len()>61440 && mesh.len()<=170520
+        for i in 0u64..mesh.len()/10 {
+            assert mesh[i*10]>=0.0 && mesh[i*10]<=32.0
+            assert mesh[i*10+2]>=0.0 && mesh[i*10+2]<=32.0
+        }
+    }
+}

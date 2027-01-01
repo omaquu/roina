@@ -1,0 +1,297 @@
+namespace population
+
+// One owner. Coordinates in the index are metres from the minimum corner
+// of the requested centre cell. Slots are valid for the current snapshot.
+// Edits use the original signed keys and a one-bit local occupant mask.
+@repr(C)
+pub struct Field {
+    grid: spatial.Grid = spatial.Grid {}
+    ready: i32 = 0
+    seed: u64 = 0
+    cols: [i64;9] = [0;9]
+    rows: [i64;9] = [0;9]
+    absent: [u16;9] = [0;9]
+    phases: [u64;144] = [0;144]
+    saved: i32 = 0
+    edit_x: [i64;512] = [0;512]
+    edit_z: [i64;512] = [0;512]
+    edit_bit: [u16;512] = [0;512]
+}
+
+// Keep the entire 3×3 window inside the world module's valid key range.
+priv const CENTER_MAX:i64 = 72057594037927934
+
+priv fn lane(axis:i64) -> u64 { ((axis%3 + 3)%3).to_u64() }
+priv fn unsigned(axis:i64) -> u64 { (axis+72057594037927936).to_u64() }
+
+// Mix the complete cell key before applying the much smaller motion periods.
+// Only the mixer wraps. Exact identity never depends on these random bits.
+priv fn mix(v:u64) -> u64 {
+    let a = (v ^ (v>>30)).wrapping_mul(0xbf58476d1ce4e5b9)
+    let b = (a ^ (a>>27)).wrapping_mul(0x94d049bb133111eb)
+    b ^ (b>>31)
+}
+
+priv fn cell_hash(seed:u64,x:i64,z:i64) -> u64 {
+    mix(seed ^ unsigned(x).wrapping_mul(0x9e3779b97f4a7c15) ^ unsigned(z).wrapping_mul(0xd1b54a32d192ed03))
+}
+
+priv fn arrive(mut f:Field,slot:u64,x:i64,z:i64) {
+    f.cols[slot] = x
+    f.rows[slot] = z
+    let mask = 0u16
+    for i in 0u64..f.saved.to_u64() {
+        if f.edit_x[i]==x && f.edit_z[i]==z { mask = mask | f.edit_bit[i] }
+    }
+    f.absent[slot] = mask
+    let base = cell_hash(f.seed,x,z)
+    for k in 0u64..16 {
+        f.phases[slot*16+k] = mix(base ^ (k+1).wrapping_mul(0x517cc1b727220a95))
+    }
+}
+
+// Stagger one patrol per 8 m square. Time is absolute, so unloading and
+// later regenerating a cell requires no offscreen simulation. All motion
+// stays in the source cell. The first cell offers a pickup near its centre.
+priv fn axis_mm(phase:u64,t:u64,sector:u64,guide:bool) -> i32 {
+    let speed = 9+((phase>>19)%17)
+    let p = ((phase%6400)+t*speed)%6400
+    let offset = if p<3200 { p.to_i32()-1600 } else { 4800-p.to_i32() }
+    if guide { return 16000+offset/2 }
+    let jitter = ((phase>>12)%2801).to_i32()-1400
+    4000+8000*sector.to_i32()+jitter+offset
+}
+
+// New seeds start a fresh session. An invalid centre never mutates the field.
+// Rebase the grid even for retained cells since the origin follows the player.
+pub fn sync(mut f:Field,seed:u64,center:world.Key,tick:u32) -> bool {
+    if center.x < -CENTER_MAX || center.x>CENTER_MAX ||
+       center.z < -CENTER_MAX || center.z>CENTER_MAX { return false }
+    let fresh = f.ready==0 || f.seed!=seed
+    if fresh {
+        f.saved = 0
+        f.seed = seed
+    }
+    for dz in -1i64..2 {
+        let z = center.z+dz
+        for dx in -1i64..2 {
+            let x = center.x+dx
+            let slot = lane(x)+3*lane(z)
+            if fresh || f.cols[slot]!=x || f.rows[slot]!=z {
+                arrive(mut f,slot,x,z)
+            }
+            for k in 0u64..16 {
+                let i = slot*16+k
+                let id = i.to_i32()
+                if (f.absent[slot] & (1u16<<k.to_u16()))!=0 {
+                    let _ = spatial.remove(mut f.grid,id)
+                    continue
+                }
+                let phase = f.phases[i]
+                let guide = x==0 && z==0 && k==5
+                let px = dx.to_i32()*32000+axis_mm(phase,tick.to_u64(),k%4,guide)
+                let pz = dz.to_i32()*32000+axis_mm(phase>>32,tick.to_u64(),k/4,guide)
+                if !spatial.put(mut f.grid,id,px.to_f64()*0.001,pz.to_f64()*0.001) { return false }
+            }
+        }
+    }
+    f.ready = 1
+    true
+}
+
+// Pick one active ID, or return -1 for no hit and -2 for a full journal.
+// Never remove a point without being able to record the edit.
+pub fn collect(mut f:Field,x:f64,z:f64,radius:f64) -> i32 {
+    let ids:[i32;1] = [0]
+    let q = spatial.radius(f.grid,x,z,radius,mut ids[..0])
+    let id = q.nearest_id
+    if id<0 || id>=144 { return -1 }
+    if f.saved>=512 { return -2 }
+    let i = f.saved.to_u64()
+    let slot = id.to_u64()/16
+    let bit = 1u16<<(id%16).to_u16()
+    if !spatial.remove(mut f.grid,id) { return -1 }
+    f.edit_x[i] = f.cols[slot]
+    f.edit_z[i] = f.rows[slot]
+    f.edit_bit[i] = bit
+    f.absent[slot] = f.absent[slot] | bit
+    f.saved += 1
+    id
+}
+
+// Hash canonical cell order and live positions, never bucket link order
+// or stale grid coordinates. Edit order does not change the digest.
+pub fn digest(f:Field) -> u32 {
+    let h = mix(f.seed ^ f.saved.to_u64())
+    for slot in 0u64..9 {
+        h = cell_hash(h,f.cols[slot],f.rows[slot]) ^ f.absent[slot].to_u64()
+        for k in 0u64..16 {
+            let i = slot*16+k
+            if !spatial.contains(f.grid,i.to_i32()) { continue }
+            h = mix(mix(h ^ f.grid.x[i].to_bits()) ^ f.grid.z[i].to_bits())
+        }
+    }
+    for i in 0u64..f.saved.to_u64() {
+        h = h ^ cell_hash(f.edit_bit[i].to_u64(),f.edit_x[i],f.edit_z[i])
+    }
+    ((h ^ (h>>32)) & 0xffffffff).to_u32()
+}
+
+test "a pickup survives eviction and a different cell using its slot" {
+    let f = Field {}
+    let k = world.Key {x:0,z:0}
+    assert sync(mut f,731,k,1)
+    assert f.grid.count==144
+    let before = digest(f)
+    let id = collect(mut f,16.0,16.0,2.2)
+    assert id==5 && f.saved==1 && f.grid.count==143
+    let after = digest(f)
+    assert after!=before
+    let far = world.Key {x:-9007199254740993,z:9007199254740993}
+    assert sync(mut f,731,far,1)
+    assert f.grid.count==144 && spatial.contains(f.grid,id)
+    assert sync(mut f,731,k,1)
+    assert digest(f)==after && !spatial.contains(f.grid,id)
+    assert collect(mut f,16.0,16.0,2.2)==-1 && f.saved==1
+}
+
+test "nearby IDs and nearest match all active points after a long jump and reversals" {
+    let f = Field {}
+    let ids:[i32;144] = [0;144]
+    for step in 0i64..36 {
+        let local = (step%3)-1
+        let remote = if step%5==1 { 9007199254740993i64 } else { 0i64 }
+        let k = world.Key {x:local-remote,z:remote-step%4}
+        assert sync(mut f,731,k,(step*73).to_u32())
+        let _ = collect(mut f,8.0,12.0,14.0)
+        let x = (step%32).to_f64()+0.125
+        let z = 32.0-x
+        for radius in [0.0f64,2.2,9.0,35.0,96.0] {
+            let q = spatial.radius(f.grid,x,z,radius,mut ids)
+            let seen:[bool;144] = [false;144]
+            assert q.hits>=0 && q.hits<=144
+            for j in 0u64..q.hits.to_u64() {
+                let id = ids[j].to_u64()
+                assert id<144 && !seen[id]
+                seen[id] = true
+            }
+            let nearest = -1i32
+            let best = radius*radius
+            let count = 0i32
+            for i in 0u64..144 {
+                let dx = f.grid.x[i]-x
+                let dz = f.grid.z[i]-z
+                let d2 = dx*dx+dz*dz
+                let inside = spatial.contains(f.grid,i.to_i32()) && d2<=radius*radius
+                assert inside==seen[i]
+                if !inside { continue }
+                count += 1
+                if nearest<0 || d2<best {
+                    best = d2
+                    nearest = i.to_i32()
+                }
+            }
+            assert q.hits==count && q.nearest_id==nearest
+            if nearest<0 { assert q.distance== -1.0 }
+            else { assert q.distance==std.f64.sqrt(best) }
+        }
+    }
+}
+
+test "retained cells rebase without moving and reloading catches up to absolute time" {
+    let f = Field {}
+    let k = world.Key {x:-1,z:-1}
+    let next = world.Key {x:0,z:0}
+    assert sync(mut f,0,k,117)
+    let id = 128u64
+    let x = f.grid.x[id]
+    let z = f.grid.z[id]
+    assert x>0.0 && x<32.0 && z>0.0 && z<32.0
+    assert sync(mut f,0,next,117)
+    assert std.f64.abs(f.grid.x[id]-(x-32.0))<1e-10
+    assert std.f64.abs(f.grid.z[id]-(z-32.0))<1e-10
+    assert sync(mut f,0,k,118)
+    assert f.grid.x[id]!=x && f.grid.z[id]!=z
+    let direct = digest(f)
+    assert sync(mut f,0,world.Key {x:7,z:-4},std.u32.MAX)
+    assert sync(mut f,0,k,118) && digest(f)==direct
+    assert sync(mut f,0,k,117)
+    assert f.grid.x[id]==x && f.grid.z[id]==z
+}
+
+test "new seeds clear the journal and invalid centres never partially rebase" {
+    let f = Field {}
+    let k = world.Key {x:CENTER_MAX,z:-CENTER_MAX}
+    assert sync(mut f,std.u64.MAX,k,0)
+    let before = digest(f)
+    assert collect(mut f,16.0,16.0,96.0)>=0
+    let after = digest(f)
+    assert !sync(mut f,1,world.Key {x:std.i64.MAX,z:0},0)
+    assert !sync(mut f,2,world.Key {x:0,z:std.i64.MIN},0)
+    assert !sync(mut f,3,world.Key {x:CENTER_MAX+1,z:1},0)
+    assert digest(f)==after && f.saved==1
+    assert sync(mut f,42,k,0)
+    assert f.saved==0 && f.grid.count==144 && digest(f)!=before
+    assert sync(mut f,std.u64.MAX,k,0) && digest(f)==before
+    assert collect(mut f,0.0,0.0,-1.0)== -1
+    assert collect(mut f,std.f64.NAN,0.0,96.0)== -1 && digest(f)==before
+}
+
+test "full journal refuses new pickups without dropping earlier edits" {
+    let f = Field {}
+    for i in 0i64..512 {
+        let k = world.Key {x:i*3,z:-i*3}
+        assert sync(mut f,17,k,i.to_u32())
+        assert f.grid.count==144 && collect(mut f,16.0,16.0,32.0)>=0
+        assert f.grid.count==143
+    }
+    assert sync(mut f,17,world.Key {x:3,z:-3},4000)
+    assert f.saved==512 && f.grid.count==143
+    let full = digest(f)
+    assert collect(mut f,16.0,16.0,32.0)== -2
+    assert f.saved==512 && f.grid.count==143 && digest(f)==full
+    assert sync(mut f,17,world.Key {x:0,z:0},1) && f.grid.count==143
+    assert sync(mut f,17,world.Key {x:1,z:1},1) && f.grid.count==143
+    assert sync(mut f,17,world.Key {x:-3,z:3},1) && f.grid.count==144
+}
+
+test "the same edits regenerate identical state regardless of collection order" {
+    let f = Field {}
+    let home = world.Key {x:0,z:0}
+    let away = world.Key {x:-3,z:9}
+    let result = 0u32
+    for i in 0i32..2 {
+        // Reset by changing the seed between passes.
+        assert sync(mut f,21,home,0)
+        assert sync(mut f,731,home,0)
+        for k in 0u64..16 {
+            let id = if i==0 { k } else { 15-k }
+            let x = f.grid.x[id]
+            let z = f.grid.z[id]
+            assert collect(mut f,x,z,0.0)==id.to_i32()
+        }
+        assert sync(mut f,731,away,7) && f.grid.count==144
+        assert sync(mut f,731,home,33) && f.grid.count==128
+        if i==0 { result = digest(f) } else { assert digest(f)==result }
+    }
+}
+
+test "arbitrary seeds preserve full keys and fixed memory as ticks advance" (seed:u64,tick:u32) {
+    assert std.mem.size_of<Field>()<=110000
+    let f = Field {}
+    let k = world.Key {x:(seed>>10).to_i64()-9007199254740992,z:tick.to_i64()-2147483648}
+    assert sync(mut f,seed,k,tick)
+    assert f.grid.count==144
+    for i in 0u64..144 {
+        let c = i/16
+        let dx = f.cols[c]-k.x
+        let dz = f.rows[c]-k.z
+        assert dx>=-1 && dx<=1 && dz>=-1 && dz<=1
+        let x = f.grid.x[i]-dx.to_f64()*32.0
+        let z = f.grid.z[i]-dz.to_f64()*32.0
+        assert x>0.0 && x<32.0 && z>0.0 && z<32.0
+    }
+    let before = digest(f)
+    assert sync(mut f,seed,world.Key {x:k.x-6,z:k.z+9},0)
+    assert sync(mut f,seed,k,tick) && digest(f)==before
+}

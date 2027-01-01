@@ -1,0 +1,86 @@
+namespace roina
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host,std.tasks.Tasks } {
+    let meshes = ordered_jobs([0i32,1,2]) { i =>
+        if i==0 { sky_cube() } else if i==1 { frontier_hero() } else { frontier_wisp() }
+    }
+    work.jobs = 3
+    Host.mesh(0,meshes[0])==1 && Host.mesh(1,meshes[1])==1 && Host.mesh(2,meshes[2])==1
+}
+
+priv fn moonlight(mut frame:[f32],x:f64,y:f64,z:f64,yaw:f64) -> bool needs { Host } {
+    frame[20] = -0.58
+    frame[21] = 0.81
+    frame[22] = 0.29
+    frame[23] = 1.48
+    let lamp = transform(x,y,z,yaw,1.0)
+    let lx = x+0.83*lamp[0].to_f64()-0.10*lamp[8].to_f64()
+    let lz = z+0.83*lamp[2].to_f64()-0.10*lamp[10].to_f64()
+    let rig = LightRig {}
+    rig.point([lx,y+0.93,lz],[1.0,0.40,0.11],15.0,6.6,0.21) &&
+    rig.point([x,y+3.1,z+1.9],[0.12,0.66,1.0],9.0,5.3,0.26) &&
+    rig.sphere([x,y+1.02,z],0.42) &&
+    rig.bind([0.15,0.33,0.74],0.019,0.0015,.Soft) &&
+    set_material(mut frame,0,Material {roughness:0.91}) &&
+    set_material(mut frame,1,Material {roughness:0.77}) &&
+    set_material(mut frame,2,Material {roughness:0.63}) &&
+    set_material(mut frame,3,Material {roughness:0.49}) &&
+    set_material(mut frame,4,Material {roughness:0.34,emission:2.85}) &&
+    set_material(mut frame,5,Material {roughness:0.57,emission:1.55})
+}
+
+priv fn wisps(s:Scene,mut q:Queue,x:f64,z:f64) -> spatial.Query {
+    let ids:[i32;144] = [0;144]
+    let near = spatial.radius(s.field.grid,x,z,21.0,mut ids)
+    for i in 0i32..near.hits {
+        let id = ids[i.to_u64()].to_u64()
+        let px = s.field.grid.x[id]
+        let pz = s.field.grid.z[id]
+        let p = world.translate(world.Position {key:s.player.key},
+            std.f64.floor(px*1000.0+0.5).to_i32(),std.f64.floor(pz*1000.0+0.5).to_i32()) ?? s.player
+        if region_mesh(s.terrain,(p.key.x-s.player.key.x).to_i32(),(p.key.z-s.player.key.z).to_i32())<0 { continue }
+        let bob = std.f64.sin(s.tick.to_f64()*0.07+id.to_f64())
+        let py = frontier_height(WORLD_SEED,p)+1.03+0.22*bob
+        q.add(2,transform(px,py,pz,0.32*bob,1.0),0.84)
+    }
+    near
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host,std.tasks.Tasks } {
+    if s.field.ready==0 && !population.sync(mut s.field,WORLD_SEED,s.player.key,s.tick) { return false }
+    let limits = StreamLimits { first_mesh:10,resident_bytes:7200000,upload_bytes:2160000,owner_us:WORLD_OWNER_US,trace_costs:1 }
+    if !region_step(mut s.terrain,limits,WORLD_SEED,s.player.key,paused,mut work,frontier_land) { return false }
+    let x = s.player.x_mm.to_f64()*0.001
+    let z = s.player.z_mm.to_f64()*0.001
+    let y = frontier_height(WORLD_SEED,s.player)
+    let aspect = width.to_f64()/height.to_f64()
+    let camera:[f64;10] = [x,y+10.0,z+11.0,x,y,z-1.7,0.413,aspect,0.1,105.0]
+    if view==1 { camera = [x,y+23.0,z+3.0,x,y,z,0.49,aspect,0.1,105.0] }
+    if view==2 { camera = [x,y+5.2,z+6.6,x,y+0.67,z-0.8,0.379,aspect,0.1,105.0] }
+    let q = Queue {}
+    q.add(0,transform(camera[0],camera[1],camera[2],0.0,45.0),90.0)
+    if !ground(mut s,mut q) { return false }
+    let lift = if s.moving!=0 { 0.12*std.f64.abs(std.f64.sin(s.tick.to_f64()*0.29)) } else { 0.0 }
+    q.add(1,transform(x,y+lift,z,s.yaw,1.0),2.4)
+    let near = wisps(s,mut q,x,z)
+    let frame:[f32;48] = [0.0;48]
+    if near.hits<0 || !moonlight(mut frame,x,y+lift,z,s.yaw) { return false }
+    let out:Vec<f64> = Vec.filled(16+q.ids.len(),0.0)
+    let n = prepare_draws(q,camera,mut frame,mut out)
+    if n<16 { return false }
+    let drawn = 0i32
+    Host.begin(frame)
+    for i in 16u64..n {
+        let k = out[i].to_u64()
+        Host.draw(q.ids[k],q.models[k])
+        if q.ids[k]==2 { drawn += 1 }
+    }
+    if !trail_hud(mut s,width,height,paused) { return false }
+    if work.enabled!=0 {
+        let digest = population.digest(s.field)
+        let ready = 9-work.stream.missing
+        let row = "{\"type\":\"frontier\",\"x\":\"${s.player.key.x}\",\"z\":\"${s.player.key.z}\",\"mx\":${s.player.x_mm},\"mz\":${s.player.z_mm},\"active\":${s.field.grid.count},\"saved\":${s.field.saved},\"digest\":$digest,\"hits\":${near.hits},\"nearest\":${near.nearest_id},\"tested\":${near.tested},\"retained\":${s.terrain.retained},\"ready\":$ready,\"drawn\":$drawn,\"peak_bytes\":${s.terrain.window.peak_bytes},\"seed\":\"$WORLD_SEED\"}"
+        Host.trace(row)
+    }
+    true
+}

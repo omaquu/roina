@@ -16,12 +16,12 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitec
 $Game = $Game.ToLowerInvariant()
 $Target = $Target.ToLowerInvariant()
 $games = switch ($Game) {
-    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal', 'probe-adaptive', 'crowd', 'lantern' }
+    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal', 'probe-adaptive', 'crowd', 'lantern', 'frontier', 'frontier-adaptive' }
     'both' { 'sund', 'probe' }
     default { $Game }
 }
 foreach ($name in $games) {
-    $folder = if ($name -eq 'probe-adaptive') { 'probe' } elseif ($name -in 'atlas-static', 'atlas-reference', 'atlas-ridge', 'atlas-ridge-full', 'atlas-ridge-control') {
+    $folder = if ($name -eq 'frontier-adaptive') { 'frontier' } elseif ($name -eq 'probe-adaptive') { 'probe' } elseif ($name -in 'atlas-static', 'atlas-reference', 'atlas-ridge', 'atlas-ridge-full', 'atlas-ridge-control') {
         'atlas'
     } else { $name }
     if ($name -match '^(con|prn|aux|nul|(com|lpt)[1-9])$' -or

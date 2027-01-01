@@ -1,31 +1,32 @@
 # Roina · Blood engine handoff
 
-**R-039 · 2027-01-01** · Continue on feature/r-039-blood-runtime until merged. Stacked on [#25](https://github.com/omaquu/roina/pull/25) at 63a7971. [#23](https://github.com/omaquu/roina/pull/23) and [#24](https://github.com/omaquu/roina/pull/24) merged into develop at 96b11ed. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
+**R-022 · 2027-01-01** · Continue on feature/r-022-blood-frontier until merged. Based on [#26](https://github.com/omaquu/roina/pull/26) at 62a3cf5, after [#25](https://github.com/omaquu/roina/pull/25). Keep main and deployment separate. See [release checks](docs/RELEASE.md).
 
-## Next task: R-022 — stream a bounded world with persistent populations
+## Next task: R-023 — hierarchical depth for moving views
 
-Bring the [spatial index](docs/SPATIAL.md) and [terrain scheduler](docs/DISPATCH.md) together in a seeded test world. Keep fixed dispatch as the control. Retain the same Blood source on native and HTML builds.
+Build a conservative depth hierarchy from opaque scene geometry. Start with a Blood reference and compare the existing [Ridge views](docs/ATLAS.md#ridge-pass) and [Quarry](docs/MESH-PAGES.md) against frustum-only output. Keep the existing analytic occluders and fixed dispatch available as controls.
 
 ## Acceptance
 
-- Stream a fixed number of cells while moving across both axes, including negative coordinates, teleports and rapid reversals. Track peak bytes, queue depth, retained cells, entity count and timings per frame.
-- Compare nearby IDs with brute force. Revisit unloaded regions, match generated content by seed and retain gameplay edits. Reject late work when a slot is reassigned.
-- Replay against single-lane, four-lane, Worker and fallback packages. Compare settled digests, p95, p99 and time to settle on both tapes. Keep device performance claims separate from software rasterization.
+- Prove conservative coverage for odd sizes, gaps, near-plane clipping, camera cuts, depth discontinuities, teleports and unloaded terrain. Show objects whenever occlusion is uncertain.
+- Compare visible pixels, submitted triangles, memory and per-pass cost on the same recorded inputs in native and offline HTML. Separate worker, CPU and GPU timings. Include open and heavily occluded views.
+- Preserve the two [Frontier recordings](docs/FRONTIER-QA.md), Probe's worker fallback and the CPU-only path. Keep the feature opt-in until correctness and cost are verified on target devices.
 
 ## Verified
 
-Blood 0.0.28 checks, clean lint, 35 tests for each Probe variant, 23 Crowd tests and 21 Lantern tests. All 18 dispatch traces matched settled geometry and gameplay. The first Crowd replay frame tested 400 of 4096 centres and retained 90 after frustum tests. Native Linux and offline Chromium matched on 96 frames in each new client. [Lighting QA](docs/LIGHTING.md) also compares rendered pixels across GL and WebGL. The 74-call catalog includes dispatch, spatial, lighting and bloodlathe. The existing browser lab passed npm run verify. Redirect JSONL files inside the Xvfb shell so SDL diagnostics stay on the CI log.
+[Frontier](docs/FRONTIER.md) and its adaptive build each passed Blood 0.0.28 check, clean lint, 51 tests and Linux self-tests. Two 96-frame recordings compare single-lane and four-lane Linux, offline Chromium with workers and Chromium with workers disabled. Geometry and simulation agree across both policies for each tape. The controlled reversal also checks the actual WebGL buffers before and after stale replies. The SDK accepted a full-width unsigned seed and reproduced the additional pickup at seed 637. Probe dispatch and corrupt, reordered, stalled and blocked worker checks passed. The [75-call catalog](docs/BLOOD.md#call-a-module-from-an-agent) includes population. The browser lab passed npm run verify.
 
 ## Limitations
 
-Adaptive terrain batches can take extra frames to settle. Keep them opt-in pending hardware tests. Crowd uses a single simulation owner for 4096 stable slots, without pathfinding. Dynamic PBR uses four point lights plus sun and eleven sphere or axis-aligned box proxies. No triangle shadow maps or WGSL lighting yet. Software rendering validates behavior. Windows hardware, target GPU timings and release testing remain separate.
+The moving 96 m square uses bounded signed keys. It tracks up to 144 nearby wisps. Each session remembers 512 pickups and refuses additional edits at capacity. No disk save, terrain deformation or pathfinding in this client. The adaptive 600 µs target may select local execution and can take extra frames to settle. Test timings are from software rendering. Keep physical GPU, Windows playtesting and release sign-off separate.
 
 ## Rollback
 
-Return to probe or zero the owner target. Omit spatial and its callers. Remove lighting, the rig binding and its casters to use the unchanged PBR shader. The previous SDK stays available on the parent branch.
+Switch to frontier for fixed dispatch. Omit region, population and their client to retain the earlier runtime. Probe keeps the unprefixed message format. Return to #26 to drop all R-022 changes.
 
 ## History of SDK work
 
+- **R-039** adds [adaptive dispatch](docs/DISPATCH.md), [spatial queries](docs/SPATIAL.md) and [dynamic PBR lights](docs/LIGHTING.md) in [#26](https://github.com/omaquu/roina/pull/26). All 18 dispatch traces matched settled geometry and gameplay. Crowd tested 400 of 4096 centres and retained 90 on frame one. Crowd and Lantern matched for 96 frames on desktop and offline Chromium. Lighting supports four point lights plus sun and eleven sphere or box proxies. Redirect JSONL files inside the Xvfb shell.
 - **R-038** adds [Bloodlathe](docs/BLOODLATHE.md) in [#25](https://github.com/omaquu/roina/pull/25). Shoal passed 22 Blood tests. The fish, walking fox and 65-joint mannequin each passed 96 offline replay frames, including float32 scale rounding on the latter two rigs. The eight upstream authoring schemas were exercised. Complete image-to-model generation remains untested.
 - **R-037** adds [Wobble](docs/WOBBLE.md), [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md) in [#24](https://github.com/omaquu/roina/pull/24), with 96-frame parity for all three clients.
 - **R-036** adds [Quarry](docs/MESH-PAGES.md) in [#23](https://github.com/omaquu/roina/pull/23), two LOD cuts, index page fallback and GPU occlusion behind a known solid rectangle. 96-frame desktop and HTML tests checked 347,817 indices. Omit --paged for the resident importer.
