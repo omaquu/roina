@@ -45,7 +45,9 @@ class HeadlessModules(unittest.TestCase):
                                   (dest / Path(spec["source"]).name).read_text(encoding="utf-8"))
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
         # Simulation and spatial queries have their own source isolation checks.
-        for name, kernel in (("bloodlathe", "rig"), ("symplect", "rigid"), ("strands", "strands"),
+        for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
+                             ("lighting", "radiance"), ("spatial", "grid"),
+                             ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
@@ -149,6 +151,18 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("bloodlathe", time=1.5, yaw=-1.57079632679),
                          dict(row=24, column=4, phase=.5))
         self.assertEqual(self.invoke("bloodlathe", time=1, loops=0)["column"], 7)
+
+    def test_realtime_modules(self):
+        self.assertEqual(self.invoke("dispatch", missing=0)["jobs"], 0)
+        self.assertEqual(self.invoke("dispatch", workers=0)["parallel"], 0)
+        self.assertEqual(self.invoke("dispatch")["parallel"], 1)
+        self.assertEqual(self.invoke("lighting")["visible"], 0)
+        light = self.invoke("lighting", blocker_x=3)
+        self.assertEqual(light["visible"], 1)
+        self.assertGreater(light["red"], light["blue"])
+        local = self.invoke("spatial")
+        self.assertEqual((local["hits"], local["tested"], local["nearest_id"]), (13, 64, 2079))
+        self.assertEqual(self.invoke("spatial", radius=256)["hits"], 4096)
 
     def test_sphere_and_strand_calls(self):
         start = self.invoke("symplect", steps=0)

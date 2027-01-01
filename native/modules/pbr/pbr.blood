@@ -68,7 +68,7 @@ void main() {
     source
 }
 
-pub fn fragment_shader() -> str {
+priv fn pbr_inputs() -> str {
     let source = pbr_frame()
     source.push(r#"
 in vec3 world;
@@ -101,8 +101,13 @@ vec3 atmosphere(vec3 d, vec3 light, float blur) {
     return mix(sharp,soft,blur);
 }
 
-vec3 surface(vec3 n, vec3 v, vec3 l, vec3 base, vec4 m) {
-    float rough = max(0.045,m.x);
+"#)
+    source
+}
+
+// The two fragment pipelines share the same GGX lobe and output transform.
+priv fn pbr_lobe() -> str {
+    r#"    float rough = max(0.045,m.x);
     float metal = m.y;
     vec3 f0 = mix(vec3(0.04),base,metal);
     vec3 diffuse = (1.0-metal)*base;
@@ -123,39 +128,18 @@ vec3 surface(vec3 n, vec3 v, vec3 l, vec3 base, vec4 m) {
     float visibility = 0.5/max(gv+gl,1e-6);
     vec3 f = f0 + (1.0-f0)*fifth(1.0-vh);
     vec3 direct = (1.0-f)*diffuse/PI + distribution*visibility*f;
-    direct *= nl*max(sun.w,0.0)*warmth;
-
-    vec3 envF = f0 + (max(vec3(1.0-rough),f0)-f0)*fifth(1.0-nv);
-    vec3 indirect = (1.0-envF)*diffuse*atmosphere(n,l,1.0)
-                  + envF*atmosphere(reflect(-v,n),l,rough);
-    return direct + m.z*indirect + m.w*base;
+"#
 }
 
-vec3 displayColor(vec3 radiance) {
+priv fn pbr_display() -> str {
+    r#"vec3 displayColor(vec3 radiance) {
     // Filmic curve followed by the piecewise sRGB transfer function.
     vec3 x = clamp(radiance,0.0,65504.0);
     vec3 c = clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0);
     return mix(12.92*c,1.055*pow(c,vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c));
 }
 
-void main() {
-    if (slot == -2) {
-        fragment = vec4(pigment,1.0);
-        return;
-    }
-    vec3 v = unitVector(eyeTime.xyz-world);
-    vec3 l = unitVector(sun.xyz);
-    vec3 color;
-    if (slot < 0) {
-        float disk = 1.0-smoothstep(0.018,0.021,length(-v-l));
-        color = atmosphere(-v,l,0.0) + disk*warmth*max(sun.w,0.0)*3.0;
-    } else {
-        color = surface(unitVector(axis),v,l,clamp(pigment,0.0,1.0),materials[slot]);
-    }
-    fragment = vec4(displayColor(color),1.0);
-}
-"#)
-    source
+"#
 }
 
 test "six PBR slots leave camera, light and sibling records intact" {

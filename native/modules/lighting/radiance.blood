@@ -1,0 +1,153 @@
+namespace lighting
+
+// CPU reference for direct lighting of a horizontal material sample.
+// All vectors are in world metres. Inputs to the ray routines use unit
+// directions and the finite distance to the source, excluding the far side.
+priv fn dot(a:[f64;3],b:[f64;3]) -> f64 {
+    a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+}
+
+priv fn diff(a:[f64;3],b:[f64;3]) -> [f64;3] {
+    [a[0]-b[0],a[1]-b[1],a[2]-b[2]]
+}
+
+priv fn unit(a:[f64;3]) -> [f64;3] {
+    let len = std.f64.sqrt(std.f64.max(1.0e-18,dot(a,a)))
+    [a[0]/len,a[1]/len,a[2]/len]
+}
+
+priv fn fade(distance:f64,half_width:f64) -> f64 {
+    if half_width <= 0.0 { return if distance<0.0 { 0.0 } else { 1.0 } }
+    let u = std.f64.clamp(0.5+0.5*distance/half_width,0.0,1.0)
+    u*u*(3.0-2.0*u)
+}
+
+pub fn sphere_visibility(origin:[f64;3],direction:[f64;3],reach:f64,slope:f64,
+                         center:[f64;3],radius:f64) -> f64 {
+    if !(reach>0.0 && radius>0.0) { return 1.0 }
+    let c = diff(center,origin)
+    if dot(c,c)<radius*radius { return 0.0 }
+    let along = dot(c,direction)
+    if along<=0.0 || along-radius>=reach { return 1.0 }
+    let t = std.f64.min(along,reach)
+    let d = [c[0]-t*direction[0],c[1]-t*direction[1],c[2]-t*direction[2]]
+    let gap = std.f64.sqrt(dot(d,d))-radius
+    fade(gap,t*slope)
+}
+
+// Separating axes for a segment and an axis-aligned box. Test all three
+// coordinate axes and their cross products with the ray. Ignore a parallel
+// cross product as it cannot supply a separating axis.
+pub fn box_visibility(origin:[f64;3],direction:[f64;3],reach:f64,slope:f64,
+                      center:[f64;3],half:[f64;3]) -> f64 {
+    let o = diff(origin,center)
+    let support = half[0]*std.f64.abs(direction[0])+half[1]*std.f64.abs(direction[1])+half[2]*std.f64.abs(direction[2])
+    if -dot(o,direction)-support>=reach { return 1.0 }
+    let gap = -1.0e12
+    for i in 0u64..3 {
+        if !(half[i]>0.0 && reach>0.0) { return 1.0 }
+        let end = o[i]+reach*direction[i]
+        let sep = std.f64.max(std.f64.min(o[i],end),std.f64.min(-o[i],-end))-half[i]
+        if sep>=0.0 && (std.f64.abs(o[i])>=half[i] && o[i]*direction[i]>=0.0) { return 1.0 }
+        gap = std.f64.max(gap,sep)
+        let j = (i+1)%3
+        let a = direction[i]
+        let b = direction[j]
+        let len = std.f64.sqrt(a*a+b*b)
+        if len>1.0e-8 {
+            let axis_gap = std.f64.abs(o[i]*b-o[j]*a)-half[i]*std.f64.abs(b)-half[j]*std.f64.abs(a)
+            gap = std.f64.max(gap,axis_gap/len)
+        }
+    }
+    let t = std.f64.clamp(-dot(o,direction),0.0,reach)
+    fade(gap,t*slope)
+}
+
+// Compactly supported, inverse-square attenuation for a finite source.
+// Radius bounds near-field intensity. Both value and derivative vanish
+// at the range limit. The squared distance floor protects a point source.
+pub fn attenuation(distance:f64,radius:f64,reach:f64) -> f64 {
+    if !(distance>=0.0 && radius>=0.0 && reach>distance) { return 0.0 }
+    let u = distance/reach
+    let edge = 1.0-u*u*u*u
+    edge*edge/std.f64.max(1.0e-6,std.f64.max(distance*distance,radius*radius))
+}
+
+priv fn fifth(x:f64) -> f64 { x*x*x*x*x }
+
+// GGX with height-correlated Smith visibility and Schlick Fresnel.
+// The incident value already includes the cosine of incidence.
+pub fn reflected(n:[f64;3],v:[f64;3],l:[f64;3],base:[f64;3],roughness:f64,
+                 metal:f64,incident:[f64;3]) -> [f64;3] {
+    let rough = std.f64.clamp(roughness,0.045,1.0)
+    let h = unit([v[0]+l[0],v[1]+l[1],v[2]+l[2]])
+    let nv = std.f64.clamp(dot(n,v),0.0001,1.0)
+    let nl = std.f64.clamp(dot(n,l),0.0,1.0)
+    let nh = std.f64.clamp(dot(n,h),0.0,1.0)
+    let vh = std.f64.clamp(dot(v,h),0.0,1.0)
+    let a2 = rough*rough*rough*rough
+    let d = (1.0-nh*nh)+nh*nh*a2
+    let dist = a2/(3.14159265*d*d)
+    let gv = nl*std.f64.sqrt(nv*nv*(1.0-a2)+a2)
+    let gl = nv*std.f64.sqrt(nl*nl*(1.0-a2)+a2)
+    let vis = 0.5/std.f64.max(gv+gl,1.0e-6)
+    let result:[f64;3] = [0.0;3]
+    for i in 0u64..3 {
+        let f0 = 0.04*(1.0-metal)+base[i]*metal
+        let f = f0+(1.0-f0)*fifth(1.0-vh)
+        let brdf = (1.0-f)*(1.0-metal)*base[i]/3.14159265+dist*vis*f
+        result[i] = incident[i]*brdf
+    }
+    result
+}
+
+pub fn probe(x:f64,z:f64,lamp_x:f64,radius:f64,blocker_x:f64,rough:f64,metal:f64) -> [f64;5] {
+    let delta = [lamp_x-x,2.0,-1.5-z]
+    let distance = std.f64.sqrt(dot(delta,delta))
+    let l = unit(delta)
+    let visibility = sphere_visibility([x,0.0,z],l,distance,radius/distance,[blocker_x,1.0,-0.75],0.42)
+    let e = 15.0*attenuation(distance,radius,10.0)*l[1]*visibility
+    let color = reflected([0.0,1.0,0.0],unit([0.0,1.0,1.0]),l,[0.65,0.24,0.063],rough,metal,[e,e,e])
+    [visibility,e,color[0],color[1],color[2]]
+}
+
+test "opaque sphere clips against a finite light segment" {
+    let p:[f64;3] = [0.0,0.0,0.0]
+    let l:[f64;3] = [0.0,1.0,0.0]
+    assert sphere_visibility(p,l,3.0,0.0,[0.0,1.0,0.0],0.5) == 0.0
+    assert sphere_visibility(p,l,3.0,0.0,[0.0,-1.0,0.0],0.5) == 1.0
+    assert sphere_visibility(p,l,3.0,0.0,[0.0,-0.1,0.0],0.5) == 0.0
+    assert sphere_visibility(p,l,3.0,0.0,[0.0,4.0,0.0],0.5) == 1.0
+    assert sphere_visibility(p,l,3.0,0.0,[0.45,3.4,0.0],0.5) == 1.0
+    assert sphere_visibility(p,l,3.0,0.0,[0.45,3.1,0.0],0.5) == 0.0
+    let near = sphere_visibility(p,l,3.0,0.1,[0.59,0.8,0.0],0.5)
+    let far = sphere_visibility(p,l,3.0,0.1,[0.59,2.0,0.0],0.5)
+    assert near == 1.0 && far>0.5 && far<near
+}
+
+test "axis aligned, corner and reversed box rays match slab expectations" {
+    let p:[f64;3] = [0.0,0.0,0.0]
+    let h:[f64;3] = [0.3,0.3,0.3]
+    let l:[f64;3] = [0.0,1.0,0.0]
+    assert box_visibility(p,l,3.0,0.0,[0.0,1.0,0.0],h) == 0.0
+    assert box_visibility(p,l,3.0,0.0,[0.0,4.0,0.0],h) == 1.0
+    assert box_visibility(p,l,3.0,0.4,[0.0,3.4,0.0],h) == 1.0
+    assert box_visibility(p,l,3.0,0.0,[0.31,1.0,0.0],h) == 1.0
+    assert box_visibility(p,l,3.0,0.0,[0.0,-1.0,0.0],h) == 1.0
+    let angled = unit([1.0,1.0,0.0])
+    assert box_visibility(p,angled,4.0,0.0,[1.59,1.0,0.0],h) == 0.0
+    assert box_visibility(p,angled,4.0,0.0,[1.61,1.0,0.0],h) == 1.0
+    assert box_visibility(p,angled,4.0,0.1,[1.61,1.0,0.0],h) < 1.0
+}
+
+test "distance falloff, penumbra, metallic response and umbra" {
+    let shadow = probe(0.0,0.0,-2.0,0.24,-1.0,0.5,0.0)
+    for x in shadow { assert x == 0.0 }
+    let lit = probe(0.0,0.0,-2.0,0.24,3.0,0.5,0.0)
+    let polished = probe(0.0,0.0,-2.0,0.24,3.0,0.1,1.0)
+    assert lit[0]==1.0 && lit[1]>0.0 && lit[2]>lit[3] && lit[3]>lit[4]
+    assert polished[2]!=lit[2]
+    assert attenuation(10.0,0.25,10.0) == 0.0 && attenuation(11.0,0.25,10.0)==0.0
+    assert attenuation(0.0,0.25,10.0)==16.0
+    assert attenuation(1.0,0.1,10.0)>4.0*attenuation(2.0,0.1,10.0)
+}

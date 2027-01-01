@@ -1,31 +1,32 @@
 # Roina · Blood engine handoff
 
-**R-038 · 2027-01-01** · Continue [Bloodlathe](docs/BLOODLATHE.md) on feature/r-038-blood-lathe until merged. Based on develop at 96b11ed after [#24](https://github.com/omaquu/roina/pull/24). Keep the public site separate.
+**R-039 · 2027-01-01** · Continue on feature/r-039-blood-runtime until merged. Stacked on [#25](https://github.com/omaquu/roina/pull/25) at 63a7971. [#23](https://github.com/omaquu/roina/pull/23) and [#24](https://github.com/omaquu/roina/pull/24) merged into develop at 96b11ed. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
 
-## Next task: R-020 — size parallel jobs from measured cost
+## Next task: R-022 — stream a bounded world with persistent populations
 
-Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work justifies dispatch, then implement a bounded Blood policy shared by desktop, offline Wasm and the headless planner. Keep the existing fixed path for comparison. See the [roadmap](docs/GEN2.md#blood-engine-roadmap). Crowd simulation moves to R-021.
+Bring the [spatial index](docs/SPATIAL.md) and [terrain scheduler](docs/DISPATCH.md) together in a seeded test world. Keep fixed dispatch as the control. Retain the same Blood source on native and HTML builds.
 
 ## Acceptance
 
-- Compare sparse, dense and rapidly reversing routes with one and four native lanes, browser workers and workers unavailable. Separate time in the queue, dispatch, execution, readback and upload. Record p95, p99 and settlement times.
-- Respect per-frame byte and upload budgets, bound outstanding jobs and retain valid meshes until replacement. Test fallback and guarantee progress under limited capacity.
-- Compare settled geometry and gameplay state across policies. Run the [stream checks](docs/BLOOD-STREAMING.md#verify-the-built-files), profiler and both packaged targets. Keep the default policy until measurements warrant a change.
+- Stream a fixed number of cells while moving across both axes, including negative coordinates, teleports and rapid reversals. Track peak bytes, queue depth, retained cells, entity count and timings per frame.
+- Compare nearby IDs with brute force. Revisit unloaded regions, match generated content by seed and retain gameplay edits. Reject late work when a slot is reassigned.
+- Replay against single-lane, four-lane, Worker and fallback packages. Compare settled digests, p95, p99 and time to settle on both tapes. Keep device performance claims separate from software rasterization.
 
 ## Verified
 
-Blood 0.0.28 check, clean lint, 22 Shoal tests, six asset tests and three authoring adapter tests. Native Linux and offline Chromium matched on 96 frames each for the bundled Quaternius swim clip, an upstream walking fox and a stationary mannequin. All eight question schemas ran through the pinned upstream scripts. Keep the JSONL redirection inside the Xvfb command so SDL diagnostics stay on the CI log.
+Blood 0.0.28 checks, clean lint, 35 tests for each Probe variant, 23 Crowd tests and 21 Lantern tests. All 18 dispatch traces matched settled geometry and gameplay. The first Crowd replay frame tested 400 of 4096 centres and retained 90 after frustum tests. Native Linux and offline Chromium matched on 96 frames in each new client. [Lighting QA](docs/LIGHTING.md) also compares rendered pixels across GL and WebGL. The 74-call catalog includes dispatch, spatial, lighting and bloodlathe. The existing browser lab passed npm run verify. Redirect JSONL files inside the Xvfb shell so SDL diagnostics stay on the CI log.
 
 ## Limitations
 
-The [agent tool](docs/LATHE-AGENT.md) requires an explicitly trusted authoring checkout. An end-to-end drawing job remains untested. Shoal loads one rigid TR clip with vertex colours. Tests used software rendering. See [import limits](docs/BLOODLATHE.md#import-limits).
+Adaptive terrain batches can take extra frames to settle. Keep them opt-in pending hardware tests. Crowd uses a single simulation owner for 4096 stable slots, without pathfinding. Dynamic PBR uses four point lights plus sun and eleven sphere or axis-aligned box proxies. No triangle shadow maps or WGSL lighting yet. Software rendering validates behavior. Windows hardware, target GPU timings and release testing remain separate.
 
 ## Rollback
 
-Omit the bloodlathe module, caller and asset fields or use the parent SDK. Preserve user projects, assets and notices.
+Return to probe or zero the owner target. Omit spatial and its callers. Remove lighting, the rig binding and its casters to use the unchanged PBR shader. The previous SDK stays available on the parent branch.
 
 ## History of SDK work
 
+- **R-038** adds [Bloodlathe](docs/BLOODLATHE.md) in [#25](https://github.com/omaquu/roina/pull/25). Shoal passed 22 Blood tests. The fish, walking fox and 65-joint mannequin each passed 96 offline replay frames, including float32 scale rounding on the latter two rigs. The eight upstream authoring schemas were exercised. Complete image-to-model generation remains untested.
 - **R-037** adds [Wobble](docs/WOBBLE.md), [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md) in [#24](https://github.com/omaquu/roina/pull/24), with 96-frame parity for all three clients.
 - **R-036** adds [Quarry](docs/MESH-PAGES.md) in [#23](https://github.com/omaquu/roina/pull/23), two LOD cuts, index page fallback and GPU occlusion behind a known solid rectangle. 96-frame desktop and HTML tests checked 347,817 indices. Omit --paged for the resident importer.
 - **R-035** brought the original 54 [Spectrum effects](docs/EFFECTS.md) and opt-in desktop compute alongside WebGPU. [#22](https://github.com/omaquu/roina/pull/22) merged into develop at f74d36f.

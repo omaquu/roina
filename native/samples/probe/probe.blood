@@ -284,7 +284,7 @@ priv fn probe_hud(width: i32, height: i32, paused: i32, view: i32, st: StreamSam
 pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host, std.tasks.Tasks } {
     let cx = focus_cell(s.focus_x)
     let cz = focus_cell(s.focus_z)
-    if !stream_step(mut s.window,StreamLimits {},cx,cz,paused,mut work,garden) { return false }
+    if !stream_step(mut s.window,probe_limits(),cx,cz,paused,mut work,garden) { return false }
     let distance = if view == 1 { 84.0 } else if view == 2 { 42.0 } else { 61.0 }
     let focus_x = s.focus_x.to_f64()
     let focus_z = s.focus_z.to_f64()

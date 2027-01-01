@@ -34,10 +34,16 @@ def pinned(module):
     return path
 
 
+def sample_name(name):
+    if name == "probe-adaptive":
+        return "probe"
+    return "atlas" if name in ATLAS else name
+
+
 def source_set(name):
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
         raise SystemExit("Invalid sample name")
-    sample = SRC / "samples" / ("atlas" if name in ATLAS else name)
+    sample = SRC / "samples" / sample_name(name)
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
     if name in RIDGE:
         if not {"clusterlod", "clusterpages", "vtlive"} <= set(config["modules"]):
@@ -67,7 +73,12 @@ def source_set(name):
             if not extra:
                 raise SystemExit(f"Missing module {module}")
             files.extend(extra)
+    if "pbr" in config["modules"] and "lighting" not in config["modules"]:
+        files.append(SRC / "modules/pbr/default/palette.blood")
     files.extend(sorted(sample.glob("*.blood")))
+    if sample.name == "probe":
+        policy = "adaptive.blood" if name == "probe-adaptive" else "fixed.blood"
+        files.append(sample / "policy" / policy)
     if sample.name == "atlas":
         views = sample / "views"
         files.append(views / ("ridge.blood" if name in RIDGE else "survey.blood"))
@@ -82,6 +93,8 @@ def source_set(name):
 
 
 def model_options(config):
+    if "lighting" in config["modules"] and "pbr" not in config["modules"]:
+        raise ValueError("lighting needs the pbr material module")
     if "meshpages" in config["modules"] and not supports_webgpu(config):
         raise ValueError("meshpages needs meshasset + pbr and an exclusive vertex bank")
     if "meshasset" not in config["modules"]:
@@ -133,7 +146,7 @@ def cook_model(data, limit):
 
 def supports_webgpu(config):
     modules = set(config["modules"])
-    return {"meshasset", "pbr"} <= modules and not modules & {"vtlive", "clusterpages"}
+    return {"meshasset", "pbr"} <= modules and not modules & {"vtlive", "clusterpages", "lighting"}
 
 
 def stage(folder, name, target):
@@ -142,7 +155,7 @@ def stage(folder, name, target):
         import bloodlathe
         lathe = bloodlathe.filename(config)
         if lathe:
-            data = bloodlathe.read(SRC / "samples" / name / lathe)
+            data = bloodlathe.read(SRC / "samples" / sample_name(name) / lathe)
             (folder / "actor.blood").write_bytes(bloodlathe.source(data, config.get("clip")))
         model = model_options(config)
         if model:

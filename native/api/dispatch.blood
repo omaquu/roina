@@ -1,0 +1,22 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 9 || output.len() != 6 { return 0 }
+    let lo = [0i32,1,1,0,1,0,0,0,1]
+    let hi = [9i32,3,3,3,1000000,1000000,1000000,1000000,1000000]
+    for i in 0u64..9 {
+        let v = args[i]
+        if !(v >= lo[i].to_f64() && v <= hi[i].to_f64() && v == std.f64.floor(v)) { return 0 }
+    }
+    let costs = DispatchCosts {cell_us:args[4].to_i32(),dispatch_us:args[5].to_i32(),
+        read_us:args[6].to_i32(),upload_us:args[7].to_i32()}
+    let p = dispatch_plan(args[0].to_i32(),args[1].to_i32(),args[2].to_i32(),args[3].to_i32(),costs,args[8].to_i32())
+    output[0] = p.jobs.to_f64()
+    output[1] = if p.lanes > 0 { 1.0 } else { 0.0 }
+    output[2] = p.lanes.to_f64()
+    output[3] = p.owner_us.to_f64()
+    output[4] = p.worker_us.to_f64()
+    output[5] = if p.over_budget { 1.0 } else { 0.0 }
+    6
+}

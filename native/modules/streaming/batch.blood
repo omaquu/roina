@@ -11,7 +11,7 @@ priv fn mesh_mark(mesh: [f32]) -> u32 {
 priv fn encode_cell(x: i32, z: i32, mesh: [f32]) -> Vec<f32> {
     if mesh.len() == 0 || mesh.len()%30 != 0 || mesh.len() > 262080 { return [] }
     let h = mesh_mark(mesh)
-    let packet = Vec.with_capacity<f32>(mesh.len()+5)
+    let packet = Vec.with_capacity<f32>(mesh.len()+6)
     packet.push(x.to_f32())
     packet.push(z.to_f32())
     packet.push(mesh.len().to_f32())
@@ -23,21 +23,28 @@ priv fn encode_cell(x: i32, z: i32, mesh: [f32]) -> Vec<f32> {
 
 // Both transports invoke the same pure builder, one copied pair per job.
 pub fn stream_result(id: i32, targets: [i32], build: [i32;2] -> Vec<f32> from {}) -> i32 needs { Host } {
-    if targets.len() > 6 || targets.len()%2 != 0 || id < 0 || id.to_u64() >= targets.len()/2 { return 0 }
+    if targets.len() < 2 || targets.len() > 7 || id < 0 || id.to_u64() >= targets.len()/2 { return 0 }
+    // A final sentinel requests a duration word after each complete packet.
+    // Keep both the coordinate list and wire format unchanged for fixed Probe.
+    let timed = targets.len()%2 != 0
+    if timed && targets[targets.len()-1] != -4096 { return 0 }
     let j = id.to_u64()*2
     let x = targets[j]
     let z = targets[j+1]
     if x < -2048 || x > 2048 || z < -2048 || z > 2048 { return 0 }
+    let start = if timed { Host.now() } else { 0.0 }
     let mesh = build([x,z])
     let packet = encode_cell(x,z,mesh)
     if packet.len() == 0 { return 0 }
+    if timed { packet.push(std.f64.clamp((Host.now()-start)*1000000.0,0.0,1000000.0).to_f32()) }
     Host.job_result(packet)
 }
 
 // Verify the whole batch before replacing any resident tile. read_job_batch
 // also rejects non-finite data and caps the allocation before copying.
-priv fn decode_cells(data: [f32], targets: [i32], limit: i32, mut ends: [u64;3], mut marks: [u32;3]) -> bool {
+priv fn decode_cells(data: [f32], targets: [i32], limit: i32, mut ends: [u64;3], mut marks: [u32;3], mut durations: [f32]) -> bool {
     if targets.len() == 0 || targets.len() > 6 || targets.len()%2 != 0 { return false }
+    if durations.len() != 0 && durations.len() != targets.len()/2 { return false }
     let at = 0u64
     for i in 0u64..targets.len()/2 {
         if at+5 > data.len() { return false }
@@ -52,6 +59,11 @@ priv fn decode_cells(data: [f32], targets: [i32], limit: i32, mut ends: [u64;3],
         marks[i] = h
         ends[i] = end
         at = end
+        if !durations.is_empty() {
+            if at >= data.len() || !(data[at] >= 0.0 && data[at] <= 1000000.0) { return false }
+            durations[i] = data[at]
+            at += 1
+        }
     }
     at == data.len()
 }
@@ -81,17 +93,35 @@ priv fn install_cell(mut w: StreamWindow, x: i32, z: i32, mesh: [f32], mark: u32
 test "stream packets reject truncated swapped oversized and corrupted tiles before publication" {
     let ends: [u64;3] = [0;3]
     let marks: [u32;3] = [0;3]
+    let stats: [f32;3] = [0.0;3]
     let keys = [0i32,1,1,1]
     let a = encode_cell(0,1,[1.0f32;60])
     let b = encode_cell(1,1,[2.0f32;30])
     a.append_copy(b)
-    assert decode_cells(a,keys,60,mut ends,mut marks)
+    assert decode_cells(a,keys,60,mut ends,mut marks,mut stats[..0])
     assert ends[0] == 65 && ends[1] == 100 && marks[0] != marks[1]
-    assert !decode_cells(a,[1,1,0,1],60,mut ends,mut marks)
-    assert !decode_cells(a,keys,59,mut ends,mut marks)
-    assert !decode_cells(a[..99],keys,60,mut ends,mut marks)
+    assert !decode_cells(a,[1,1,0,1],60,mut ends,mut marks,mut stats[..0])
+    assert !decode_cells(a,keys,59,mut ends,mut marks,mut stats[..0])
+    assert !decode_cells(a[..99],keys,60,mut ends,mut marks,mut stats[..0])
     a[99] = 0.125
-    assert !decode_cells(a,keys,60,mut ends,mut marks)
+    assert !decode_cells(a,keys,60,mut ends,mut marks,mut stats[..0])
     a[2] = std.f32.NAN
-    assert !decode_cells(a,keys,60,mut ends,mut marks)
+    assert !decode_cells(a,keys,60,mut ends,mut marks,mut stats[..0])
+}
+
+test "worker time trailers cannot be mistaken for cell geometry" {
+    let ends: [u64;3] = [0;3]
+    let marks: [u32;3] = [0;3]
+    let stats: [f32;2] = [0.0;2]
+    let data = encode_cell(0,0,[1.0f32;30])
+    data.push(75.0)
+    data.append_copy(encode_cell(1,1,[2.0f32;60]))
+    let keys = [0i32,0,1,1]
+    assert !decode_cells(data,keys,60,mut ends,mut marks,mut stats)
+    data.push(42.25)
+    assert decode_cells(data,keys,60,mut ends,mut marks,mut stats)
+    assert ends[0]==35 && ends[1]==101 && stats[0]==75.0 && stats[1]==42.25
+    assert !decode_cells(data,keys,60,mut ends,mut marks,mut stats[..0])
+    data[35] = std.f32.NAN
+    assert !decode_cells(data,keys,60,mut ends,mut marks,mut stats)
 }

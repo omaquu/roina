@@ -1,0 +1,163 @@
+namespace roina
+
+// Faceted floating lanterns. Author each section once around the local
+// vertical axis. All positions are in metres, RGB is linear.
+priv fn corner(mut v:Vec<f32>,p:[f64;3],n:[f64;3],rgb:[f64;3],slot:i32) {
+    for f in p { v.push(f.to_f32()) }
+    for f in n { v.push(f.to_f32()) }
+    for f in rgb { v.push(f.to_f32()) }
+    v.push(slot.to_f32())
+}
+
+priv fn band(mut v:Vec<f32>,x:f64,z:f64,y:f64,h:f64,lo:f64,hi:f64,color:[f64;3],slot:i32) {
+    let slope = (lo-hi)/h
+    for i in 0i32..8 {
+        let a = 0.7853981633974483*i.to_f64()
+        let n = [std.f64.sin(a),slope,std.f64.cos(a)]
+        for k in [0i32,1,3,3,2,0] {
+            let b = a+(k%2).to_f64()*0.7853981633974483-0.39269908169872414
+            let r = if k<2 { lo } else { hi }
+            let p = [x+std.f64.sin(b)*r,y+(k/2).to_f64()*h,z+std.f64.cos(b)*r]
+            corner(mut v,p,n,color,slot)
+        }
+    }
+}
+
+priv fn seal(mut v:Vec<f32>,x:f64,z:f64,y:f64,r:f64,thickness:f64,color:[f64;3],slot:i32,dash:i32) {
+    for i in 0i32..48 {
+        if i%dash!=0 { continue }
+        for k in [0i32,1,3,3,2,0] {
+            let a = 6.283185307179586*(i+k%2).to_f64()/48.0
+            let s = r-thickness*(k/2).to_f64()
+            corner(mut v,[x+s*std.f64.cos(a),y,z+s*std.f64.sin(a)],[0.0,1.0,0.0],color,slot)
+        }
+    }
+}
+
+priv fn tile(mut v:Vec<f32>,x:f64,z:f64,y:f64,w:f64,d:f64,color:[f64;3],slot:i32) {
+    for k in [0i32,1,3,3,2,0] {
+        let p = [x+(if k%2==0 { -w } else { w }),y,z+(if k<2 { -d } else { d })]
+        corner(mut v,p,[0.0,1.0,0.0],color,slot)
+    }
+}
+
+priv fn street() -> Vec<f32> {
+    let v = Vec.with_capacity<f32>(190000)
+    tile(mut v,0.0,0.0,-0.05,120.0,120.0,[0.008,0.014,0.029],0)
+    for i in -12i32..12 {
+        let z = i.to_f64()*2.0+1.0
+        let factor = if i%2==0 { 1.0f64 } else { 0.74f64 }
+        for j in -12i32..12 {
+            let x = j.to_f64()*2.0+1.0
+            let offset = ((i+12)*(j+12)%7).to_f64()*0.0007
+            tile(mut v,x,z,0.0,0.997,0.986,[0.008+offset,0.029*factor,0.060*factor+offset],0)
+            tile(mut v,x,z-0.941,0.001,0.878,0.011,[0.045,0.153,0.197],1)
+            tile(mut v,x,z+0.941,0.001,0.878,0.011,[0.045,0.153,0.197],1)
+            let sign = if i%2==0 { 1.0f64 } else { -1.0f64 }
+            for k in [-1.0f64,1.0] {
+                let rgb: [f64;3] = if j%4==0 { [0.09,0.48,0.57] } else { [0.04,0.145,0.205] }
+                corner(mut v,[x-0.080*sign,0.003,z-0.82+k*0.077],[0.0,1.0,0.0],rgb,0)
+                corner(mut v,[x+0.11*sign,0.003,z-0.82],[0.0,1.0,0.0],rgb,0)
+                corner(mut v,[x-0.074*sign,0.003,z-0.82],[0.0,1.0,0.0],rgb,0)
+            }
+        }
+        tile(mut v,0.0,z-1.0,0.001,24.0,0.009,[0.005,0.023,0.041],2)
+    }
+    move v
+}
+
+priv fn mask_color(id:u64) -> [f64;3] {
+    match (id*41+id/37)%6 {
+        0 => [0.11,0.026,0.38]
+        1 => [0.014,0.26,0.30]
+        2 => [0.026,0.09,0.31]
+        3 => [0.39,0.022,0.115]
+        4 => [0.071,0.32,0.225]
+        _ => [0.32,0.05,0.32]
+    }
+}
+
+// Taper the ear into a glowing inner triangle. The outside catches the sun.
+priv fn ear(mut v:Vec<f32>,x:f64,z:f64,y:f64,sign:f64,color:[f64;3],eye:[f64;3]) {
+    let tip = [x+sign*0.322,y+0.337,z-0.025]
+    let a = [x+sign*0.068,y,z+0.166]
+    let b = [x+sign*0.365,y-0.024,z+0.154]
+    let c = [x+sign*0.188,y,z-0.168]
+    for p in [tip,a,b] { corner(mut v,p,[0.0,0.47,1.0],color,1) }
+    for p in [tip,b,c] { corner(mut v,p,[sign,0.27,-0.16],color,1) }
+    for p in [tip,c,a] { corner(mut v,p,[-sign,0.21,0.08],color,1) }
+    let n: [f64;3] = [0.0,0.52,1.0]
+    corner(mut v,[x+sign*0.305,y+0.235,z+0.047],n,eye,2)
+    corner(mut v,[x+sign*0.169,y+0.035,z+0.166],n,eye,2)
+    corner(mut v,[x+sign*0.322,y+0.030,z+0.166],n,eye,2)
+}
+
+priv fn lantern(mut v:Vec<f32>,x:f64,z:f64,id:u64,bright:bool,hero:bool) {
+    let color: [f64;3] = if hero { [0.78,0.97,1.0] }
+        else if bright { [1.0,0.435,0.019] } else { mask_color(id) }
+    let eye: [f64;3] = if bright { [1.0,0.59,0.093] } else { [0.061,0.78,0.86] }
+    let trim: [f64;3] = if bright || hero { [0.97,0.48,0.048] } else { [0.135,0.19,0.29] }
+    let dark: [f64;3] = [0.003,0.005,0.018]
+    let h = if hero { 0.465f64 } else { 0.204+(id%5).to_f64()*0.032 }
+    let main = if bright { 4i32 } else { 3i32 }
+    // A soft-edged footprint painted directly underneath the floating body.
+    for i in 0i32..10 {
+        for k in [0i32,1] {
+            let a = (i+k).to_f64()*0.6283185307179586
+            let p = [x+0.53*std.f64.sin(a),0.008,z+0.418*std.f64.cos(a)]
+            corner(mut v,p,[0.0,1.0,0.0],[0.006,0.013,0.028],0)
+        }
+        corner(mut v,[x,0.008,z],[0.0,1.0,0.0],[0.0007,0.0009,0.002],0)
+    }
+    if hero || bright {
+        let radius = if hero { 0.94f64 } else { 0.59f64 }
+        seal(mut v,x,z,if hero { 0.016 } else { 0.011 },radius,0.025,eye,2,1)
+        seal(mut v,x,z,if hero { 0.017 } else { 0.012 },radius-0.042,0.062,eye,2,3)
+    }
+    band(mut v,x,z,h,0.082,0.18,0.34,trim,1)
+    band(mut v,x,z,h+0.082,0.33,0.34,0.232,color,main)
+    band(mut v,x,z,h+0.412,0.06,0.265,0.251,trim,1)
+    band(mut v,x,z,h+0.472,0.10,0.244,0.373,color,main)
+    band(mut v,x,z,h+0.572,0.266,0.373,0.373,dark,5)
+    band(mut v,x,z,h+0.838,0.081,0.397,0.346,color,main)
+    band(mut v,x,z,h+0.919,0.052,0.346,0.008,color,main)
+    for sign in [-1.0f64,1.0] {
+        ear(mut v,x,z,h+0.87,sign,color,eye)
+        let a = x+sign*0.105
+        for k in [0i32,1,3,3,2,0] {
+            let p = [a+(if k%2==0 { -0.024 } else { 0.024 }),
+                     h+(if k<2 { 0.652 } else { 0.778 }),z+0.347]
+            corner(mut v,p,[0.0,0.0,1.0],eye,2)
+        }
+        // Split scarf tails point upstream in the walking lanes.
+        let dx = if hero { -sign } else if (id/64)%2==0 { -1.0f64 } else { 1.0f64 }
+        let nz = if hero { 1.0f64 } else { -1.0f64 }
+        let s = if hero { 2i32 } else { main }
+        let shade: [f64;3] = if hero { eye } else { color }
+        corner(mut v,[x,h+0.40,z],[0.0,1.0,0.0],shade,s)
+        corner(mut v,[x+dx*0.79,h+0.23,z+nz*(0.39+0.16*sign)],[0.0,1.0,0.0],shade,s)
+        corner(mut v,[x+dx*0.28,h+0.30,z+nz*(0.49+0.12*sign)],[0.0,1.0,0.0],shade,s)
+    }
+    if hero || bright {
+        seal(mut v,x,z,h+1.32,0.26,0.049,eye,2,1)
+        seal(mut v,x,z,h+1.345,0.36,0.019,eye,2,2)
+    }
+}
+
+test "NPC spheres enclose both lane directions, tails, rings and halos at every height" {
+    for lane in 0u64..2 {
+        for column in 0u64..5 {
+            for target in [false,true] {
+                let v = Vec.with_capacity<f32>(12000)
+                lantern(mut v,0.0,0.0,lane*64+column,target,false)
+                assert v.len()>0 && v.len()%30==0
+                for i in 0u64..v.len()/10 {
+                    let x = v[i*10].to_f64()
+                    let y = v[i*10+1].to_f64()-CENTRE
+                    let z = v[i*10+2].to_f64()
+                    assert x*x+y*y+z*z<BOUND*BOUND
+                }
+            }
+        }
+    }
+}

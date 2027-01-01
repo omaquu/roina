@@ -24,12 +24,45 @@ pub fn stream_step(mut w: StreamWindow, l: StreamLimits, x: i32, z: i32, paused:
     true
 }
 
+priv fn estimate(old: i32, total: f64, count: i32) -> i32 {
+    let micros = std.f64.clamp(total*1000000.0/count.to_f64()+0.5,1.0,1000000.0).to_i32()
+    (3*old+micros+2)/4
+}
+
+// Only accepted batches teach the planner. Elapsed time until polling
+// includes presentation latency and must never train a CPU cost estimate.
+priv fn learn(mut w: StreamWindow, work: Work, budget: i32, build: f64, read: f64, publish: f64) needs { Host } {
+    w.cell_us = estimate(w.cell_us,build,work.jobs)
+    w.upload_us = estimate(w.upload_us,publish,work.jobs)
+    let offloaded = work.backend != 1
+    if offloaded {
+        w.read_us = estimate(w.read_us,read,work.jobs)
+        // Thread creation and Wasm compilation are cold-start costs.
+        if w.worker_batches != 0 { w.submit_us = estimate(w.submit_us,work.dispatch,1) }
+        w.worker_batches = 1
+    }
+    if work.enabled == 0 { return }
+    let row = "{\"type\":\"dispatch\",\"revision\":${w.revision},\"jobs\":${work.jobs},\"workers\":$offloaded"
+    row.push(",\"budget_us\":$budget,\"queue_us\":${us(work.stream.queue)},\"submit_us\":${us(work.dispatch)}")
+    row.push(",\"build_us\":${us(build)},\"read_us\":${us(read)},\"publish_us\":${us(publish)}")
+    row.push(",\"cell_estimate_us\":${w.cell_us},\"bytes\":${work.buffered}}")
+    Host.trace(row)
+}
+
+priv fn admit(w: StreamWindow, cap: i32, workers: i32, budget: i32) -> DispatchPlan {
+    let costs = DispatchCosts {cell_us:w.cell_us,dispatch_us:w.submit_us,read_us:w.read_us,upload_us:w.upload_us}
+    dispatch_plan(cap,cap,cap,workers,costs,budget)
+}
+
 priv fn pump(mut w: StreamWindow, l: StreamLimits, paused: i32, mut work: Work,
     build: [i32;2] -> Vec<f32> from {}) -> bool needs { Host, std.tasks.Tasks } {
     let width = std.tasks.Tasks.width().to_i32()
     // Reserve room for all nine meshes plus one temporary replacement,
     // even if all ten reach the maximum payload simultaneously.
     let limit = l.resident_bytes / 40
+    let adaptive = l.owner_us > 0
+    let timed = adaptive || l.trace_costs != 0
+    let clock = if timed { 1i32 } else { work.enabled }
     let local = paused != 0 || w.local_only != 0
     if w.pending != 0 {
         w.age += 1
@@ -44,20 +77,30 @@ priv fn pump(mut w: StreamWindow, l: StreamLimits, paused: i32, mut work: Work,
             let _ = Host.live_poll(w.revision)
         } else {
             if status == 1 {
-                let data = read_job_batch(1,count*(limit+5))
+                let read_start = if timed { Host.now() } else { 0.0 }
+                let trailer = if timed { 1i32 } else { 0i32 }
+                let data = read_job_batch(1,count*(limit+5+trailer))
                 let ends: [u64;3] = [0;3]
                 let marks: [u32;3] = [0;3]
-                if decode_cells(data,w.targets[..count.to_u64()*2],limit,mut ends,mut marks) {
+                let times: [f32;3] = [0.0;3]
+                if decode_cells(data,w.targets[..count.to_u64()*2],limit,mut ends,mut marks,mut times[..(count*trailer).to_u64()]) {
                     work.jobs = count
                     work.backend = if width == 1 { 3 } else { 4 }
-                    work.duration = clock_if(work.enabled)-w.sent
+                    let ready = clock_if(clock)
+                    work.duration = ready-w.sent
                     work.dispatch = w.dispatch
                     let at = 0u64
                     for i in 0u64..count.to_u64() {
                         let cx = w.targets[i*2]
                         let cz = w.targets[i*2+1]
                         if !install_cell(mut w,cx,cz,data[at+5..ends[i]],marks[i],mut work) { return false }
-                        at = ends[i]
+                        at = ends[i]+trailer.to_u64()
+                    }
+                    if timed {
+                        work.stream.queue = w.queue
+                        let cpu = 0.0
+                        for time in times { cpu += time.to_f64()*0.000001 }
+                        learn(mut w,work,l.owner_us,cpu,ready-read_start,Host.now()-ready)
                     }
                     return true
                 }
@@ -76,36 +119,69 @@ priv fn pump(mut w: StreamWindow, l: StreamLimits, paused: i32, mut work: Work,
     let todo: [i32;6] = [0;6]
     let n = missing_cells(w,mut todo)
     if n == 0 { return true }
-    let count = stream_batch_size(n,l)
-    let start = clock_if(work.enabled)
-    work.stream.queue = start-w.since
-    // A single cell is cheaper to prepare directly. Width 1 also selects the
-    // local path on desktop. Browser workers each own a one-lane instance.
-    if !local && count > 1 {
-        let status = Host.stream_submit(w.revision,count,todo[..count.to_u64()*2],width)
+    let cap = stream_batch_size(n,l)
+    let count = cap
+    let start = clock_if(clock)
+    if work.enabled != 0 { work.stream.queue = start-w.since }
+    let submit = !local && count > 1
+    // One Wasm owner can have external workers even when width is one.
+    // Query the device before predicting the number of execution waves.
+    if adaptive && paused == 0 {
+        let lanes = if local { 0 } else { Host.stream_capacity(width) }
+        let plan = admit(w,cap,lanes,l.owner_us)
+        count = plan.jobs
+        submit = plan.lanes > 0
+    }
+    if submit {
+        let words = count.to_u64()*2
+        let request: [i32;7] = [0;7]
+        for i in 0u64..words { request[i] = todo[i] }
+        request[words] = -4096
+        let length = if timed { words+1 } else { words }
+        let status = Host.stream_submit(w.revision,count,request[..length],width)
         if status == 1 {
             w.pending = w.revision
             w.count = count
             w.age = 0
             w.targets = todo
             w.sent = start
-            w.dispatch = clock_if(work.enabled)-start
+            w.dispatch = clock_if(clock)-start
+            w.queue = work.stream.queue
             return true
         }
         if status == 0 { w.local_only = 1 }
+        if adaptive { count = admit(w,cap,0,l.owner_us).jobs }
     }
-    work.stream.fallback = if count > 1 { 1 } else { 0 }
+    work.stream.fallback = if submit || (local && cap > 1) { 1 } else { 0 }
     work.backend = 1
     work.jobs = count
+    let publish = 0.0
     for i in 0u64..count.to_u64() {
         let cx = todo[i*2]
         let cz = todo[i*2+1]
-        let before = clock_if(work.enabled)
+        let before = clock_if(clock)
         let mesh = build([cx,cz])
         if mesh.len() == 0 || mesh.len()%30 != 0 || mesh.len() > limit.to_u64() { return false }
         let mark = mesh_mark(mesh)
-        work.duration += clock_if(work.enabled)-before
+        let done = clock_if(clock)
+        work.duration += done-before
         if !install_cell(mut w,cx,cz,mesh,mark,mut work) { return false }
+        if timed { publish += Host.now()-done }
     }
+    // A pause flush obeys the hard bytes and slots but ignores the soft
+    // time target. This keeps the final paused replay frame fully settled.
+    if timed { learn(mut w,work,l.owner_us,work.duration,0.0,publish) }
     true
+}
+
+test "sampled local costs change a subsequent decision and reset restores defaults" {
+    let w = StreamWindow {}
+    assert admit(w,3,3,600).lanes == 3
+    for _ in 0..10 { w.cell_us = estimate(w.cell_us,0.00015,3) }
+    let cheap = admit(w,3,3,600)
+    assert cheap.jobs == 3 && cheap.lanes == 0
+    w.cell_us = estimate(w.cell_us,0.002,1)
+    assert admit(w,3,3,600).lanes == 3 && admit(w,3,0,600).jobs == 1
+    w = StreamWindow {}
+    assert w.cell_us == 400 && w.local_only == 0
 }

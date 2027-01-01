@@ -10,6 +10,11 @@ pub struct StreamLimits {
     uploads: i32 = 3
     resident_bytes: i32 = 7864320
     wait_frames: i32 = 8
+    // Zero disables cost adaptation or the additional payload cap.
+    owner_us: i32 = 0
+    upload_bytes: i32 = 0
+    // Timing instrumentation can also measure the fixed policy in QA.
+    trace_costs: i32 = 0
 }
 
 @repr(C)
@@ -31,13 +36,24 @@ pub struct StreamWindow {
     sent: f64 = 0.0
     dispatch: f64 = 0.0
     local_only: i32 = 0
+    // Per-window moving estimates. Keeping these as scalars also lets the
+    // fixed headless residency probe link just this file.
+    cell_us: i32 = 400
+    submit_us: i32 = 35
+    read_us: i32 = 20
+    upload_us: i32 = 30
+    worker_batches: i32 = 0
+    queue: f64 = 0.0
 }
 
 priv fn valid_limits(l: StreamLimits) -> bool {
     l.first_mesh >= 0 && l.first_mesh <= 245 &&
     l.max_inflight >= 1 && l.max_inflight <= 3 && l.uploads >= 1 && l.uploads <= 3 &&
     l.resident_bytes >= 2400 && l.resident_bytes <= 10483200 &&
-    l.wait_frames > 0 && l.wait_frames <= 120
+    l.wait_frames > 0 && l.wait_frames <= 120 &&
+    l.trace_costs >= 0 && l.trace_costs <= 1 &&
+    l.owner_us >= 0 && l.owner_us <= 1000000 &&
+    (l.upload_bytes == 0 || l.upload_bytes >= (l.resident_bytes/40)*4)
 }
 
 // World cells map to stable slots across motion in either direction.
@@ -74,7 +90,10 @@ priv fn missing_cells(w: StreamWindow, mut out: [i32;6]) -> i32 {
 
 // Issue only what can also be installed in one presentation.
 priv fn stream_batch_size(missing: i32, limits: StreamLimits) -> i32 {
-    std.num.min(missing,std.num.min(limits.max_inflight,limits.uploads))
+    let count = std.num.min(missing,std.num.min(limits.max_inflight,limits.uploads))
+    if limits.upload_bytes == 0 { return count }
+    // Reserve room for the largest possible cell before building it.
+    std.num.min(count,limits.upload_bytes/((limits.resident_bytes/40)*4))
 }
 
 test "stream residency survives reversals, negative cells and jumps" {
@@ -110,4 +129,13 @@ test "reserve the profiler slot and a full spare before any upload" {
     assert !valid_limits(StreamLimits { resident_bytes: 2399 })
     assert !valid_limits(StreamLimits { uploads: 0 })
     assert !valid_limits(StreamLimits { wait_frames: 0 })
+}
+
+test "the payload budget covers the largest legal cell without starving the window" {
+    assert !valid_limits(StreamLimits { owner_us:-1 })
+    assert !valid_limits(StreamLimits { upload_bytes:786431 })
+    assert valid_limits(StreamLimits { owner_us:1, upload_bytes:786432 })
+    assert stream_batch_size(9,StreamLimits {upload_bytes:786432}) == 1
+    assert stream_batch_size(9,StreamLimits {upload_bytes:1572864}) == 2
+    assert stream_batch_size(9,StreamLimits {upload_bytes:2359296}) == 3
 }

@@ -1,0 +1,91 @@
+namespace roina
+
+// The camera aims at the player on the plane of the NPC sphere centres.
+// Keep its right axis on X and clamp the horizontal field for ultrawide.
+priv const CENTRE: f64 = 0.82
+priv const BOUND: f64 = 1.12
+
+priv fn alley_camera(x:f64,z:f64,aspect:f64,view:i32) -> [f64;10] {
+    let h = if view==1 { 21.0f64 } else if view==2 { 3.8f64 } else { 6.7f64 }
+    let d = if view==1 { 0.0f64 } else if view==2 { 6.7f64 } else { 8.3f64 }
+    let lens = if view==1 { 0.425f64 } else if view==2 { 0.30f64 } else { 0.335f64 }
+    [x,CENTRE+h,z+d,x,CENTRE,z,lens/std.f64.max(1.0,aspect*0.5),aspect,0.1,70.0]
+}
+
+// From plan's vertical sphere test, with centre-plane depth D-bz*dz,
+// abs(dz) <= (D*ty + r*sqrt(1+ty^2))/(by-bz*ty). The deepest such
+// point bounds horizontal reach. Round outwards before the grid query.
+priv fn camera_radius(camera:[f64;10]) -> f64 {
+    let h = camera[1]-camera[4]
+    let d = camera[2]-camera[5]
+    let depth = std.f64.sqrt(h*h+d*d)
+    let by = h/depth
+    let bz = d/depth
+    let ty = camera[6]
+    let tx = ty*camera[7]
+    let z = (depth*ty+BOUND*std.f64.sqrt(1.0+ty*ty))/(by-bz*ty)
+    let x = (depth+bz*z)*tx+BOUND*std.f64.sqrt(1.0+tx*tx)
+    std.f64.sqrt(x*x+z*z)+0.01
+}
+
+priv struct Visible {
+    masks: [u64;64] = [0;64]
+    submitted: i32 = 0
+    tested: i32 = 0
+    candidates: i32 = 0
+}
+
+priv fn visible_lanes(g:spatial.Grid,camera:[f64;10],all:bool) -> Visible {
+    let ids: [i32;4096] = [0;4096]
+    let result = Visible {}
+    if all {
+        for i in 0u64..4096 { ids[i] = i.to_i32() }
+        result.candidates = 4096
+    } else {
+        let near = spatial.radius(g,camera[3],camera[5],camera_radius(camera),mut ids)
+        result.candidates = near.hits
+        result.tested = near.tested
+    }
+    let bounds: [f64;1024] = [0.0;1024]
+    let out: [f64;272] = [0.0;272]
+    let base = 0u64
+    while base<result.candidates.to_u64() {
+        let n = std.num.min(256u64,result.candidates.to_u64()-base)
+        for i in 0u64..n {
+            let id = ids[base+i].to_u64()
+            bounds[4*i] = g.x[id]
+            bounds[4*i+1] = CENTRE
+            bounds[4*i+2] = g.z[id]
+            bounds[4*i+3] = BOUND
+        }
+        let count = plan(camera,bounds[0..4*n],mut out[0..16+n]).to_u64()
+        if count<16 { return Visible {} }
+        for j in 16u64..count {
+            let id = ids[base+out[j].to_u64()].to_u64()
+            result.masks[id/64] |= lantern_bit(id)
+            result.submitted += 1
+        }
+        base += n
+    }
+    move result
+}
+
+test "spatial broad phase retains every visible ID at all lenses, map edges and wrap" {
+    let g = spatial.Grid {}
+    for step in [0u32,33,6000] {
+        spatial.procession(mut g,step)
+        for view in 0i32..3 {
+            for aspect in [0.5f64,1.7777778,3.8] {
+                for edge in [-58.0f64,0.0,58.0] {
+                    let camera = alley_camera(edge,-edge,aspect,view)
+                    let selected = visible_lanes(g,camera,false)
+                    let reference = visible_lanes(g,camera,true)
+                    assert selected.submitted==reference.submitted && selected.submitted>0
+                    assert selected.submitted<=selected.candidates && selected.candidates<=selected.tested
+                    assert selected.tested<4096
+                    for i in 0u64..64 { assert selected.masks[i]==reference.masks[i] }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+namespace roina
+
+// QA-only replacement for the recorded input tape. No generated meshes,
+// worker replies or application state are injected. First allow all nine
+// cells to arrive. Traverse one boundary, stop there, then alternate across
+// the same boundary every frame. Leave enough time for a slow local owner.
+pub fn dispatch_recording(frame: i32, mut keys: [i32;10]) {
+    if frame >= 21 && frame <= 31 { keys[3] = 1 }
+    if frame >= 50 && frame < 74 { keys[(4-frame%2).to_u64()] = 1 }
+    if frame == 96 { keys[7] = 1 }
+}
