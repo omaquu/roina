@@ -4,7 +4,7 @@
 
 **[Blood engine and dual exports](BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
 
-[Current work](../HANDOFF.md) · [Contributor rules](../AGENTS.md)
+[Release checklist](RELEASE.md) · [Current work](../HANDOFF.md) · [Contributor rules](../AGENTS.md)
 
 ## Blood runtime contract
 
@@ -16,7 +16,7 @@ R-034 and R-035 add [offline effect discovery](EFFECTS.md), reusable pure Blood 
 
 ## Blood engine roadmap
 
-R-031 is an early [source SDK](GAME-SDK.md) slice requested before the later renderer milestones. It reuses API 2, the 48-word frame and the existing device interfaces. The optional [PBR shader](GAME-SDK.md#pbr-materials) and [two-level virtual meshes](GAME-SDK.md#virtual-mesh-pages) establish the first game-facing contracts. R-032 adds [Blood OBJ import](MESH-ASSETS.md), spatial partitioning and CPU frustum tests for one resident indexed asset. R-033 implements [WebGPU compute and indirect mesh drawing](WEBGPU.md) for that asset in HTML. R-035 shares the bank and indirect draw contract with the optional native OpenGL 4.3 compute backend. R-024 still needs broader GPU submission and platform coverage. R-025 still needs automatic simplification, deeper per-cluster hierarchies and page streaming for imported meshes. R-027 still needs texture maps and more complete lighting. Keep R-020 next.
+R-031 is an early [source SDK](GAME-SDK.md) slice requested before the later renderer milestones. It reuses API 2, the 48-word frame and the existing device interfaces. The optional [PBR shader](GAME-SDK.md#pbr-materials) and [two-level virtual meshes](GAME-SDK.md#virtual-mesh-pages) establish the first game-facing contracts. R-032 adds [Blood OBJ import](MESH-ASSETS.md), spatial partitioning and CPU frustum tests for one resident indexed asset. R-033 implements [WebGPU compute and indirect mesh drawing](WEBGPU.md) for that asset in HTML. R-035 shares the bank and indirect draw contract with the optional native OpenGL 4.3 compute backend. R-024 still needs broader GPU submission and platform coverage. R-036 adds [automatic simplification](LOD-COOK.md), [streamed imported indices and conservative GPU occlusion](MESH-PAGES.md) to R-025. Deeper hierarchies, vertex pages and general depth-based occlusion remain open. R-027 still needs texture maps and more complete lighting. Keep R-020 next.
 
 R-011 adds [frame traces and deterministic replay](PROFILER.md) and the first repeated parallel terrain job. R-012 adds [bounded live streaming](BLOOD-STREAMING.md) and GPU resource eviction. After R-019, prioritize measured worker sizing (R-020), crowd simulation and queries (R-021), then a procedural world with a bounded moving window (R-022). The proposed rendering sequence is hierarchical depth (R-023), GPU submission (R-024) and virtualized mesh clusters (R-025). Physics, materials and lighting, animation, scene editing and packaging follow as R-026 through R-030. These are planned milestones. The table below lists acceptance examples across those systems. Compare the same recorded inputs, device, resolution, quality and build flags. Publish raw timings and correctness results together.
 

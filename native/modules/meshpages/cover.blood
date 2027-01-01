@@ -1,0 +1,82 @@
+namespace roina
+
+// Opaque, depth-writing, front-facing axis-aligned rectangle in world
+// coordinates. A zero rectangle or a camera on its back disables the test.
+// The caller must actually render the entire surface with the same camera.
+@repr(C)
+@derive(Copy)
+pub struct Cover {
+    left: f32 = 0.0
+    right: f32 = 0.0
+    bottom: f32 = 0.0
+    top: f32 = 0.0
+    z: f32 = 0.0
+}
+
+priv fn eye_planes(c: Cover, eye: [f64], vp: [f64], mut planes: [f32]) -> bool {
+    if eye.len() != 10 || vp.len() < 16 || planes.len() != 20 ||
+        !(c.left < c.right && c.bottom < c.top) { return false }
+    let z = c.z.to_f64()
+    let d = eye[2]-z
+    if !(d > eye[8]) { return false }
+    for x in [c.left,c.right] {
+        for y in [c.bottom,c.top] {
+            let w = vp[3]*x.to_f64()+vp[7]*y.to_f64()+vp[11]*z+vp[15]
+            if !(w > eye[8]+0.0001 && w < eye[9]-0.0001) { return false }
+        }
+    }
+    let edges: [f32;4] = [c.left,c.right,c.bottom,c.top]
+    for i in 0u64..4 {
+        let axis = i/2
+        let sign = if i%2 == 0 { 1.0f64 } else { -1.0f64 }
+        let edge = edges[i].to_f64()
+        let delta = edge-eye[axis]
+        let norm = sign/std.f64.sqrt(d*d+delta*delta)
+        planes[4*i] = 0.0
+        planes[4*i+1] = 0.0
+        planes[4*i+axis] = (norm*d).to_f32()
+        planes[4*i+2] = (norm*delta).to_f32()
+        planes[4*i+3] = (-norm*(d*edge+delta*z)).to_f32()
+    }
+    planes[16] = 0.0
+    planes[17] = 0.0
+    planes[18] = -1.0
+    planes[19] = c.z
+    for v in planes { if !std.f32.is_finite(v) { return false } }
+    true
+}
+
+priv fn covered(p: [f32], b: [f64]) -> bool {
+    if p.len() != 20 || b.len() != 4 { return false }
+    for i in 0u64..5 {
+        let distance = p[i*4+3].to_f64()
+        let magnitude = 1.0+std.f64.abs(distance)
+        for k in 0u64..3 {
+            let v = p[i*4+k].to_f64()*b[k]
+            magnitude += std.f64.abs(v)
+            distance += v
+        }
+        if !(distance > b[3]+0.00002*magnitude) { return false }
+    }
+    true
+}
+
+test "opaque rectangle only hides whole spheres behind its front face" {
+    let c = Cover { left:-1.0, right:1.0, bottom:-1.0, top:1.0, z:1.0 }
+    let eye: [f64;10] = [0.0,0.0,3.0,0.0,0.0,0.0,0.5,1.0,0.1,10.0]
+    let vp: [f64;16] = [0.0;16]
+    let p: [f32;20] = [0.0;20]
+    assert plan(eye,[],mut vp) == 16 && eye_planes(c,eye,vp,mut p)
+    assert covered(p,[0.0,0.0,0.0,0.5])
+    assert !covered(p,[0.0,0.0,0.5,0.5])
+    assert !covered(p,[0.0,0.0,1.6,0.1])
+    for edge in [-1.4f64,1.4f64] {
+        assert !covered(p,[edge,0.0,0.0,0.2])
+        assert !covered(p,[0.0,edge,0.0,0.2])
+    }
+    eye[2] = -3.0
+    assert !eye_planes(c,eye,vp,mut p)
+    eye[2] = 3.0
+    eye[8] = 2.5
+    assert !eye_planes(c,eye,vp,mut p)
+}

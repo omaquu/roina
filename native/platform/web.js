@@ -799,6 +799,28 @@ export function createHost(canvas, onTrace, freshCanvas) {
       }
       return 1;
     },
+    roina_detail_page(id, slot, ptr, n) {
+      const bank = vertexBank;
+      if (
+        !gl ||
+        lost ||
+        !bank ||
+        bank.capacity !== bank.used + 6144 ||
+        id < 0 ||
+        id >= 255 ||
+        slot < 0 ||
+        slot >= 8 ||
+        n > 768
+      )
+        return 0;
+      const start = bank.used + slot * 768;
+      const old = meshes.get(id);
+      if (old && (!old.indexed || old.offset !== start * 2)) return 0;
+      if (!uploadIndices(start, ptr, n)) return 0;
+      indexRange(id, start, n);
+      bank.pageBase = bank.used;
+      return 1;
+    },
     roina_indexed(id, ptr, n) {
       const bank = vertexBank;
       if (

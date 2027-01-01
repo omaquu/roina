@@ -71,6 +71,7 @@ pub fn cook(data: [f32], limit: i32) -> str {
     source.push("\" }\npriv fn index_data() -> str { \"")
     source.push(std.enc.base64_str(bank.indices,.Standard))
     source.push("\" }\n")
+    append_lod(mut source,bank,p.ends)
     source
 }
 

@@ -3,6 +3,7 @@
 // remain the same for regular meshes, the indirect draw and the HUD.
 #define MESH_GL(X) \
     X(void, GetIntegerv, (GLenum, GLint *)) \
+    X(void, Uniform4fv, (GLint, GLsizei, const GLfloat *)) \
     X(void, DeleteProgram, (GLuint)) \
     X(void, DispatchCompute, (GLuint, GLuint, GLuint)) \
     X(void, MemoryBarrier, (GLbitfield)) \
@@ -11,12 +12,13 @@
 MESH_GL(DECLARE)
 
 enum { GPU_CLUSTERS, GPU_ARGS, GPU_SOURCE, GPU_COMPACT, GPU_BINDINGS };
-enum { GPU_LEAVES = 128, GPU_WORDS = 5 + GPU_LEAVES, GPU_INDICES = 49152 };
+enum { GPU_LEAVES = 128, GPU_WORDS = 5 + GPU_LEAVES, GPU_INDICES = 49152, GPU_PAGE = 768, GPU_RESERVE = 8 * GPU_PAGE };
 static struct {
     int requested, verify, first;
-    GLint render, model, bypass, phase;
+    GLint render, model, bypass, phase, cover;
     GLuint program, vao, vbo, storage[GPU_BINDINGS], count;
-    size_t indices;
+    size_t indices, vertices, base, reserve;
+    SDL_RWops *file;
 } mesh_gpu;
 
 static SDL_GLContext mesh_context(SDL_Window *window) {
@@ -48,6 +50,7 @@ static void mesh_gpu_close(void) {
         if (mesh_gpu.vao) pDeleteVertexArrays(1, &mesh_gpu.vao);
         pDeleteProgram(mesh_gpu.program);
     }
+    if (mesh_gpu.file) SDL_RWclose(mesh_gpu.file);
     memset(&mesh_gpu, 0, sizeof mesh_gpu);
 }
 
@@ -91,9 +94,10 @@ int32_t roina_compute(const uint8_t *source, size_t n) {
     }
     mesh_gpu.model = pGetUniformLocation(program, "model");
     mesh_gpu.bypass = pGetUniformLocation(program, "bypass");
+    mesh_gpu.cover = pGetUniformLocation(program, "cover[0]");
     mesh_gpu.phase = pGetUniformLocation(program, "phase");
     if (!gl_ok("mesh program") || mesh_gpu.model < 0 || mesh_gpu.bypass < 0 ||
-        mesh_gpu.phase < 0 || !mesh_gpu.render) {
+        mesh_gpu.phase < 0 || mesh_gpu.cover < 0 || !mesh_gpu.render) {
         fprintf(stderr, "Invalid mesh compute uniforms\n");
         pDeleteProgram(program);
         return -1;
@@ -112,7 +116,8 @@ static void mesh_storage(GLuint binding, size_t words, const uint32_t *data) {
 }
 
 int32_t roina_gpu_bank(int32_t first, const float *vertices, size_t nv,
-                       const uint32_t *indices, size_t ni, const uint32_t *records, size_t nr) {
+                       const uint32_t *indices, size_t ni, const uint32_t *records, size_t nr, int32_t reserve) {
+    if (reserve && reserve != GPU_RESERVE) return 0;
     if (!mesh_gpu.program || mesh_gpu.vao || !vertices || !indices || !records ||
         nv < 30 || nv % 10 || nv > GPU_INDICES * 10 || ni < 3 || ni % 3 || ni > GPU_INDICES ||
         nr < 8 || nr % 8 || nr > GPU_LEAVES * 8 || first < 0 || first > 255 - (int)(nr / 8))
@@ -138,13 +143,17 @@ int32_t roina_gpu_bank(int32_t first, const float *vertices, size_t nv,
     pGenBuffers(GPU_BINDINGS, mesh_gpu.storage);
     mesh_storage(GPU_CLUSTERS, nr, records);
     mesh_storage(GPU_ARGS, GPU_WORDS, NULL);
-    mesh_storage(GPU_SOURCE, ni, indices);
-    mesh_storage(GPU_COMPACT, ni, NULL);
+    mesh_gpu.base = ni;
+    mesh_gpu.reserve = (size_t)reserve;
+    mesh_gpu.vertices = nv / 10;
+    mesh_gpu.indices = reserve ? GPU_INDICES : ni;
+    mesh_storage(GPU_SOURCE, ni + reserve, reserve ? NULL : indices);
+    if (reserve) pBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, (GLsizeiptr)(ni * 4), indices);
+    mesh_storage(GPU_COMPACT, mesh_gpu.indices, NULL);
     pBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh_gpu.storage[GPU_COMPACT]);
     if (!gl_ok("mesh upload")) return 0;
     mesh_gpu.first = first;
     mesh_gpu.count = (GLuint)(nr / 8);
-    mesh_gpu.indices = ni;
     if (host.profile.active) {
         host.profile.bytes += nv * sizeof(float) + (ni + nr) * sizeof(uint32_t);
         host.profile.upload_seconds += roina_now() - start;
@@ -176,12 +185,58 @@ static int mesh_readback(void) {
     return 1;
 }
 
-int32_t roina_gpu_draw(int32_t first, const float *model, size_t n, int32_t all) {
-    if (!mesh_gpu.count || first != mesh_gpu.first || !model || n != 16 || (all != 0 && all != 1))
+// Exact bounded byte ranges only. The Blood client owns the directory,
+// checksum, slot selection, retries and fallback policy.
+int32_t roina_page_read(int32_t offset, uint8_t *bytes, size_t n) {
+    if (offset < 0 || !bytes || !n || n > GPU_PAGE * 2 || (size_t)offset + n > GPU_INDICES * 2) return 0;
+    if (!mesh_gpu.file) {
+        char *base = SDL_GetBasePath();
+        if (!base) return 0;
+        size_t length = strlen(base) + sizeof "model.rgeo";
+        char *path = SDL_malloc(length);
+        if (path) {
+            SDL_snprintf(path, length, "%smodel.rgeo", base);
+            mesh_gpu.file = SDL_RWFromFile(path, "rb");
+            SDL_free(path);
+        }
+        SDL_free(base);
+    }
+    return mesh_gpu.file && SDL_RWseek(mesh_gpu.file, offset, RW_SEEK_SET) == offset &&
+           SDL_RWread(mesh_gpu.file, bytes, 1, n) == n;
+}
+
+static int mesh_update(int binding, size_t at, const uint32_t *data, size_t n) {
+    double start = host.profile.active ? roina_now() : 0;
+    pBindBuffer(GL_SHADER_STORAGE_BUFFER, mesh_gpu.storage[binding]);
+    pBufferSubData(GL_SHADER_STORAGE_BUFFER, (GLintptr)(at * 4), (GLsizeiptr)(n * 4), data);
+    if (host.profile.active) {
+        host.profile.bytes += n * sizeof(uint32_t);
+        host.profile.upload_seconds += roina_now() - start;
+    }
+    return gl_ok("page upload");
+}
+
+int32_t roina_detail_records(const uint32_t *data, size_t n) {
+    if (!mesh_gpu.reserve || !data || n != 8 * mesh_gpu.count) return 0;
+    size_t total = 0, capacity = mesh_gpu.base + mesh_gpu.reserve;
+    for (size_t i = 0; i < n; i += 8) {
+        size_t start = data[i + 4], length = data[i + 5];
+        if (!length || length % 3 || length > GPU_PAGE || start > capacity ||
+            length > capacity - start || length > mesh_gpu.indices - total) return 0;
+        total += length;
+    }
+    return mesh_update(GPU_CLUSTERS, 0, data, n);
+}
+
+int32_t roina_gpu_draw(int32_t first, const float *model, size_t n, int32_t all,
+                       const float *planes, size_t count) {
+    if (!mesh_gpu.count || first != mesh_gpu.first || !model || n != 16 || all < 0 || all > 2 ||
+        (all == 2 && (!planes || count != 20)))
         return 0;
     pUseProgram(mesh_gpu.program);
     pUniformMatrix4fv(mesh_gpu.model, 1, GL_FALSE, model);
     pUniform1i(mesh_gpu.bypass, all);
+    if (all == 2) pUniform4fv(mesh_gpu.cover, 5, planes);
     pUniform1i(mesh_gpu.phase, 0);
     // Consecutive draws reuse the same command and compact index buffers.
     pMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);

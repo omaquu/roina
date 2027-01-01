@@ -12,6 +12,7 @@ struct Cluster {
 struct Draw {
     model: mat4x4f,
     bypass: u32,
+    cover: array<vec4f,5>,
 }
 @group(0) @binding(0) var<uniform> vp: mat4x4f;
 @group(0) @binding(1) var<uniform> draw: Draw;
@@ -34,6 +35,18 @@ fn visible(s: vec4f) -> bool {
     let clip = abs(vp[0])*world.x + abs(vp[1])*world.y + abs(vp[2])*world.z + abs(vp[3]);
     let pad = 0.000004 * (1.0 + dot(clip, vec4f(1.0)));
     let w = planes[3];
+    // Current-frame opaque rectangle. Reject only a sphere strictly
+    // inside all four eye planes and fully behind the depth plane.
+    if draw.bypass == 2u {
+        var hidden = true;
+        for (var k = 0u; k < 5u; k++) {
+            let p = draw.cover[k];
+            let local = transpose(m) * p;
+            let margin = 0.00002 * (1.0 + dot(abs(p),world));
+            if dot(local,vec4f(s.xyz,1.0)) <= s.w * length(local.xyz) + margin { hidden = false; }
+        }
+        if hidden { return false; }
+    }
     return !(outside(w + planes[0], s, pad) || outside(w - planes[0], s, pad) ||
              outside(w + planes[1], s, pad) || outside(w - planes[1], s, pad) ||
              outside(planes[2], s, pad) || outside(w - planes[2], s, pad));
@@ -46,7 +59,7 @@ fn selectClusters(@builtin(local_invocation_index) i: u32) {
     var count = 0u;
     if i < arrayLength(&clusters) {
         let c = clusters[i];
-        if draw.bypass != 0u || visible(c.sphere) { count = c.span.y; }
+        if draw.bypass == 1u || visible(c.sphere) { count = c.span.y; }
     }
     prefix[i] = count;
     workgroupBarrier();

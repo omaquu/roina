@@ -10,6 +10,7 @@ layout(std140, binding = 0) uniform Frame { mat4 vp; };
 uniform mat4 model;
 uniform int bypass;
 uniform int phase;
+uniform vec4 cover[5];
 
 struct Cluster {
     vec4 sphere;
@@ -33,6 +34,18 @@ bool visible(vec4 s) {
               + abs(vp[2])*world.z + abs(vp[3]);
     float pad = 0.000004 * (1.0 + dot(clip, vec4(1.0)));
     vec4 w = planes[3];
+    // Current-frame opaque rectangle. Reject only a sphere strictly
+    // inside all four eye planes and fully behind the depth plane.
+    if (bypass == 2) {
+        bool hidden = true;
+        for (uint k = 0u; k < 5u; k++) {
+            vec4 p = cover[k];
+            vec4 local = transpose(model) * p;
+            float margin = 0.00002 * (1.0 + dot(abs(p),world));
+            if (dot(local,vec4(s.xyz,1.0)) <= s.w * length(local.xyz) + margin) { hidden = false; }
+        }
+        if (hidden) { return false; }
+    }
     return !(outside(w + planes[0], s, pad) || outside(w - planes[0], s, pad) ||
              outside(w + planes[1], s, pad) || outside(w - planes[1], s, pad) ||
              outside(planes[2], s, pad) || outside(w - planes[2], s, pad));
@@ -48,7 +61,7 @@ void main() {
         uint count = 0u;
         if (i < uint(clusters.length())) {
             Cluster c = clusters[i];
-            if (bypass != 0 || visible(c.sphere)) count = c.span.y;
+            if (bypass == 1 || visible(c.sphere)) count = c.span.y;
         }
         prefix[i] = count;
         barrier();

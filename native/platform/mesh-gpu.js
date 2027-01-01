@@ -8,6 +8,7 @@ imports.roina_gpu_shaders = (v, nv, c, nc) => {
 };
 imports.roina_gpu_enabled = () => Number(!!gpu);
 imports.roina_gpu_bank = (...args) => gpu?.bank(...args) ?? 0;
+imports.roina_detail_records = (...args) => gpu?.records(...args) ?? 0;
 imports.roina_gpu_draw = (...args) => gpu?.indirect(...args) ?? 0;
 
 // Wasm links imports before async device preparation. Preserve the existing
@@ -23,6 +24,7 @@ for (const name of [
   "profile_begin",
   "vertex_bank",
   "indexed",
+  "detail_page",
   "draw_group",
 ]) {
   const key = "roina_" + name;
@@ -122,7 +124,7 @@ function meshDevice(device, context, pipeline, select, gather) {
   const slotCount = 512;
   const transforms = uniform(slotCount * 256);
   const slots = [];
-  const bypass = [new Uint32Array([0]), new Uint32Array([1])];
+  const bypass = [0, 1, 2].map((n) => new Uint32Array([n]));
   // A HUD update or mesh release may follow a reference to the old
   // buffer in this frame. Retire only after command submission.
   const retired = [];
@@ -142,6 +144,15 @@ function meshDevice(device, context, pipeline, select, gather) {
     device.queue.writeBuffer(result, 0, array);
     if (stats) stats[0] += array.byteLength;
     return result;
+  }
+  function update(buffer, offset, data) {
+    const start = stats && performance.now();
+    device.queue.writeBuffer(buffer, offset, data);
+    if (stats) {
+      stats[0] += data.byteLength;
+      stats[1] += (performance.now() - start) / 1000;
+    }
+    return 1;
   }
   function bind(pipe, entries) {
     return device.createBindGroup({
@@ -237,7 +248,44 @@ function meshDevice(device, context, pipeline, select, gather) {
     vertex_bank: () => 0,
     indexed: () => 0,
     draw_group: () => 0,
-    bank(first, v, nv, idx, ni, records, nr) {
+    detail_page(id, slot, ptr, n) {
+      if (
+        !asset?.reserve ||
+        slot < 0 ||
+        slot >= 8 ||
+        n <= 0 ||
+        n > 768 ||
+        n % 3 ||
+        asset.locked
+      )
+        return 0;
+      const data = new Uint16Array(memory.buffer, ptr >>> 0, n);
+      for (const index of data) if (index >= asset.vertices) return 0;
+      return update(
+        asset.source,
+        (asset.base + slot * 768) * 4,
+        new Uint32Array(data),
+      );
+    },
+    records(ptr, n) {
+      if (!asset?.reserve || n !== 8 * asset.count || asset.locked) return 0;
+      const data = new Uint32Array(memory.buffer, ptr >>> 0, n);
+      let total = 0;
+      for (let i = 0; i < n; i += 8) {
+        const length = data[i + 5];
+        total += length;
+        if (
+          !length ||
+          length % 3 ||
+          length > 768 ||
+          data[i + 4] + length > asset.base + asset.reserve ||
+          total > 49152
+        )
+          return 0;
+      }
+      return update(asset.clusters, 0, data);
+    },
+    bank(first, v, nv, idx, ni, records, nr, reserve) {
       const count = nr / 8;
       if (
         asset ||
@@ -251,6 +299,7 @@ function meshDevice(device, context, pipeline, select, gather) {
         nv > 491520 ||
         ni < 3 ||
         ni % 3 ||
+        (reserve !== 0 && reserve !== 6144) ||
         ni > 49152
       )
         return 0;
@@ -259,16 +308,22 @@ function meshDevice(device, context, pipeline, select, gather) {
       asset = {
         first,
         count,
+        reserve,
+        base: ni,
+        vertices: nv / 10,
+        locked: false,
         vertex: upload(
           new Float32Array(memory.buffer, v >>> 0, nv),
           U.VERTEX,
           "asset",
         ),
-        source: upload(
-          new Uint32Array(memory.buffer, idx >>> 0, ni),
-          U.STORAGE,
-          "indices",
-        ),
+        source: reserve
+          ? buffer((ni + reserve) * 4, U.STORAGE | U.COPY_DST, "indices")
+          : upload(
+              new Uint32Array(memory.buffer, idx >>> 0, ni),
+              U.STORAGE,
+              "indices",
+            ),
         clusters: upload(
           new Uint32Array(memory.buffer, records >>> 0, nr),
           U.STORAGE,
@@ -279,8 +334,20 @@ function meshDevice(device, context, pipeline, select, gather) {
           U.STORAGE | U.INDIRECT,
           "cluster arguments",
         ),
-        output: buffer(ni * 4, U.STORAGE | U.INDEX, "visible indices"),
+        output: buffer(
+          (reserve ? 49152 : ni) * 4,
+          U.STORAGE | U.INDEX,
+          "visible indices",
+        ),
       };
+      if (reserve) {
+        device.queue.writeBuffer(
+          asset.source,
+          0,
+          new Uint32Array(memory.buffer, idx >>> 0, ni),
+        );
+        if (stats) stats[0] += ni * 4;
+      }
       asset.copy = bind(gather, [
         [2, asset.clusters],
         [3, asset.args],
@@ -291,6 +358,7 @@ function meshDevice(device, context, pipeline, select, gather) {
       return 1;
     },
     begin(ptr, n) {
+      if (asset) asset.locked = false;
       if (fault) throw Error(fault);
       if (n !== 48) throw Error("Invalid WebGPU frame");
       device.queue.writeBuffer(
@@ -320,13 +388,22 @@ function meshDevice(device, context, pipeline, select, gather) {
       pass.draw(mesh.count);
       if (stats) stats[2]++;
     },
-    indirect(first, ptr, n, all) {
+    indirect(first, ptr, n, all, planes, count) {
       if (!asset || asset.first !== first) return 0;
       const slot = transformSlot(ptr, n);
+      if (all === 2) {
+        if (count !== 20) return 0;
+        device.queue.writeBuffer(
+          transforms,
+          slot.offset + 80,
+          new Float32Array(memory.buffer, planes >>> 0, 20),
+        );
+      }
+      asset.locked = true;
       device.queue.writeBuffer(transforms, slot.offset + 64, bypass[all]);
       slot.select ??= bind(select, [
         [0, frameData],
-        [1, transforms, slot.offset, 80],
+        [1, transforms, slot.offset, 160],
         [2, asset.clusters],
         [3, asset.args],
       ]);

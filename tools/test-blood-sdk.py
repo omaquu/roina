@@ -95,6 +95,14 @@ class Projects(unittest.TestCase):
         self.assertEqual(sdk.manifest(game), dict(spec, title="gallery", model="model.obj",
                                                    cluster_triangles=128))
 
+    def test_paged_import_requires_an_exclusive_pbr_bank(self):
+        with self.assertRaisesRegex(ValueError, "--model"):
+            sdk.main(["new", "gallery", "--paged"])
+        for modules in (["meshpages"], ["meshpages", "meshasset"],
+                        ["pbr", "meshasset", "meshpages", "clusterpages"]):
+            with self.assertRaisesRegex(ValueError, "exclusive"):
+                sdk.blood.model_options({"modules": modules, "model": "sample.obj"})
+
     def test_reserved_names_and_traversal(self):
         for name in ("../oops", "bad/name", "a\\b", "peli;", "foo.bar", "Upper", "con",
                      "lpt3", "com1", "aux", "nul", "prn", "all", "both", *sdk.blood.ATLAS):
