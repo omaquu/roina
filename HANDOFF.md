@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-034 · 2027-01-01** · Continue [Blood effects](docs/EFFECTS.md) on `feature/r-034-blood-effect-library` until merged. This work follows [R-033](https://github.com/omaquu/roina/pull/20) at edfe5a0. Keep Forge separate. No deployment.
+**R-035 · 2027-01-01** · Continue [dual-target GPU mesh selection](docs/WEBGPU.md) and [Spectrum](docs/EFFECTS.md) on `feature/r-035-blood-effects` until merged. Base develop 67cbd2d includes [#20](https://github.com/omaquu/roina/pull/20) and [#21](https://github.com/omaquu/roina/pull/21). Keep Forge separate. No deployment.
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -14,15 +14,15 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
-Blood 0.0.28 check and lint passed with 19 Arcana tests. All 17 headless API tests passed including standalone calls, JSON bounds and Finnish lookup. The index covers 54 directories at GameDev-AI 7fed1ab6. Three entries have callable implementations. Linux llvmpipe and offline Chromium SwiftShader matched ticks, draws and upload bytes across 96 frames and final state. The [effect check](tools/qa-blood-effects.mjs) changed all three settings separately at the same animation time, compared pixels and checked pause, reset and the license panel.
+Blood 0.0.28 check and lint passed with 35 Spectrum tests and 19 Prism tests. All 18 module tests passed. Invoked 54 headless effects. An independent Spectrum SDK project built both exports and passed native self-test. Linux llvmpipe and offline Chromium SwiftShader matched 96 frames of Spectrum ticks, draws, uploads and final state. The offline test checked 54 distinct nonblank scene regions, controls, pause and reset. The GL compute and WebGPU checks both matched CPU-selected Prism clusters, indirect arguments and compacted indices over the 96-frame route. Forced OpenGL 3.3 used the CPU path.
 
 ## Limitations
 
-The remaining 51 entries are references. A headless call samples the kernel, not an entire image. Arcana uses OpenGL 3.3 and WebGL 2, separate from the optional WebGPU mesh pipeline. No hardware frame-time measurements.
+GPU selection is opt-in. The imported asset still fits a single resident bank. Automatic LOD, imported page streaming and GPU occlusion are pending. No physical GPU timing or interactive Windows evidence. The 51 new effects are original Blood fields with reusable helpers, including 2D technique previews. They do not reproduce the entire upstream scenes, editor or hardware postprocessing pipeline. The supplemental legacy Three.js Dune menu and subpath runs timed out in the local software browser on this unchanged lab build. Keep their results separate from the Blood clients.
 
 ## Rollback
 
-Opt out by leaving the effect modules and calls out of a game. The default SDK starter remains Relay. Preserve custom project sources and keep the MIT notice with any distributed adaptations. No deployed game changed.
+Unset ROINA_GPU and omit ?webgpu for CPU cluster selection. Use the existing Arcana template or leave the fx packs and Host.pixels calls out of other games. Preserve custom project sources and the notice for the original three adapted modules.
 
 ## History of SDK work
 
@@ -30,6 +30,18 @@ Opt out by leaving the effect modules and calls out of a game. The default SDK s
 - **R-033** adds the [WebGPU backend](native/modules/meshasset/webgpu/), [device bridge](native/platform/mesh-gpu.js) and [offline readback check](tools/qa-blood-webgpu.mjs). It implements part of R-024. Keep R-020 next.
 - **R-032** adds the [Blood importer](native/modules/meshasset/cook/), [indexed asset module](native/modules/meshasset/asset.blood), [Prism client](native/samples/prism/) and SDK option to create an editable viewer from a model.
 - **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
+
+### R-034 verification
+
+Blood 0.0.28 check and lint passed with 19 Arcana tests. All 17 headless API tests passed including standalone calls, JSON bounds and Finnish lookup. The index covers 54 directories at GameDev-AI 7fed1ab6. Three entries have callable implementations. Linux llvmpipe and offline Chromium SwiftShader matched ticks, draws and upload bytes across 96 frames and final state. The [effect check](tools/qa-blood-effects.mjs) changed all three settings separately at the same animation time, compared pixels and checked pause, reset and the license panel.
+
+### R-034 limitations
+
+The remaining 51 entries are references. A headless call samples the kernel, not an entire image. Arcana uses OpenGL 3.3 and WebGL 2, separate from the optional WebGPU mesh pipeline. No hardware frame-time measurements.
+
+### R-034 rollback
+
+Opt out by leaving the effect modules and calls out of a game. The default SDK starter remains Relay. Preserve custom project sources and keep the MIT notice with any distributed adaptations. No deployed game changed.
 
 ### R-033 verification
 
@@ -159,6 +171,8 @@ The main landmark, HUD, sky and CPU staging are outside the streamed vertex limi
 Return to R-011 at 6fc5f88. Set BLOOD_THREADS=1 for the desktop serial reference. Denying Worker exercises browser recovery. Remove the streaming manifest entry and hooks together to opt out. No deployment or data migration.
 
 ## History
+
+- **R-035** adds the [Spectrum gallery](native/samples/spectrum/), [54 calls](docs/EFFECTS-CATALOG.md), [native compute](native/modules/meshasset/compute/) and two built-file checks for [desktop indices](tools/qa-blood-compute.mjs) and [offline effects](tools/qa-blood-spectrum.mjs).
 
 - **R-012 · 2026-12-31** · [Bounded terrain streaming](docs/BLOOD-STREAMING.md), asynchronous desktop and browser workers, garden windows, residency counters, eviction and a headless planner. Based on R-011.
 - **R-011 evidence** · R-011 starts at 77f3ade. Blood 0.0.28, Clang 19, Linux x64 and offline Chromium 158. Sand (33) and Probe (22) passed at one and four lanes. Echo (18) and Sund (22) passed at four. The six portable kernels passed 56 tests together. Five packaging and seven JSON tests passed. All four desktop self-tests and first-frame comparisons passed with software GL. The offline suite covered input, water, mixer and device checks, startup jobs and repeated live work. Linux tracing observed multiple OS threads on the live sand job. Serial and parallel output matched at 0, 32, 64 and 96 ticks. The concatenated 3,932,160 bytes have SHA-256 de19db39c668386ec7dec006283ef9f8748dfa522710731f5e7d7cc9110d9a48. Replay and benchmark agreed on the final state of Sand, Probe and Echo. The browser checks compare actual uploads, deny workers, delay and corrupt results, exercise reset and loss and check teardown. See [trace semantics and reproduction](docs/PROFILER.md).

@@ -462,7 +462,13 @@ export function createHost(canvas, onTrace, freshCanvas) {
       count,
     });
   }
+  let plane = null,
+    planeW = 0,
+    planeH = 0;
   function close() {
+    if (plane && !lost && gl) gl.deleteTexture(plane);
+    plane = null;
+    planeW = planeH = 0;
     // VT_RELEASE
     cancelJobs();
     clearProfile();
@@ -620,6 +626,8 @@ export function createHost(canvas, onTrace, freshCanvas) {
         if (!gl.getProgramParameter(program, gl.LINK_STATUS))
           throw Error(gl.getProgramInfoLog(program));
         gl.useProgram(program);
+        const unit = gl.getUniformLocation(program, "roinaPlane");
+        if (unit) gl.uniform1i(unit, 2);
         model = gl.getUniformLocation(program, "model");
         const block = gl.getUniformBlockIndex(program, "Frame");
         if (
@@ -685,6 +693,63 @@ export function createHost(canvas, onTrace, freshCanvas) {
         gl.deleteBuffer(mesh.vbo);
       }
       meshes.delete(id);
+    },
+    roina_pixels(w, h, ptr, n) {
+      if (
+        !gl ||
+        lost ||
+        w <= 0 ||
+        h <= 0 ||
+        w > 4096 ||
+        h > 4096 ||
+        w * h * 4 !== n ||
+        (ptr >>> 0) + n > memory.buffer.byteLength
+      )
+        return 0;
+      const start = stats && performance.now();
+      const rgba = new Uint8Array(memory.buffer, ptr >>> 0, n);
+      plane ??= gl.createTexture();
+      if (!plane) return 0;
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, plane);
+      if (planeW !== w || planeH !== h) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA8,
+          w,
+          h,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          rgba,
+        );
+      } else {
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          w,
+          h,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          rgba,
+        );
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      if (gl.getError() !== gl.NO_ERROR) return 0;
+      planeW = w;
+      planeH = h;
+      if (stats) {
+        stats[0] += n;
+        stats[1] += (performance.now() - start) / 1000;
+      }
+      return 1;
     },
     roina_vertex_bank(ptr, n, capacity) {
       if (capacity <= 0 || capacity > 0x3fffffff || capacity % 3) return 0;

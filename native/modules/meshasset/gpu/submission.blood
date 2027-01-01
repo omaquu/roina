@@ -1,0 +1,40 @@
+namespace roina
+
+// Native compute and WebGPU use the same validated cluster records,
+// 32-bit indices and draw commands. Device selection is fixed at upload.
+priv fn upload_bank(first: i32, bank: Decoded, ends: [i32]) -> bool needs { Host } {
+    let selected = prepare_mesh_device()
+    if selected == 0 { return upload_gl(first,bank,ends) }
+    if selected != 1 || Host.gpu_enabled() != 1 { return false }
+    let bounds = cluster_bounds()
+    if bounds.len() != 4*ends.len() || !asset_range(first,ends) { return false }
+    let indices = Vec.with_capacity<u32>(bank.indices.len())
+    for id in bank.indices { indices.push(id.to_u32()) }
+    let records = Vec.with_capacity<u32>(8*ends.len())
+    let start = 0u32
+    for i in 0u64..ends.len() {
+        let stop = 3*ends[i].to_u32()
+        for k in 0u64..4 { records.push(bounds[4*i+k].to_f32().to_bits()) }
+        records.push(start)
+        records.push(stop-start)
+        records.push(0)
+        records.push(0)
+        start = stop
+    }
+    start.to_u64() == indices.len() && Host.gpu_bank(first,bank.vertices,indices,records) == 1
+}
+
+pub fn draw_asset(first: i32, camera: [f64], model: [f32;16], all: bool, profile: i32) -> bool needs { Host } {
+    if Host.gpu_enabled() != 1 { return draw_gl(first,camera,model,all,profile) }
+    // The device uses the projection already uploaded by submit().
+    if camera.len() != 10 { return false }
+    for v in model { if !std.f32.is_finite(v) { return false } }
+    if model[3] != 0.0 || model[7] != 0.0 || model[11] != 0.0 || model[15] != 1.0 { return false }
+    if Host.gpu_draw(first,model,if all { 1 } else { 0 }) != 1 { return false }
+    // Report only work actually known to the CPU. No GPU readback in play.
+    if profile != 0 {
+        let total = asset_clusters()
+        Host.trace("{\"type\":\"asset_gpu\",\"first\":$first,\"all\":$all,\"total\":$total}")
+    }
+    true
+}

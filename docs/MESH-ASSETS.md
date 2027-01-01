@@ -13,7 +13,7 @@ On Windows use `./roina.cmd` with the same arguments. Creating the project copie
 
 For a ready-made example run `./roina run prism`. A/D orbits, W/S changes the lens, P pauses, R resets. C cycles **CULL** (test each cluster against the camera), **ALL** (same view with everything submitted) and **HIGH** (elevated camera). Zoom in to see savings in the profiler. The HUD shows the total number of clusters.
 
-In the HTML export press Esc and choose [Try WebGPU](WEBGPU.md) to move cluster culling and index compaction onto the GPU. Use WebGL 2 for the default reference.
+For native builds set ROINA_GPU=1 before launching to request [OpenGL 4.3 compute](WEBGPU.md). The default uses CPU selection and OpenGL 3.3. In the HTML export press Esc and choose [Try WebGPU](WEBGPU.md) to move cluster culling and index compaction onto the GPU. Use WebGL 2 for the default reference.
 
 ## Asset contract
 

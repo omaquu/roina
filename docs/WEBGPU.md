@@ -1,12 +1,30 @@
-# WebGPU mesh rendering · R-033
+# GPU mesh rendering · R-033 and R-035
 
 Build `./roina build prism html`, open `dist-web/prism.html`, press **Esc** and choose **Try WebGPU**. You can also append `?webgpu` to the file URL. Press Esc to see the active backend and switch back. Zoom with W/S, orbit with A/D, compare **CULL** and **ALL** with C and reset with R. The HUD shows the number of clusters in the asset.
 
 The same choice is available to [OBJ projects](MESH-ASSETS.md) using meshasset and pbr. WebGL 2 remains the default. WebGPU requires a browser and origin that expose it. The game works offline in supported browsers. If setup fails, the adapter falls back to WebGL 2 and reports that in the menu. A device lost during play stops the game and offers restart or WebGL 2.
 
+## Native compute
+
+Build once with `./roina build prism both`. The native executable selects the device during startup. The HTML export has its own WebGPU switch. Both options use the same [Blood bank and draw path](../native/modules/meshasset/gpu/submission.blood). The desktop [GLSL kernel](../native/modules/meshasset/compute/backend.blood) uses the same cluster format, prefix scan and compaction order as the WGSL shader.
+
+```sh
+ROINA_GPU=1 dist-native/prism/Roina
+```
+
+In Windows PowerShell, from the extracted prism folder, run the following.
+
+```powershell
+$env:ROINA_GPU = '1'
+.\Roina.exe
+Remove-Item Env:ROINA_GPU
+```
+
+Look for "GL mesh compute active" on stderr. Without the variable or a compatible OpenGL 4.3 context and entry points, Blood selects visible clusters on the CPU and uses ordinary OpenGL draws. Shader errors are fatal and reported. The [desktop device](../native/platform/mesh-compute.h) owns its buffers and releases them on shutdown. Two dispatches separated by a shader-storage barrier produce one DrawElementsIndirect call per instance. Command and element barriers protect the consumer. Only the verify mode reads indices back.
+
 ## Scope
 
-This is GPU culling and indexed submission for **one fully resident static model**, which can be drawn multiple times. It supports the existing six PBR slots. Geometry is neither simplified nor streamed. The [terrain hierarchy](ATLAS.md#hierarchical-terrain) and [Relay pages](GAME-SDK.md#virtual-mesh-pages) remain separate. The optional path excludes vtlive and clusterpages. Other games keep their existing renderer. Desktop uses Blood selection with OpenGL 3.3.
+This is GPU culling and indexed submission for **one fully resident static model**, which can be drawn multiple times. It supports the existing six PBR slots. Geometry is neither simplified nor streamed. The [terrain hierarchy](ATLAS.md#hierarchical-terrain) and [Relay pages](GAME-SDK.md#virtual-mesh-pages) remain separate. The optional path excludes vtlive and clusterpages. Other games keep their existing renderer. The default desktop path uses Blood selection with OpenGL 3.3.
 
 ## Frame contract
 
@@ -32,3 +50,16 @@ node tools/qa-blood-webgpu.mjs
 The [WebGPU check](../tools/qa-blood-webgpu.mjs) uses offline Chromium and software Vulkan. It adds readback only in the test page and compares every GPU argument block, selected cluster range, compacted index and the final simulation state with the native replay. Live checks exercise the CULL/ALL image, zoom, orbit, portrait resize, reset and fallback both before and after claiming the canvas. GPU and CPU bounds can make different conservative choices close to a clip plane. Visible geometry must survive.
 
 Use `?webgpu&benchmark` for the recorded route or `?webgpu&profile` for live controls. An asset_gpu trace reports the starting slot, total cluster count and bypass flag. Per-frame visibility and GPU timing are unavailable in this path. Frame timing includes CPU encoding and submission. Use `?benchmark` for the WebGL 2 reference with per-cluster CPU results.
+
+## Verify native compute on Linux
+
+Run on a desktop or with Xvfb exposing GL 4.3. The QA program checks each of 96 indirect commands, ordered visible IDs and compacted indices against the CPU replay. It also checks the cooked bank digest and final game state.
+
+```sh
+mkdir -p checks
+dist-native/prism/Roina --benchmark > checks/prism.jsonl
+ROINA_GPU=verify dist-native/prism/Roina --benchmark > checks/compute.jsonl 2> checks/compute.log
+node tools/qa-blood-compute.mjs
+```
+
+Keep verify mode out of performance measurements. Its readback synchronizes the device. Changing the cooked model requires updating the expected index digest in the test after review.

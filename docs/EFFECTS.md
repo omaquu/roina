@@ -1,4 +1,4 @@
-# Blood effects · R-034
+# Blood effects · R-035
 
 ## Find an effect
 
@@ -13,9 +13,48 @@ python3 tools/modules.py effects --ready reunavalo
 python3 tools/modules.py catalog
 ```
 
-The [catalog](EFFECTS-CATALOG.md) indexes 54 upstream directories. Search matches every term against names, categories and curated English and Finnish tags. The JSON status **blood** means an agent can use the module in game.json and invoke its headless sample. **reference** means no port is available. Reference entries have a null module and no executable command. Follow their pinned source links only for further research. There is no runtime network dependency or automatic code download.
+The [catalog](EFFECTS-CATALOG.md) indexes 54 upstream directories. All 54 have local implementations. The search matches every term against names, categories and curated English and Finnish tags. Each result includes a one-based Spectrum slot, a headless command, a source path, game manifest packages, and a pinned upstream link. The search runs offline. No external code is fetched.
 
-## Call an effect
+## Preview any effect
+
+Copy an editable game or run the built-in one. The two exports use the same Blood sources.
+
+```sh
+./roina run spectrum
+./roina new gallery --template spectrum
+./roina build gallery both
+```
+
+Open dist-web/gallery.html or start Roina from dist-native/gallery. Tap A/D or left/right to step through the 54 effects, W/S to adjust power and C to switch between fit, zoom and split. Split uses zero strength on the left. P pauses and R resets. The list wraps in both directions. Set the default id in [gallery.blood](../native/samples/spectrum/gallery.blood) to open another slot. Select 24 to watch UV paint accumulate along a brush path.
+
+## Use a field in a game
+
+```sh
+./roina effects salama
+python3 tools/modules.py call vfx-dark-lightning '{"x":0.1,"y":0.2,"seconds":1.1,"strength":0.85}'
+```
+
+For the 51 new entries, use the result's **manifest** packages in game.json. For example, add fxbase and fxmagic once, then call this from Blood.
+
+```blood
+let pixel = fx_vfx_dark_lightning(x,y,elapsed_seconds,0.85)
+```
+
+All preview functions take f64 x and y measured in half-heights from centre, positive Y up, seconds since activation and strength from 0 to 1. The agent accepts x in [-2,2], y in [-1,1] and seconds in [0,3600]. Each call returns one display RGB sample clipped to [0,1]. Blood fields return an FxRgb and may exceed 1 before output. Values include scene backgrounds. For transparent overlays extract a mask or separate out the lighting terms. The [dispatcher](../native/samples/spectrum/plates.blood) shows the exact calls. The game owns time, damage, input, target selection and retained state.
+
+| Game package | What to reuse |
+|---|---|
+| [fxbase](../native/modules/fxbase/fxbase.blood) | RGB operations, ramps, distances, repeatable noise and sky. Include with any of the four packs below. |
+| [fxmagic](../native/modules/fxmagic/magic.blood) | Fifteen animated spell fields. Sample in local space with a per-cast clock. |
+| [fxcombat](../native/modules/fxcombat/combat.blood) | Ten procedural strike fields with a three-second timeline. An animated parry hold leaves simulation time untouched. |
+| [fxoptics](../native/modules/fxoptics/optics.blood) | Fourteen previews. Reuse optics_lut on a supplied cube, optics_exposure on measured luminance or optics_fxaa on nine colours. Local SMAA-style edge weights and four-sample coverage resolve illustrate filtering. They do not change driver settings or install a full renderer pass. |
+| [fxworld](../native/modules/fxworld/world_fx.blood) | Twelve previews. fx_vision retains map exploration, fx_advect supplies two UV phases, fx_mesh_point samples animated triangles, fx_contact resolves a particle against a signed distance field and fx_paint_stamp writes into a caller-owned UV mask. Grass uses analytic blades. Elemental is a three-pane carousel. |
+
+The new implementations are original Blood interpretations of the indexed techniques, including compact 2D versions of combat and spell scenes. The painter provides hit-to-UV interpolation and persistent brush strokes. A full model editor, 3D asset packs and renderer-wide postprocessing remain separate. Remove the calls and corresponding packages to opt out.
+
+Spectrum samples a bounded 288 × 162 CPU plane at up to 30 unique animation frames per second plus setting changes. It reuses the same GPU texture across frames. Host.pixels accepts tightly packed RGBA8 rows from bottom to top, 1–4096 per side, on the owning thread. The GL 3.3 and WebGL 2 adapters expose the roinaPlane sampler on unit two, separate from Atlas units zero and one. The adapter borrows pixels only during upload. GPU compute for Prism has a separate shader interface. For production, profile the chosen fields and resolution on target hardware. Selecting a game package does not start a screen-size CPU pass.
+
+## Arcana material calls
 
 The three [agent wrappers](../native/api/) compile a single Blood kernel to Wasm without a graphics context. The returned values describe one sample. Render the complete scene using the SDK.
 
@@ -52,6 +91,11 @@ Adapted from [GameDev-AI](https://github.com/csdjk/GameDev-AI/tree/7fed1ab6d3352
 
 ```sh
 python3 tools/test-modules.py
+./roina test spectrum
+./roina build spectrum both
+mkdir -p checks
+dist-native/spectrum/Roina --benchmark > checks/spectrum.jsonl
+node tools/qa-blood-spectrum.mjs
 python3 tools/test-blood-sdk.py
 ./roina test arcana
 ./roina build arcana both
@@ -61,3 +105,5 @@ node tools/qa-blood-effects.mjs
 ```
 
 The [offline QA](../tools/qa-blood-effects.mjs) compares 96 ticks, draws and upload samples plus final state with Linux, then tests all three controls at a matching animation time, pause, reset and the license panel.
+
+The [Spectrum check](../tools/qa-blood-spectrum.mjs) compares the native and WebAssembly replay, visits every slot in the offline HTML, checks 54 distinct nonblank scene regions excluding the HUD, and exercises wrap, power, split, pause and reset. The profiles artifact contains spectrum-all.png.

@@ -1,0 +1,46 @@
+namespace roina
+
+// A single texture blit plus the existing pixel-font overlay.
+pub fn vertex_shader() -> str {
+    r#"#version 330 core
+layout(std140) uniform Frame { mat4 vp; vec4 eye; vec4 viewport; vec4 spare[6]; };
+uniform mat4 model;
+layout(location=0) in vec3 position;
+layout(location=2) in vec4 colorSlot;
+out vec2 uv;
+out vec3 ink;
+flat out int hud;
+void main(){
+    hud = colorSlot.w > 3.5 ? 1 : 0;
+    ink = colorSlot.rgb;
+    uv = position.xy * .5 + .5;
+    vec2 p = position.xy;
+    if (hud == 0) p *= viewport.xy;
+    gl_Position = model * vec4(p, hud == 0 ? 0.0 : -1.0, 1.0);
+}
+"#
+}
+
+pub fn fragment_shader() -> str {
+    r#"#version 330 core
+uniform sampler2D roinaPlane;
+in vec2 uv;
+in vec3 ink;
+flat in int hud;
+out vec4 fragment;
+void main(){
+    fragment = hud == 1 ? vec4(ink,1.) : texture(roinaPlane,uv);
+}
+"#
+}
+
+priv fn sheet_mesh() -> Vec<f32> {
+    let quad:[f32;12] = [-1.0,-1.0, 1.0,-1.0, 1.0,1.0, -1.0,-1.0, 1.0,1.0, -1.0,1.0]
+    let out = Vec.with_capacity<f32>(60)
+    for i in 0u64..6 {
+        out.push(quad[2*i])
+        out.push(quad[2*i+1])
+        for _ in 0..8 { out.push(0.0) }
+    }
+    move out
+}

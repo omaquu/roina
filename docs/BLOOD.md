@@ -8,6 +8,8 @@ The [spatial modules](BLOOD-SVT.md) add two more agent calls for texture address
 
 [Atlas · Glacial Reach](ATLAS.md) exercises the virtual texture material and [hierarchical terrain selection](ATLAS.md#hierarchical-terrain) during play. Keep `atlas.rsvt` and `atlas.rgeo` alongside its desktop executable. The HTML export embeds both packs. See the [geometry budgets](ATLAS.md#geometry-pages).
 
+The [Spectrum gallery](EFFECTS.md) previews 54 callable effects on desktop and in HTML. [Prism](WEBGPU.md) supports opt-in cluster selection using desktop GL 4.3 or browser WebGPU. The default paths retain CPU selection.
+
 ## Get the builds
 
 Open **Actions → Roina Blood exports** at the desired code commit. The read-only workflow creates four downloads for 14 days. The [first two-client build](https://github.com/omaquu/roina/actions/runs/52950340171) is from 0205ce1.

@@ -1,0 +1,331 @@
+namespace roina
+
+// Procedural combat layers in effect-local space. One unit is half the height.
+// Time is elapsed seconds since the strike began. A clip repeats every 3 s.
+// These functions shade impacts. The combat system owns hit testing and damage.
+priv fn combat_time(t: f64) -> f64 {
+    t-3.0*std.f64.floor(t/3.0)
+}
+
+priv fn combat_angle(x: f64, y: f64) -> f64 {
+    if x == 0.0 && y == 0.0 { return 0.0 }
+    std.f64.atan2(y,x)
+}
+
+priv fn combat_gate(t: f64, start: f64, end: f64) -> f64 {
+    fx_smooth(start,start+0.12,t)*fx_smooth(end,end-0.58,t)
+}
+
+// Each radial sector owns one projectile. Sampling its age analytically avoids
+// building or scanning a particle list per pixel. Gravity bends the whole fan.
+priv fn combat_sparks(x: f64, y: f64, age: f64, gravity: f64) -> f64 {
+    if age < 0.0 || age > 1.65 { return 0.0 }
+    let h = y+age*age*gravity
+    let a = combat_angle(x,h)*8.276057
+    let speed = 0.22+1.6*fx_hash(std.f64.floor(a),4.0)
+    let u = fx_len(x,h)
+    let dr = u-speed*age
+    let along = fx_glow(dr,0.038*speed)
+    let across = fx_glow((fx_frac(a)-0.5)*u,0.042)
+    along*across*fx_smooth(1.65,0.75,age)
+}
+
+// Two sequential cuts on a foreshortened tiled floor. Hot tips propagate
+// towards the back before the thinner scorch marks cool independently.
+pub fn fx_crimson_cross(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let z = 1.0-0.63*y
+    let u = x/z
+    let v = (y+0.12)/z
+    let a = u*0.402
+    let age = p-0.27*(1.0+v)
+    let d1 = v-a
+    let d2 = v+a
+    let near = combat_gate(age,0.0,2.1)*fx_glow(d1,0.018)
+    let far = combat_gate(age,0.43,2.52)*fx_glow(d2,0.021)
+    let tile = std.f64.min(fx_frac(u*2.7),fx_frac(v*2.7))
+    let grid = 0.035*fx_glow(tile,0.035)
+    let dust = fx_noise(u*23.0,v*23.0)
+    let floor = fx_rgb(0.081+grid+0.038*dust,0.034+grid,0.061+grid*1.6)
+    let ends = fx_smooth(1.35,0.96,std.f64.abs(u))
+    let hot = (near+far)*ends*(1.0+0.9*dust)
+    let haze = (fx_glow(d1,0.16)*combat_gate(age,0.0,2.3)+fx_glow(d2,0.16)*combat_gate(age,0.43,2.6))*ends
+    let blast = combat_sparks(x,y+0.12,p-0.72,0.66)*2.1
+    let red = fx_rgb(1.4*hot+0.63*haze+blast,0.4*hot+0.48*blast,0.24*hot+0.06*haze)
+    fx_add(floor,fx_scale(red,strength))
+}
+
+// Taper the width and break the edges into bristles as the brush runs dry.
+pub fn fx_ink_slash(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let sun = fx_smooth(0.492,0.477,fx_len(x-0.43,y-0.12))
+    let wash = 0.85+0.13*fx_hash(x,y)-0.09*(x*x+y*y)
+    let paper = fx_scale(fx_mix(fx_rgb(1.0,0.89,0.72),fx_rgb(0.96,0.18,0.095),sun),wash)
+    let d = y-0.44*x+0.29*(1.0-x*x)
+    let w = fx_sat(1.0-0.46*x*x)*(0.155-0.074*x)
+    let grain = fx_hash(std.f64.floor(x*6.0),std.f64.floor(d*143.0))
+    let trail = fx_smooth(0.36,-0.01,x-4.1*p+1.58)
+    let line = fx_smooth(w+0.05,w-0.018,std.f64.abs(d)+grain*0.096)*trail
+    let tail = y+x*0.36-0.21*(1.0-x*x)
+    let flick = fx_smooth(0.024,0.003,std.f64.abs(tail))
+        *fx_smooth(1.25,0.55,std.f64.abs(x))*fx_smooth(0.0,0.17,p-0.73+x*0.29)
+    let splash = combat_sparks(x-0.12,y+0.22,p-0.52,0.23)*1.6
+    let ink = fx_sat(line+0.9*flick+splash)*combat_gate(p,0.0,2.94)
+    fx_mix(paper,fx_rgb(0.018,0.026,0.047),ink*strength)
+}
+
+// Split an annular band of volcanic rock into halves around a flowing fissure.
+pub fn fx_molten_cleave(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let hit = combat_gate(p,0.39,2.88)*strength
+    let gap = 0.24*fx_smooth(0.49,1.58,p)*hit
+    let cut = std.f64.abs(x-y*0.43)
+    let r = fx_len(cut-gap,y*1.51)
+    let grain = fx_noise(x*11.0,y*16.0)
+    let ring = fx_glow(r-0.84+0.041*grain,0.045)
+    let lava = fx_glow(cut-gap,0.039)*hit
+    let magma = fx_smooth(gap+0.015,gap-0.015,cut)*hit
+    let cracks = fx_glow(grain-0.51,0.04)*fx_glow(r-0.84,0.28)
+    let fire = fx_noise(x*10.0,y*6.0-2.8*p)
+    let sparks = combat_sparks(x,y,p-0.45,0.31)*hit
+    let heat = strength*(ring*(0.6+fire)+cracks*0.53)+lava+magma*fire+sparks
+    let rock = 0.12*grain*fx_glow(r-0.81,0.36)
+    fx_rgb(0.074+rock+heat*1.7,0.025+rock*0.56+heat*heat*0.54,0.039+rock*0.66+0.26*lava+sparks*0.14)
+}
+
+// Clamp the common animation clock at contact, then release the whole spark
+// fan ballistically. The gameplay clock itself is deliberately untouched.
+priv fn combat_parry_clock(p: f64) -> f64 {
+    if p < 0.49 { return p }
+    std.f64.max(0.49,p-0.25)
+}
+
+// Rotate into the sword's own frame. Blades have a bevel, pointed tip,
+// brass guard and wrapped hilt, with a warmer reflection on the back one.
+priv fn combat_sword(x: f64, y: f64, color: FxRgb, tint: FxRgb) -> FxRgb {
+    let u = 0.8*x+0.6*y
+    let v = 0.8*y-0.6*x
+    let w = std.f64.abs(v)
+    let guard = fx_smooth(0.27,0.24,w)*fx_smooth(0.047,0.032,std.f64.abs(u+0.98-w*0.22))
+    let leather = fx_smooth(0.055,0.038,w)*fx_smooth(-0.88,-1.02,u)
+    let hilt = fx_mix(color,fx_scale(tint,0.12+0.09*std.f64.sin(u*77.0)),leather)
+    let brass = fx_mix(hilt,fx_rgb(0.97,0.58,0.14),guard)
+    let width = 0.063*fx_sat((0.59-u)*5.2)
+    let blade = fx_smooth(width+0.009,width-0.006,w)*fx_smooth(-0.97,-0.91,u)*fx_smooth(0.59,0.56,u)
+    let shine = 0.22+0.32*fx_sat(0.5+v*20.0)+fx_glow(w-width+0.009,0.009)
+    fx_mix(brass,fx_scale(tint,shine),blade)
+}
+
+pub fn fx_perfect_parry(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_parry_clock(combat_time(t))
+    let gap = 0.79*(1.0-combat_gate(p,0.27,2.13))
+    let first = combat_sword(x+gap,y,fx_night(x,y,p),fx_rgb(1.26,0.91,0.72))
+    let steel = combat_sword(gap-x,y,first,fx_rgb(0.71,0.88,1.24))
+    let age = p-0.395
+    let flash = combat_gate(p,0.38,1.73)
+    let arc = fx_glow(fx_len(x,y)-age*1.67,0.02)*0.63
+    let sparks = combat_sparks(x,y,age,0.8)*3.1
+    let impact = fx_glow(x,0.25)*fx_glow(y,0.058)*1.9
+    let light = flash*(impact+arc)+sparks
+    fx_add(steel,fx_scale(fx_rgb(1.63*light,0.96*light,0.33*light+0.5*impact*flash),strength))
+}
+
+// A small galaxy stretched along a diagonal tear, with jitter on the two
+// plasma edges. The outer lightning stays live while the aperture closes.
+pub fn fx_rift_strike(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let opened = combat_gate(p,0.2,2.95)*strength
+    let along = x*0.924-y*0.383
+    let across = x*0.383+y*0.924
+    let extent = fx_sat(1.0-along*along*0.51)
+    let field = fx_noise(along*19.0,p*13.0)-0.5
+    let width = extent*0.31*opened*fx_smooth(0.24,0.95,p)
+    let edge = std.f64.abs(across)-width
+    let tear = fx_smooth(0.012,-0.012,edge)
+    let nebula = fx_noise(along*3.1+0.3*p,across*17.0)
+    let stars = fx_smooth(0.963,1.0,fx_hash(std.f64.floor(along*44.0),std.f64.floor(across*52.0)))
+    let core = fx_glow(across,0.043)*fx_glow(along,0.12)
+    let sky = fx_rgb(0.17+nebula*0.58+stars+core,0.04+nebula*0.19+stars+core,0.38+nebula+stars)
+    let rift = fx_mix(fx_night(x,y,t),sky,opened*tear)
+    let flicker = fx_noise(along*64.0,p*16.0)-0.5
+    let fork = fx_glow(edge-0.09-0.21*field-0.06*flicker,0.012)
+    let line = fx_glow(edge+0.051*field,0.022)
+    let light = (line+fork*0.73+0.37*fx_glow(edge,0.123))*opened*fx_smooth(0.0,0.24,extent)
+    fx_add(rift,fx_rgb(0.49*light,0.93*light,1.53*light))
+}
+
+// The tip travels up a parabola. Advect its expanding wake toward +Y,
+// leaving hotter streaks where the fuel has only just ignited.
+pub fn fx_rising_flame(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let tip = 1.94*fx_smooth(0.08,1.13,p)-0.96
+    let h = y+0.96
+    let u = x-0.73*y-0.61*y*y+0.47
+    let wave = fx_noise(x*4.8,y*3.4-3.85*p)-0.5
+    let fuel = fx_noise(u*11.0+wave,h*4.0-6.0*p)
+    let tail = u-0.31*wave+0.34*h
+    let spread = 0.088+0.13*h+0.15*fuel
+    let flame = fx_glow(tail,spread)*fx_smooth(tip+0.35,tip-0.26,y-0.82*wave)
+    let blade = fx_glow(u,0.044)*fx_smooth(tip+0.02,tip-0.02,y)
+    let plume = flame*(fuel+0.67+wave)*fx_smooth(1.81,0.42,h)
+    let spark = combat_sparks(x+0.43,y-0.07,p-0.53,-0.43)
+    let gain = combat_gate(p,0.08,2.98)*strength
+    let fire = fx_rgb(plume*2.7+blade+spark,plume*plume+blade*1.1+spark*0.74,0.063*plume+blade*0.72)
+    fx_add(fx_rgb(0.079,0.026,0.052),fx_scale(fire,gain))
+}
+
+// Pulse first, then let the upper slice of a moon slide out of alignment.
+// Keep the cut plane stationary as the pieces pull apart.
+priv fn combat_delay(p: f64) -> f64 {
+    fx_smooth(0.67,1.58,p)*fx_smooth(2.97,2.28,p)
+}
+
+pub fn fx_thunder_flash(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let d = y-x*0.11
+    let upper = d > 0.0
+    let slide = combat_delay(p)*strength
+    let u = if upper { x+slide*0.67 } else { x-slide*0.39 }
+    let v = if upper { y-slide*0.125 } else { y+slide*0.11 }
+    let moon = fx_smooth(0.65,0.629,fx_len(u,v))
+    let open = std.f64.abs(d)-slide*0.127
+    let silver = 0.94-0.32*fx_noise(u*8.0,v*8.0)-0.29*fx_sat(-v)
+    let disc = fx_scale(fx_rgb(0.68,0.84,1.0),silver)
+    let sky = fx_mix(fx_night(x,y,t),disc,moon*fx_smooth(-0.02,0.0,open))
+    let streak = fx_smooth(0.04,0.0,p-0.33-x*0.14)
+    let bolt = fx_glow(d+0.16*(fx_noise(x*11.0,p*15.0)-0.5),0.012)
+    let burn = 1.5*fx_glow(open,0.015)*moon
+    let flash = (fx_glow(d,0.016)*1.6+0.78*bolt)*(1.0-streak)*fx_smooth(1.65,0.61,p)
+    fx_add(sky,fx_scale(fx_rgb(0.79*flash+burn,flash+0.71*burn,flash*1.65+0.25*burn),strength))
+}
+
+// A ribbon of water driven along a circular blade path. Fade by angular age
+// to leave a wake. The rippled outer edge breaks into beads of spray.
+priv fn combat_tide_ribbon(x: f64, y: f64, sweep: f64, t: f64) -> FxRgb {
+    let angle = combat_angle(x,y)
+    let age = fx_frac((sweep-angle)*0.15915494309)
+    let radius = fx_len(x,y)
+    let foam = fx_noise(x*19.0,y*17.0+t*1.5)
+    let drift = 0.08*std.f64.sin(angle*5.0-3.0*t)
+    let gap = radius-0.86-drift
+    let rim = fx_glow(gap-foam*0.11,0.035)
+    let surf = fx_glow(gap,0.093+age*0.16)
+    let spray = fx_glow(gap-foam*0.31,0.017)*fx_smooth(0.49,0.66,foam)
+    let crest = rim+1.23*spray
+    let weight = fx_smooth(0.78,0.0,age)*fx_smooth(0.0,0.039,age)
+    fx_scale(fx_rgb(crest,0.88*crest+surf*0.88,crest+surf*1.75),weight)
+}
+
+pub fn fx_tide_cut(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let a = combat_tide_ribbon(x*0.71,y*1.75-0.57*x,p*5.9,p)
+    let b = combat_tide_ribbon(-x*0.89,y*1.56+0.56*x,p*4.6,p)
+    let forward = fx_scale(a,combat_gate(p,0.0,1.84))
+    let back = fx_scale(b,combat_gate(p,0.81,2.99))
+    let water = fx_add(forward,back)
+    let sea = fx_scale(fx_rgb(0.015,0.24,0.26),fx_glow(y+0.28,0.46))
+    fx_add(sea,fx_scale(water,strength))
+}
+
+// A dimensional rend breaks the image plane into angular sectors. Each
+// shard independently refracts the rings behind it as the cracks propagate.
+pub fn fx_vfx_dimensional_rend(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let d = fx_len(x,y)
+    let q = combat_angle(x,y)*2.864788976
+    let a = q+0.29*std.f64.sin(q*2.0943951+4.0*d)
+    let i = std.f64.floor(a)
+    let offset = fx_hash(i,5.0)
+    let pulse = combat_gate(p,0.06+d*0.31,2.95)*strength
+    let shift = pulse*(0.2+0.71*fx_smooth(0.13,1.76,p))
+    let g = fx_frac(a)
+    let edge = std.f64.min(g,1.0-g)*d
+    let seam = d-(0.26+offset*0.62+g*0.14)
+    let crack = fx_glow(edge,0.029)+fx_glow(seam,0.012)
+    let layer = if seam > 0.0 { -0.5 } else { 1.0 }
+    let delta = shift*layer*(offset-0.5)
+    let u = x+delta
+    let v = y+delta*0.63
+    let r = fx_len(u,v)
+    let iris = fx_glow(r-0.57,0.09)+0.76*fx_glow(r-0.83,0.015)
+    let mist = fx_glow(v+0.44*u,0.26)*fx_noise(u*5.0,v*5.0)
+    let galaxies = fx_add(fx_night(u,v,t),fx_scale(fx_rgb(0.37,0.16,0.71),iris+mist))
+    let shard = pulse*(crack+0.44*offset*offset)
+    let flash = fx_glow(y+x*0.33,0.036)*combat_gate(p,0.0,1.78)*strength
+    fx_add(galaxies,fx_rgb(shard+flash,shard*0.31+flash,shard*0.81+flash*0.54))
+}
+
+// A water dragon swims along a sinusoidal spine. Define the snout, brow,
+// horns and eye relative to the moving head rather than per-screen positions.
+priv fn combat_dragon(x: f64, y: f64, p: f64) -> FxRgb {
+    let hx = 0.37+0.72*fx_smooth(0.89,2.31,p)
+    let hy = 0.14+0.19*std.f64.sin(p*4.4-2.6)
+    let u = x-hx
+    let v = y-hy
+    let center = hy+0.27*std.f64.sin(5.3*u)-0.25*std.f64.sin(2.4*u)
+    let span = fx_smooth(-2.01,-0.35,u)
+    let side = y-center
+    let stripe = std.f64.abs(side)-span*0.113
+    let scales = 0.6+0.4*std.f64.cos(47.0*u+side*side*170.0-p*6.0)
+    let body = fx_smooth(0.022,-0.033,stripe)*scales+fx_glow(stripe,0.024)
+    let trail = fx_smooth(0.04,-0.1,u)*span
+    let brow = fx_len(u,v*1.41)
+    let snout = fx_segment(u,v,0.04,0.008,0.254,-0.065)
+    let jaw = fx_segment(u,v,0.0,-0.087,0.21,-0.19)
+    let horn = fx_segment(u,v,-0.049,0.084,-0.37,0.271)
+    let head = fx_smooth(0.224,0.119,brow)+fx_smooth(0.097,0.050,snout)+fx_glow(jaw,0.032)
+    let eye = fx_glow(fx_segment(u,v,0.018,0.067,0.094,0.022),0.025)
+    let spines = fx_glow(side-span*(0.15+0.068*scales),0.015)*trail
+    let whisker = fx_segment(u,v,0.14,0.0,0.003,-0.25)
+    let beard = fx_segment(u,v,0.003,-0.25,-0.26,-0.31)
+    let crest = fx_glow(horn,0.024)+spines+fx_glow(std.f64.min(whisker,beard),0.011)
+    let blue = body*trail+head
+    let face = fx_rgb(0.19*blue+crest+eye,0.68*blue+crest+eye,blue+1.5*crest)
+    fx_mix(face,fx_rgb(1.0,0.66,0.027),eye)
+}
+
+pub fn fx_water_strike(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = combat_time(t)
+    let a = fx_glow(y-0.39*x-0.21+0.18*x*x,0.031)*combat_gate(p-0.13*x,0.19,1.42)
+    let b = fx_glow(y+0.46*x+0.16-0.23*x*x,0.028)*combat_gate(p+0.1*x,0.46,1.65)
+    let c = fx_glow(y+0.53-0.28*x*x,0.049)*combat_gate(p-0.09*x,0.7,1.99)
+    let wake = (a+b+c)*fx_smooth(1.68,1.11,std.f64.abs(x))
+    let dragon = fx_scale(combat_dragon(x,y,p),combat_gate(p,0.79,2.97))
+    let spray = combat_sparks(x,y,p-0.75,0.64)
+    let cuts = fx_scale(fx_rgb(0.21,0.82,1.61),wake+spray)
+    let ocean = fx_add(fx_night(x,y,t),fx_rgb(0.0,0.13*fx_glow(y+0.39,0.48),0.04))
+    fx_add(ocean,fx_scale(fx_add(dragon,cuts),strength))
+}
+
+test "combat clips loop, with pause on contact and delayed separation" {
+    assert combat_time(4.0) == 1.0
+    assert combat_time(3600.0) == 0.0
+    assert combat_parry_clock(0.53) == combat_parry_clock(0.69)
+    assert combat_parry_clock(0.9) > combat_parry_clock(0.69)
+    assert combat_delay(0.59) == 0.0
+    assert combat_delay(1.8) == 1.0
+    assert combat_delay(2.99) == 0.0
+}
+
+test "paired cuts meet at the ground centre and parry lights both blades" {
+    let impact = fx_crimson_cross(0.0,-0.12,1.0,1.0)
+    let dormant = fx_crimson_cross(0.0,-0.12,1.0,0.0)
+    assert impact.r > dormant.r+0.8
+    assert impact.r > fx_crimson_cross(0.81,-0.12,1.0,1.0).r
+    let parry = fx_perfect_parry(0.0,0.0,0.53,0.8)
+    assert parry.r == fx_perfect_parry(0.0,0.0,0.67,0.8).r
+    assert parry.r > fx_perfect_parry(0.0,0.0,0.01,0.8).r
+}
+
+test "ink darkens the paper while fire, magic and water add energy" {
+    let paper = fx_ink_slash(0.0,-0.29,1.1,0.0)
+    assert fx_ink_slash(0.0,-0.29,1.1,1.0).b < paper.b
+    assert fx_molten_cleave(0.0,0.0,1.0,0.85).r > 0.1
+    assert fx_rising_flame(-0.47,0.0,1.0,0.85).r > 0.7
+    assert fx_rift_strike(0.0,0.0,1.0,1.0).b > 0.4
+    assert fx_thunder_flash(0.0,0.0,0.55,0.8).b > 0.87
+    assert fx_vfx_dimensional_rend(0.0,0.0,1.0,0.85).r > 0.8
+    assert fx_water_strike(0.0,-0.53,1.0,0.85).b > 0.9
+    let a = fx_tide_cut(0.2,0.5,1.0,0.85)
+    assert a.b > fx_tide_cut(0.2,0.5,1.0,0.0).b
+}
