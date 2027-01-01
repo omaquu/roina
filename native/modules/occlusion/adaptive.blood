@@ -1,0 +1,170 @@
+namespace occlusion
+
+// One owner per static height field. Each ID denotes one immutable world
+// box. A change to the field, its sections or any box needs a new revision.
+// Cache logical IDs, never physical mesh slots or borrowed views.
+@repr(C)
+pub struct History {
+    frame: i32 = 0
+    revision: i32 = 0
+    camera: [f64;10] = [0.0;10]
+    verdict: [u8;256] = [0;256]
+    empty: i32 = 0
+    remaining: i32 = 0
+    tests: i32 = 0
+    reused: i32 = 0
+    reason: i32 = 3
+}
+
+priv fn consecutive(h: History, frame: i32, revision: i32) -> bool {
+    frame > 1 && h.frame == frame-1 && revision > 0 && h.revision == revision
+}
+
+priv fn same_camera(h: History, camera: [f64]) -> bool {
+    if camera.len() != 10 { return false }
+    for i in 0u64..10 {
+        if camera[i] != h.camera[i] { return false }
+    }
+    true
+}
+
+// Only the avoidance of work may survive small motion. Even a subpixel
+// change invalidates every cached proof. A jump must probe immediately.
+priv fn continuous(h: History, camera: [f64]) -> bool {
+    for i in 0u64..6 {
+        if std.f64.abs(camera[i]-h.camera[i]) > 1.0 { return false }
+    }
+    for i in 6u64..10 {
+        if camera[i] != h.camera[i] { return false }
+    }
+    true
+}
+
+pub fn begin(mut h: History, camera: [f64], frame: i32, revision: i32) {
+    if camera.len() != 10 || frame < 1 || revision < 1 {
+        h = History {}
+        return
+    }
+    for v in camera {
+        if !std.f64.is_finite(v) {
+            h = History {}
+            return
+        }
+    }
+    if !consecutive(h,frame,revision) || !continuous(h,camera) {
+        h = History {}
+    } else if !same_camera(h,camera) {
+        h.verdict = [0;256]
+    }
+    h.tests = 0
+    h.reused = 0
+    h.frame = frame
+    h.revision = revision
+    for i in 0u64..10 { h.camera[i] = camera[i] }
+    h.reason = 0
+    // At or above the largest representable section height we prefer
+    // overdraw. This is a cost policy, never a proof of visibility.
+    if camera[1] >= 25.5 {
+        h.reason = 1
+        h.remaining = 0
+        h.empty = 0
+    } else if h.remaining > 0 {
+        h.reason = 2
+        h.remaining -= 1
+    }
+}
+
+pub fn classify(mut h: History, id: i32, sections: [u16], bounds: [f64]) -> bool {
+    if h.reason != 0 || id < 0 || id >= 256 || sections.len() != 2080 || bounds.len() != 6 {
+        return false
+    }
+    let index = id.to_u64()
+    if h.verdict[index] != 0 {
+        h.reused += 1
+        return h.verdict[index] == 2
+    }
+    let blocked = hidden(h.camera,sections,bounds)
+    h.tests += 1
+    h.verdict[index] = if blocked { 2 } else { 1 }
+    blocked
+}
+
+pub fn finish(mut h: History, hidden_count: i32) {
+    if h.reason != 0 { return }
+    if hidden_count > 0 {
+        h.empty = 0
+    } else if h.tests > 0 {
+        h.empty += 1
+        if h.empty >= 3 {
+            h.empty = 0
+            h.remaining = 4
+        }
+    }
+}
+
+// Call before begin. A hint can only lower page priority. Never use it
+// for drawing or to cancel a read. No work is deferred on a new view.
+pub fn prior_hidden(h: History, id: i32, camera: [f64], frame: i32, revision: i32) -> bool {
+    id >= 0 && id < 256 && h.reason == 0 && h.verdict[id.to_u64()] == 2 &&
+        consecutive(h,frame,revision) && same_camera(h,camera)
+}
+
+test "reusing a proof requires the same logical patch, view, revision and adjacent frame" {
+    let sections = ridge()
+    let h = History {}
+    let c: [f64;10] = [-12.0,2.0,0.0, 0.0,2.0,0.0, 0.43,1.77,0.2,400.0]
+    let box: [f64] = [8.0,0.0,-4.0, 16.0,2.0,4.0]
+    begin(mut h,c,1,1)
+    assert classify(mut h,255,sections,box) && h.tests == 1
+    finish(mut h,1)
+    assert prior_hidden(h,255,c,2,1) && !prior_hidden(h,255,c,2,2)
+    begin(mut h,c,2,1)
+    assert classify(mut h,255,sections,box) && h.tests == 0 && h.reused == 1
+    assert classify(mut h,42,sections,box) && h.tests == 1
+    assert !classify(mut h,256,sections,box) && !classify(mut h,-1,sections,box)
+    assert !classify(mut h,255,sections[0..17],box)
+    finish(mut h,2)
+    for i in 0u64..10 {
+        c[i] += 0.00001
+        let tick = i.to_i32()+3
+        assert !prior_hidden(h,255,c,tick,1)
+        begin(mut h,c,tick,1)
+        assert classify(mut h,255,sections,box) && h.tests == 1 && h.reused == 0
+        finish(mut h,1)
+    }
+    begin(mut h,c,14,1)
+    assert classify(mut h,255,sections,box) && h.tests == 1
+    let flat: [u16;2080] = [0;2080]
+    begin(mut h,c,15,2)
+    assert !classify(mut h,255,flat,box) && h.tests == 1
+    begin(mut h,c,1,2)
+    assert classify(mut h,255,sections,box) && h.tests == 1
+    c[0] = std.f64.NAN
+    begin(mut h,c,2,2)
+    assert !classify(mut h,255,sections,box) && h.reason == 3
+}
+
+test "three empty probes permit four keep-all frames and a jump cancels the pause" {
+    let h = History {}
+    let c: [f64;10] = [-12.0,2.0,0.0, 0.0,2.0,0.0, 0.43,1.77,0.2,400.0]
+    let sections = ridge()
+    let box: [f64] = [-16.0,0.0,-4.0, -8.0,2.0,4.0]
+    for f in 1i32..12 {
+        c[2] += 0.1
+        begin(mut h,c,f,1)
+        assert !classify(mut h,9,sections,box)
+        if f <= 3 || (f >= 8 && f <= 10) { assert h.tests == 1 }
+        else { assert h.reason == 2 && h.tests == 0 }
+        finish(mut h,0)
+    }
+    c[0] = 12.0
+    begin(mut h,c,12,1)
+    assert classify(mut h,9,sections,box) && h.tests == 1
+    finish(mut h,1)
+    c[1] = 25.5
+    begin(mut h,c,13,1)
+    assert h.reason == 1 && !classify(mut h,9,sections,box) && h.tests == 0
+    c[1] = 2.0
+    begin(mut h,c,14,1)
+    assert classify(mut h,9,sections,box) && h.tests == 1
+}

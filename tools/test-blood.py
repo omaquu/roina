@@ -91,10 +91,10 @@ pub fn fragment_shader() -> str { "" }
             self.assertEqual("pool.blood" in sources, mode == "paged")
 
     def test_ridge_opt_in(self):
-        for name in ("atlas", "atlas-reference", "atlas-static", "atlas-ridge", "atlas-ridge-control"):
+        for name in ("atlas", "atlas-reference", "atlas-static", "atlas-ridge", "atlas-ridge-full", "atlas-ridge-control"):
             config, files = blood.source_set(name)
             sources = {path.name for path in files}
-            enabled = name == "atlas-ridge"
+            enabled = name in ("atlas-ridge", "atlas-ridge-full")
             self.assertEqual("ridge.blood" in sources, name.startswith("atlas-ridge"))
             self.assertEqual("horizon.blood" in sources, enabled)
             self.assertEqual("occlusion" in config["modules"], enabled)

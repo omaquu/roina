@@ -11,6 +11,7 @@ priv const CAPACITY_BYTES: i32 = VERTICES*40+INDICES*2
 @repr(C)
 pub struct AtlasGeometry {
     pages: PageState = PageState {}
+    visibility: Visibility = Visibility {}
     initialized: i32 = 0
     bounds: [f64;672] = [0.0;672]
 }
@@ -111,7 +112,7 @@ priv fn terrain_draws(mut geometry: AtlasGeometry, camera: [f64], mut frame: [f3
     if !cut.valid || frame.len() != 48 || cut.ids.len() > 32 { return [] }
     for i in 0u64..16 { frame[i] = cut.vp[i].to_f32() }
     for i in 0u64..3 { frame[16+i] = camera[i].to_f32() }
-    let hidden = atlas_filter(cut.ids,cut.triangles,geometry.bounds,camera,tick,trace)
+    let hidden = atlas_filter(mut geometry.visibility,cut.ids,cut.triangles,geometry.bounds,camera,tick,revision,trace)
     let meshes = Vec.with_capacity<i32>(cut.ids.len())
     for i in 0u64..cut.ids.len() {
         if hidden[i] != 0 { continue }

@@ -1,40 +1,48 @@
 # Roina · Blood engine handoff
 
-**R-018 · 2026-12-31** · Resume `feature/r-018-blood-occlusion` for this change until merged. [R-016](https://github.com/omaquu/roina/pull/14) and [R-017](https://github.com/omaquu/roina/pull/15) are together on develop at [400e0e2](https://github.com/omaquu/roina/commit/400e0e25e66b1662912b5079554992ca21de2248). Keep the [Forge PR](https://github.com/omaquu/roina/pull/7) separate. No deployment.
+**R-019 · 2027-01-01** · Continue this change on `feature/r-019-blood-adaptive` until merged. [R-018](https://github.com/omaquu/roina/pull/16) is on develop at [9e5f94b](https://github.com/omaquu/roina/commit/9e5f94ba7e0cb03dd4cdaf50473535998b8fb014). Keep [Forge](https://github.com/omaquu/roina/pull/7) separate. No deployment.
 
-## Next task: R-019 — bounded crowd simulation in Blood
+## Next task: R-020 — size parallel jobs from measured cost
 
-Build a reusable spatial grid and a deterministic neighbour query for many moving NPCs. Expose a headless call and use a small test client to compare the indexed and brute-force paths. Keep simulation independent of camera visibility so an unseen character can still interact with the player.
+Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work justifies dispatch, then implement a bounded Blood policy shared by desktop, offline Wasm and the headless planner. Keep the existing fixed path for comparison. See the [roadmap](docs/GEN2.md#blood-engine-roadmap). Crowd simulation moves to R-021.
 
 ## Acceptance
 
-- Compare neighbour sets with a brute-force oracle for negative coordinates, cell edges, movement, removals, dense cells and capacity limits. Report overflow and keep a safe fallback.
-- Reproduce a seeded route at 1,000 and 10,000 agents. Compare state across serial, pooled and offline Wasm execution. Bound memory, separate simulation and rendering costs, and record p95/p99, candidate pairs and visible counts.
-- Keep the module optional. Test the packaged native and offline clients and document a rollback. Track R-013 worker sizing and Ridge Pass timings separately.
+- Compare sparse, dense and rapidly reversing routes with one and four native lanes, browser workers and workers unavailable. Separate time in the queue, dispatch, execution, readback and upload. Record p95, p99 and settlement times.
+- Respect per-frame byte and upload budgets, bound outstanding jobs and retain valid meshes until replacement. Test fallback and guarantee progress under limited capacity.
+- Compare settled geometry and gameplay state across policies. Run the [stream checks](docs/BLOOD-STREAMING.md#verify-the-built-files), profiler and both packaged targets. Keep the default policy until measurements warrant a change.
 
 ## Verified
 
-[Atlas · Ridge Pass](docs/ATLAS.md#ridge-pass) passed Blood 0.0.28 check, lint and 36 native tests with 1 and 4 lanes. The matched control and ordinary Atlas passed 30 tests each. The static and flat variants passed 24 and 19. The spatial suite passed 47 tests, including seven properties at 32 seeds and guarded execution. All 13 agent tests and eight package checks passed.
+Blood 0.0.28 check and lint passed. Ridge Pass passed 39 native tests with one and four lanes. Full passed 39, frustum-only 30, ordinary Atlas 30, static 24 and flat 19. The spatial suite passed 49 tests, including seven properties at 32 seeds and guarded execution. All 15 agent tests and eight package checks passed.
 
-Desktop OpenGL 3.3 cold captures matched byte for byte at 1280 × 720. The high view revealed previously hidden terrain even without the fine pack. In the offline WebGL 2 comparison, all 96 colour images and 96 feedback images matched with delayed geometry and individual range draws. The high view revealed 19 previously hidden leaf cells. With batching disabled, API calls fell from 4,848 to 4,736. Resize, reset and recovery from context loss passed.
+The [CPU workload](tools/qa-blood-occlusion.blood) tested 16,384 boxes across 64 local fields. Full ran 376,832 proofs and adaptive ran 163,840. For all candidates, every adaptive removal agreed with a fresh proof. The two-lane test deferred a hidden parent, retained the same demand set and checked immediate invalidation. The recorded moving route did not reorder any requests.
 
-The table reports medians of four runs per variant, in ABBA ABBA order on the same 96-frame route at 640 × 360. A is the frustum-only ridge control and B adds occlusion. Triangle counts compare the ready cut and submitted main pass within B. All timed runs issued 384 batched API calls including sky, HUD and feedback.
+The [three-way comparison](docs/ATLAS.md#compare-the-two-exports) matched cold native RGB, all 96 offline browser colour images and all 96 feedback images. It also checked missing geometry, delayed reads, a stationary eye, motion, resize, reset and restart. Without multi-draw the deterministic web route used 4,848 calls with frustum only, 4,736 with full testing and 4,742 with adaptive testing.
 
-| Software renderer | p95 ms A → B | p99 ms A → B | Main triangles before → after | Low view reduction |
-|---|---:|---:|---:|---:|
-| Linux Mesa llvmpipe | 17.18 → 20.74 | 52.67 → 69.16 | 1,301,696 → 1,258,816 | 7.2% |
-| Chromium SwiftShader | 8.00 → 14.40 | 62.40 → 71.85 | 1,281,152 → 1,244,672 | 6.3% |
+Medians of four runs at 640 × 360 per package and target, in ABCCBA BCAACB order. Mask time covers all 96 frames. Frame percentiles are individual frame durations. Saved triangles count the main pass relative to that run's own ready cut.
+
+| Renderer | Policy | Fresh tests | Mask total ms | Saved triangles | p50 ms | p95 ms | p99 ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Linux Mesa llvmpipe | Frustum | 0 | 0 | 0 | 12.71 | 21.21 | 38.16 |
+| Linux Mesa llvmpipe | Full | 2,413 | 1.213 | 42,880 | 12.98 | 25.15 | 42.30 |
+| Linux Mesa llvmpipe | Adaptive | 761 | 0.338 | 41,344 | 12.94 | 24.14 | 43.31 |
+| Chromium 158 SwiftShader | Frustum | 0 | 0.10 | 0 | 2.10 | 10.95 | 61.40 |
+| Chromium 158 SwiftShader | Full | 2,370 | 2.05 | 36,480 | 2.05 | 9.50 | 68.05 |
+| Chromium 158 SwiftShader | Adaptive | 727 | 1.05 | 34,944 | 2.20 | 12.40 | 64.55 |
 
 ## Limitations
 
-The X-plane proof requires opaque continuous terrain and 4,160 bytes of bounds for the current grid. Paging and LOD selection happen first. It saves submitted triangles while leaving the geometry requests intact. Frame tails increased on these software renderers. Keep occlusion opt-in pending physical GPU measurements. Windows display output, general mesh occlusion and crowd behaviour remain unverified.
+The adaptive mask saved about 0.009 ms per frame on Linux. That is too small to explain the earlier multi-millisecond frame spikes by itself. Browser clocks are coarse. Frame tails moved in both directions. Keep this optional outside Ridge Pass pending tests on physical GPUs. The CPU workload spans multiple fields and the rendered route uses the original single landscape. The proof assumes opaque, continuous terrain and immutable box IDs within a revision.
 
 ## Rollback
 
-Build `atlas-ridge-control` for the same views without the module, or use ordinary `atlas` for Glacial Reach. Neither pack format changed. Revert R-018 to remove the query, extra export and checks. The public games need no changes.
+Build `atlas-ridge-full` for the unconditional R-018 filter, `atlas-ridge-control` for the same route without testing, or `atlas` for the regular survey. Reverting R-019 removes the adaptive call and policy. Pack formats and saves are unchanged.
 
 ## History of spatial work
 
+- **R-019** adds [adaptive visibility](native/modules/occlusion/adaptive.blood), the adaptive agent call, mask timing, stable geometry priority, a CPU workload and a [repeatable three-way benchmark](tools/bench-blood-ridge.mjs).
+- **R-018 evidence** · 36 Ridge Pass tests at widths 1 and 4, 47 spatial tests, 13 agent tests and eight package checks. All 96 colour and feedback image pairs matched. Low-view triangles dropped 7.2% on Mesa and 6.3% on SwiftShader with higher p95 and p99. [Full record](https://github.com/omaquu/roina/blob/9e5f94ba7e0cb03dd4cdaf50473535998b8fb014/HANDOFF.md).
 - **R-018** adds the [terrain visibility proof](native/modules/occlusion/horizon.blood), the occlusion agent call and [paired Ridge Pass checks](docs/ATLAS.md#compare-the-two-exports).
 - **R-017 evidence** · Atlas passed 30 tests and the spatial suite passed 43. The 96-frame route matched the preloaded cut in 86 native frames and 75–76 browser frames. Streaming reduced reserved terrain bytes from 1,863,720 to 1,667,112. The median p95 moved from 26.07 to 23.34 ms on Mesa and from 9.90 to 12.05 ms on SwiftShader. Median p99 rose from 39.67 to 47.94 ms and from 67.55 to 78.15 ms respectively. [Full record](https://github.com/omaquu/roina/blob/400e0e25e66b1662912b5079554992ca21de2248/HANDOFF.md).
 - **R-017** adds the [grouped index pack, streaming and retry path](docs/ATLAS.md#geometry-pages), the clusterpages agent call, the preloaded control and native and browser geometry traces.
@@ -44,6 +52,16 @@ Build `atlas-ridge-control` for the same views without the module, or use ordina
 - **R-015** adds the [Atlas test client](docs/ATLAS.md), shared patch culling across two passes, the Blood cooker, bounded live cache, asynchronous transport and replay checks.
 - **R-014** adds RSVT assets, UDIM, feedback and sampling, bounded read and eviction, parallel tile extraction, camera-relative procedural grids and CPU visibility budgets.
 - **R-014 evidence** · Blood 0.0.28 on Linux x64. The spatial suite passed 29 native tests at both pool widths and under guard, three properties at 32 seeds, a sparse 64 GiB final-page round trip, and desktop OpenGL 3.3 and offline Chromium WebGL 2 pixel tests. Check and lint were clean. Eight headless tests and npm run verify passed. See the [reproduction guide](docs/BLOOD-SVT.md#reproduce).
+
+### Planned R-021 — bounded crowd simulation in Blood
+
+Build a reusable spatial grid and a deterministic neighbour query for many moving NPCs. Expose a headless call and use a small test client to compare the indexed and brute-force paths. Keep simulation independent of camera visibility so an unseen character can still interact with the player.
+
+### R-021 acceptance
+
+- Compare neighbour sets with a brute-force oracle for negative coordinates, cell edges, movement, removals, dense cells and capacity limits. Report overflow and keep a safe fallback.
+- Reproduce a seeded route at 1,000 and 10,000 agents. Compare state across serial, pooled and offline Wasm execution. Bound memory, separate simulation and rendering costs, and record p95/p99, candidate pairs and visible counts.
+- Keep the module optional. Test the packaged native and offline clients and document a rollback. Use R-020 worker measurements as a separate baseline.
 
 ## Earlier Blood engine and Citadel notes · R-012
 

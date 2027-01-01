@@ -20,9 +20,21 @@ priv fn atlas_camera(s: Scene, view: i32, aspect: f64) -> [f64;10] {
 
 // Filter after the residency-aware cut. Keep the pre-cull selection visible
 // to the profiler and feed one filtered list to both rendering passes.
-priv fn atlas_filter(ids: [i32], triangles: i32, bounds: [f64], camera: [f64],
-                     frame: i32, trace: bool) -> [u8;32] needs { Host } {
-    let mask = ridge_mask(ids,bounds,camera)
+@derive(Copy)
+priv struct RidgeResult {
+    mask: [u8;32] = [0;32]
+    tests: i32 = 0
+    reused: i32 = 0
+    reason: i32 = 0
+}
+
+priv fn atlas_filter(mut state: Visibility, ids: [i32], triangles: i32, bounds: [f64],
+                     camera: [f64], frame: i32, revision: i32, trace: bool) -> [u8;32] needs { Host } {
+    // Neither clock reads nor diagnostic string building run during play.
+    let start = if trace { Host.now() } else { 0.0 }
+    let result = ridge_mask(mut state,ids,bounds,camera,frame,revision)
+    let elapsed = if trace { us(Host.now()-start) } else { 0u64 }
+    let mask = result.mask
     if trace {
         let saved = 0i32
         let count = 0u64
@@ -41,6 +53,9 @@ priv fn atlas_filter(ids: [i32], triangles: i32, bounds: [f64], camera: [f64],
         }
         let active = if SECTION_BYTES > 0 { 1i32 } else { 0 }
         let row = "{\"type\":\"occlusion\",\"frame\":$frame,\"enabled\":$active,\"bytes\":$SECTION_BYTES"
+        let skipped = ids.len().to_i32()-result.tests-result.reused
+        row.push(",\"mode\":$RIDGE_MODE,\"cpu_us\":$elapsed,\"reason\":${result.reason}")
+        row.push(",\"tests\":${result.tests},\"reused\":${result.reused},\"skipped\":$skipped,\"deferred\":${state.deferred}")
         row.push(",\"before\":${ids.len()},\"after\":${ids.len()-count},\"culled\":$count")
         row.push(",\"triangles_before\":$triangles,\"triangles_after\":${triangles-saved}")
         row.push(",\"ids\":$all],\"hidden\":$culled]}")

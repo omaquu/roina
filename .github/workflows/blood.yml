@@ -73,6 +73,7 @@ jobs:
       - name: Test native modules and both exports
         run: |
           ROINA_SVT_ASAN=1 ASAN_OPTIONS=detect_leaks=1 xvfb-run -a python3 tools/test-blood-svt.py
+          python3 tools/qa-blood-occlusion.py
           python3 tools/test-blood.py
           python3 tools/test-modules.py
           cc -std=c11 -Wall -Wextra -Werror tools/qa-blood-host.c $(sdl2-config --cflags --libs) -o "$RUNNER_TEMP/qa-host"
@@ -94,6 +95,8 @@ jobs:
             mv "dist-native/$game/roina.ppm" "$RUNNER_TEMP/$game.ppm"
             cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game"/
           done
+          python3 tools/blood.py test atlas-ridge-full
+          python3 tools/blood.py build atlas-ridge-full both
           python3 tools/blood.py test atlas-ridge-control
           python3 tools/blood.py build atlas-ridge-control both
           python3 tools/blood.py test atlas-static
@@ -113,7 +116,7 @@ jobs:
           node tools/qa-blood-svt.mjs
           node tools/qa-blood-atlas.mjs
           node tools/qa-blood-ridge.mjs
-          rm dist-web/atlas-reference.html dist-web/atlas-static.html dist-web/atlas-ridge-control.html
+          rm dist-web/atlas-reference.html dist-web/atlas-static.html dist-web/atlas-ridge-control.html dist-web/atlas-ridge-full.html
           node tools/qa-audio.mjs
           node tools/qa-blood-workers.mjs
           node tools/qa-blood-live.mjs

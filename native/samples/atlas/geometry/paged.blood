@@ -69,6 +69,7 @@ priv fn select_terrain(mut geometry: AtlasGeometry, camera: [f64], height: i32, 
     for parent in ideal.splits {
         if parent >= 8 && wanted.len() < LEAF_GROUPS.to_u64() { wanted.push(parent-8) }
     }
+    atlas_order(mut geometry.visibility,camera,tick,revision,mut wanted)
     geometry.pages.target = selection_id(ideal.ids)
     if !clusterpages.advance(mut geometry.pages.pool,wanted,tick,revision) { return clusterlod.Cut {} }
     drain_pages(mut geometry.pages.pool)

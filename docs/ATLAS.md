@@ -6,16 +6,25 @@ Pan with **WASD** or the arrow keys. Press **C** for close, map and survey views
 
 ## Ridge Pass
 
-Launch `atlas-ridge.html` or the executable in `atlas-ridge/` with both packs beside it. In the low view W/S moves along the shore and A/D turns the camera. Press C to rise above the ridge, switch to a map and return to water level. The ordinary `atlas` build keeps its survey views. The test-only `atlas-ridge-control` follows exactly the Ridge Pass cameras with occlusion disabled.
+Launch `atlas-ridge.html` or the executable in `atlas-ridge/` with both packs beside it. In the low view W/S moves along the shore and A/D turns the camera. Press C to rise above the ridge, switch to a map and return to water level. The ordinary `atlas` build keeps its survey views. Ridge Pass enables adaptive culling. Two test-only builds follow exactly the same cameras. Use `atlas-ridge-full` for the previous always-on filter and `atlas-ridge-control` for frustum selection alone.
 
 ### What gets removed
 
 1. The [grid cooker](../tools/atlas-grid.blood) samples 65 vertical planes at 2 m intervals along X from −64 to 64 m. On each plane it stores 32 strips covering Z from −32 to 32 m. Each 16-bit word stores a lower and upper height in decimetres, rounded outward and widened one further step within the nonnegative height domain. The table occupies 4,160 bytes. No extra GPU buffer or external pack is required.
 2. Five half-metre samples bound each strip. Every admissible triangle fits inside one 2 m grid cell. Consequently the surface along a grid line interpolates a subset of those samples at every detail level. The [client tests](../native/samples/atlas/views/active.blood) check every strip against the vertex bank and every triangle against this assumption.
 3. After the frustum, detail and residency checks, [Blood](../native/modules/occlusion/horizon.blood) tests a world-space box against the planes between the eye and the nearest edge of the box in either X direction. It bounds all rays to the box. One plane beyond the farthest corner of the near clip rectangle must place all rays above the terrain. At a later plane all must pass below it. Continuity then guarantees an intervening surface. Margins cover horizontal and vertical uncertainty and require separation of at least two 16-bit depth steps. Ambiguous results keep the patch.
-4. The [client](../native/samples/atlas/geometry/detail.blood) removes proven hidden IDs before mapping them to physical mesh slots. One ordered list feeds both shading and SVT feedback. No visibility history survives a frame. A camera jump, reset, resize or missing fine page uses the current camera and ready cut. If an entire cut would disappear, keep it.
+4. The [client](../native/samples/atlas/geometry/detail.blood) removes proven hidden IDs before mapping them to physical mesh slots. One ordered list feeds both shading and SVT feedback. A camera jump, reset, resize or missing fine page uses the current camera and ready cut. If an entire cut would disappear, keep it.
 
 The module is for an opaque, unbroken height field with these grid dimensions and conservative bounds at every supported LOD. Disable the filter if the surface has holes, alpha cutouts, unbounded deformation or missing root coverage. It can miss opportunities along Z or around saddles. It does not test arbitrary meshes, read the GPU depth buffer, cancel geometry requests or change the LOD budget.
+
+### Adaptive occlusion
+
+The [Blood policy](../native/modules/occlusion/adaptive.blood) owns one fixed-size history per field. For each frame call `begin` once, `classify` for each candidate and `finish` with the number actually removed. Each of the 256 logical IDs must describe the same immutable box across frames. Advance the revision before changing sections or box bounds. No tile pointers or GPU resource IDs are retained.
+
+- At eye height 25.5 m or higher (the upper limit of the encoded height range) keep the whole frustum selection. A high eye can still see a ridge in front of a distant slope. Skipping deliberately permits extra draws.
+- For a stationary camera reuse a verdict only on consecutive frames with an identical ten-value camera and revision. A different logical ID still needs its own proof. Physical slot reuse has no effect on a logical ID.
+- After three tested frames without a removal, skip up to four frames. Recheck on the next frame. Movement invalidates every cached verdict immediately. A jump greater than 1 m in any eye or target coordinate also cancels the pause. A changed projection, new revision, reset or frame gap starts fresh.
+- Before requesting finer geometry the [client](../native/samples/atlas/views/active.blood) moves a group to the back only if its entire parent was hidden at the exact same camera and revision. The two partitions retain their internal order. Keep all requested groups and their pins. In-flight reads and the current frame's proof remain independent of this hint.
 
 ### Query one patch
 
@@ -26,10 +35,19 @@ python3 tools/modules.py call occlusion '{"patch":118,"eye_y":33}'
 
 The first query uses eye (3, 1.9, 5) m. Its 8 m patch is hidden, saving 512 triangles per pass if selected. The raised eye retains the patch. IDs are row-major within the three levels beginning at 0, 8 and 40. The headless query uses the same cooked sections and height bounds. It tests potential occlusion independently of frustum, residency and the client's all-hidden safeguard.
 
+The adaptive query runs a path in a fresh history. The first example performs one test and uses seven cached results. The second keeps all eight frames without a test. Use `step_z` in metres per frame to move along Z. The entire path must remain within the field.
+
+```sh
+python3 tools/modules.py call adaptive '{"patch":118,"frames":8}'
+python3 tools/modules.py call adaptive '{"patch":118,"eye_y":33}'
+python3 tools/modules.py call adaptive '{"patch":2,"step_z":0.25}'
+```
+
 ### Compare the two exports
 
 ```sh
-for game in atlas-ridge-control atlas-ridge; do
+python3 tools/qa-blood-occlusion.py
+for game in atlas-ridge-control atlas-ridge-full atlas-ridge; do
   python3 tools/blood.py test "$game"
   python3 tools/blood.py build "$game" both
   dist-native/"$game"/Roina --self-test
@@ -40,7 +58,9 @@ node tools/qa-blood-ridge.mjs
 
 The [desktop test](../tools/qa-blood-ridge.py) compares cold RGB frames, then runs the 96-frame route with and without the fine index pack. The [offline browser test](../tools/qa-blood-ridge.mjs) records ordinary timings separately from a deterministic run. In that run it delays the first geometry reads, waits for actual file and GPU completions between presentations, disables multi-draw to observe each submitted range and compares every colour and feedback image. Only the test reads pixels. It also checks return to view, resize, reset and recovery from WebGL context loss.
 
-Inspect `checks/atlas-ridge.png` and `checks/profiles/atlas-ridge-*.jsonl`. Compare [occlusion rows](PROFILER.md#atlas-geometry) within each run. Asynchronous reads can change when detail arrives across runs. For timing, alternate the two builds in ABBA ABBA order and report per-target median p95 and p99 separately from triangle counts.
+Inspect `checks/atlas-ridge.png` and `checks/profiles/atlas-ridge-*.jsonl`. Compare [occlusion rows](PROFILER.md#atlas-geometry) within each run. Asynchronous reads can change when detail arrives across runs. The [CPU workload](../tools/qa-blood-occlusion.blood) compares 64 independent seeded fields, each with 256 boxes over 24 frames, against the full test. It exercises changing surfaces, camera jumps, high views and empty cuts. It measures the number of tests avoided and checks visibility without rendering a larger world.
+
+For a separate timing run use `node tools/bench-blood-ridge.mjs` with a display or `xvfb-run -a`. Run it alone. It records all 96-frame traces in `checks/ridge-bench/`, alternating control, full and adaptive builds in ABCCBA BCAACB order for each target. Each output row reports medians of four runs. `mask_us` covers the entire 96-frame mask calculation. The three percentiles are per-frame times. `saved` counts removed main-pass triangles. Time savings in one stage need not improve frame time.
 
 ## Hierarchical terrain
 

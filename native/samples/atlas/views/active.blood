@@ -2,25 +2,72 @@ namespace roina
 
 priv const SECTION_BYTES: i32 = 65*32*2
 
-priv fn ridge_mask(ids: [i32], bounds: [f64], camera: [f64]) -> [u8;32] {
-    let mask: [u8;32] = [0;32]
-    if ids.len() > 32 || bounds.len() != 672 { return mask }
+@repr(C)
+pub struct Visibility {
+    history: occlusion.History = occlusion.History {}
+    deferred: i32 = 0
+}
+
+// Stable partition. A whole sibling group is lower priority only when
+// the parent box was proven hidden from the very same eye. Keep all pins.
+priv fn atlas_order(mut state: Visibility, camera: [f64], frame: i32, revision: i32,
+                    mut groups: Vec<i32>) -> () {
+    state.deferred = 0
+    if RIDGE_MODE != 2 || state.history.reason != 0 || groups.len() < 2 || groups.len() > 16 { return }
+    let later: [i32;16] = [0;16]
+    let count = 0u64
+    let write = 0u64
+    for i in 0u64..groups.len() {
+        let group = groups[i]
+        if group >= 0 && group < 32 && occlusion.prior_hidden(state.history,8+group,camera,frame,revision) {
+            later[count] = group
+            count += 1
+        } else {
+            if count > 0 { state.deferred = count.to_i32() }
+            groups[write] = group
+            write += 1
+        }
+    }
+    for i in 0u64..count { groups[write+i] = later[i] }
+}
+
+priv fn ridge_mask(mut state: Visibility, ids: [i32], bounds: [f64], camera: [f64],
+                   frame: i32, revision: i32) -> RidgeResult {
+    if ids.len() > 32 || bounds.len() != 672 { return RidgeResult { reason:3 } }
+    let result = RidgeResult {}
+    if RIDGE_MODE == 2 {
+        occlusion.begin(mut state.history,camera,frame,revision)
+        if state.history.reason != 0 { return RidgeResult { reason:state.history.reason } }
+    }
     let sections = ridge_sections()
-    let kept = 0i32
+    let hits = 0i32
     for i in 0u64..ids.len() {
         let id = ids[i]
-        if id < 0 || id >= 168 { return [0;32] }
+        if id < 0 || id >= 168 { return RidgeResult { reason:3 } }
         let half = if id < 8 { 16.0 } else if id < 40 { 8.0 } else { 4.0 }
         let offset = id.to_u64()*4
         let x = bounds[offset]
         let z = bounds[offset+2]
         let top = bounds[offset+1]*2.0
         let box: [f64] = [x-half,0.0,z-half,x+half,top,z+half]
-        if occlusion.hidden(camera,sections,box) { mask[i] = 1 }
-        else { kept += 1 }
+        let blocked = if RIDGE_MODE == 2 {
+            occlusion.classify(mut state.history,id,sections,box)
+        } else { occlusion.hidden(camera,sections,box) }
+        if blocked {
+            result.mask[i] = 1
+            hits += 1
+        }
     }
-    if kept == 0 { return [0;32] }
-    mask
+    if hits == ids.len().to_i32() {
+        result.mask = [0;32]
+        hits = 0
+    }
+    if RIDGE_MODE == 2 {
+        occlusion.finish(mut state.history,hits)
+        result.tests = state.history.tests
+        result.reused = state.history.reused
+    } else { result.tests = ids.len().to_i32() }
+    result
 }
 
 test "every rendered edge on a witness plane is covered by its cooked strip" {
@@ -65,8 +112,9 @@ test "the current eye and logical cut alone determine ridge visibility" {
     let high = atlas_camera(Scene {},1,16.0/9.0)
     let cut = atlas_cut(mut geometry,low,360,ready,mut bytes)
     assert cut.valid && cut.ids.len() <= 32
-    let first = ridge_mask(cut.ids,geometry.bounds,low)
-    let next = ridge_mask(cut.ids,geometry.bounds,high)
+    let state = Visibility {}
+    let first = ridge_mask(mut state,cut.ids,geometry.bounds,low,1,1).mask
+    let next = ridge_mask(mut state,cut.ids,geometry.bounds,high,2,2).mask
     let saved = 0i32
     for i in 0u64..cut.ids.len() {
         saved += first[i].to_i32()
@@ -74,6 +122,32 @@ test "the current eye and logical cut alone determine ridge visibility" {
     }
     assert saved > 0 && saved < cut.ids.len().to_i32()
     // A malformed list or a cut missing every occluder must fail open.
-    assert ridge_mask([118,168],geometry.bounds,low)[0] == 0
-    assert ridge_mask([118],geometry.bounds,low)[0] == 0
+    assert ridge_mask(mut state,[118,168],geometry.bounds,low,3,3).mask[0] == 0
+    assert ridge_mask(mut state,[118],geometry.bounds,low,3,3).mask[0] == 0
+}
+
+test "a hidden parent yields both read lanes to visible groups without dropping demand" {
+    let state = Visibility {}
+    let geometry = AtlasGeometry {}
+    assert prepare_clusters(mut geometry)
+    let eye = atlas_camera(Scene {},0,16.0/9.0)
+    let first = ridge_mask(mut state,[2,31],geometry.bounds,eye,1,1)
+    assert first.mask[0] == 0 && first.mask[1] == 1
+    let wanted: Vec<i32> = [23,1,4]
+    atlas_order(mut state,eye,2,1,mut wanted)
+    let pool = clusterpages.Pool {}
+    assert clusterpages.advance(mut pool,wanted,1,1)
+    if RIDGE_MODE == 2 {
+        assert state.deferred == 1 && wanted[2] == 23
+        assert clusterpages.request(mut pool,0) == 1
+        assert clusterpages.request(mut pool,1) == 4
+        let other: Vec<i32> = [23,1,4]
+        atlas_order(mut state,eye,2,2,mut other)
+        assert other[0] == 23 && state.deferred == 0
+        eye[2] += 0.01
+        atlas_order(mut state,eye,2,1,mut other)
+        assert other[0] == 23 && state.deferred == 0
+    } else {
+        assert state.deferred == 0 && clusterpages.request(mut pool,0) == 23
+    }
 }
