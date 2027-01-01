@@ -1,5 +1,7 @@
 # Generation 2 · architecture record
 
+**[Blood Game SDK](GAME-SDK.md)** · Create an editable game with `./roina new omapeli`, then run `./roina build omapeli both`. On Windows use `./roina.cmd`. Relay tests PBR materials and streamed object geometry on both targets.
+
 **[Blood engine and dual exports](BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
 
 [Current work](../HANDOFF.md) · [Contributor rules](../AGENTS.md)
@@ -11,6 +13,8 @@ The native and HTML clients select the same Blood sources by manifest. The fixed
 For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describes discrete calls for sand deformation, ocean sampling, stereo levels and terrain planning. These wrappers use the real kernels without a game. The sample manifests are the source of truth for full interactive builds. A new module should document its inputs, units, ownership, failure behavior, test client and opt-out path.
 
 ## Blood engine roadmap
+
+R-031 is an early [source SDK](GAME-SDK.md) slice requested before the later renderer milestones. It reuses API 2, the 48-word frame and the existing device interfaces. The optional [PBR shader](GAME-SDK.md#pbr-materials) and [two-level virtual meshes](GAME-SDK.md#virtual-mesh-pages) establish the first game-facing contracts. R-025 still needs imported mesh processing and deeper per-cluster hierarchies. R-027 still needs texture maps and more complete lighting. Keep R-020 next.
 
 R-011 adds [frame traces and deterministic replay](PROFILER.md) and the first repeated parallel terrain job. R-012 adds [bounded live streaming](BLOOD-STREAMING.md) and GPU resource eviction. After R-019, prioritize measured worker sizing (R-020), crowd simulation and queries (R-021), then a procedural world with a bounded moving window (R-022). The proposed rendering sequence is hierarchical depth (R-023), GPU submission (R-024) and virtualized mesh clusters (R-025). Physics, materials and lighting, animation, scene editing and packaging follow as R-026 through R-030. These are planned milestones. The table below lists acceptance examples across those systems. Compare the same recorded inputs, device, resolution, quality and build flags. Publish raw timings and correctness results together.
 

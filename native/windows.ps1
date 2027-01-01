@@ -1,14 +1,33 @@
 #Requires -Version 7.0
 # Run with pwsh on x64 Windows with Python, Clang, lld-link, MSVC and the Windows SDK.
 param(
-    [ValidateSet('sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'both', 'all')]
-    [string] $Game = 'sund'
+    [ValidatePattern('\A[a-zA-Z][a-zA-Z0-9_-]*\z')]
+    [string] $Game = 'sund',
+    [ValidateSet('native', 'both', 'test')]
+    [string] $Target = 'native'
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
     throw 'This build requires Windows x86-64.'
+}
+
+$Game = $Game.ToLowerInvariant()
+$Target = $Target.ToLowerInvariant()
+$games = switch ($Game) {
+    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay' }
+    'both' { 'sund', 'probe' }
+    default { $Game }
+}
+foreach ($name in $games) {
+    $folder = if ($name -in 'atlas-static', 'atlas-reference', 'atlas-ridge', 'atlas-ridge-full', 'atlas-ridge-control') {
+        'atlas'
+    } else { $name }
+    if ($name -match '^(con|prn|aux|nul|(com|lpt)[1-9])$' -or
+        -not (Test-Path -LiteralPath "$PSScriptRoot/samples/$folder/game.json" -PathType Leaf)) {
+        throw "Unknown or reserved game name: $name"
+    }
 }
 
 function Expand-VerifiedRelease([string] $Url, [string] $Sha256, [string] $Destination) {
@@ -41,9 +60,13 @@ try {
     $env:PATH = "$work/blood/bin$([IO.Path]::PathSeparator)$env:PATH"
     $env:BLOOD_STD_STORE = "$work/blood/share/blood/std-store"
     $env:BLOOD_CPU = 'generic'
-    $games = if ($Game -eq 'all') { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge' } elseif ($Game -eq 'both') { 'sund', 'probe' } else { $Game.ToLowerInvariant() }
     foreach ($name in $games) {
-        python ../tools/blood.py build $name native
+        if ($Target -eq 'test') {
+            python ../tools/blood.py test $name
+            if ($LASTEXITCODE -ne 0) { throw "Blood tests for $name failed ($LASTEXITCODE)" }
+            continue
+        }
+        python ../tools/blood.py build $name $Target
         if ($LASTEXITCODE -ne 0) { throw "Blood build for $name failed ($LASTEXITCODE)" }
 
         $dist = Join-Path $outputRoot $name

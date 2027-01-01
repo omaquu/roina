@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Create, test and export Blood games from a Roina checkout."""
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+WINDOWS = sys.platform == "win32"
+sys.path.insert(0, str(ROOT / "tools"))
+import blood
+
+
+def modules():
+    folders = (ROOT / "native/modules").iterdir()
+    return set(blood.PORTABLE) | {p.name for p in folders if p.is_dir() and any(p.glob("*.blood"))}
+
+
+def check_name(name):
+    if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
+        raise ValueError("Use lowercase letters, digits, _ or - and start with a letter")
+    if re.fullmatch(r"all|both|con|prn|aux|nul|(?:com|lpt)[1-9]", name):
+        raise ValueError(f"Reserved project name: {name}")
+
+
+def check_title(title):
+    # The HTML packager substitutes named fields after inserting the title.
+    if not isinstance(title, str) or not title.strip() or "{{" in title or not title.isprintable():
+        raise ValueError("Use a nonempty printable title without template markers")
+
+
+def manifest(folder):
+    spec = folder / "game.json"
+    if not spec.is_file():
+        raise ValueError(f"No project manifest at {spec}")
+    try:
+        config = json.loads(spec.read_text(encoding="utf-8"))
+        if not isinstance(config, dict) or type(config.get("api")) is not int or config["api"] not in (1, 2):
+            raise ValueError("Expected Roina API 1 or 2")
+        check_title(config.get("title"))
+        selected = config.get("modules")
+        if not isinstance(selected, list) or not all(isinstance(m, str) for m in selected):
+            raise ValueError("Expected a list of module names")
+        if len(set(selected)) != len(selected):
+            raise ValueError("Duplicate module name")
+        missing = set(selected) - modules()
+        if missing:
+            raise ValueError("Unknown modules: " + ", ".join(sorted(missing)))
+        if "vmesh" in selected and "clusterlod" not in selected:
+            raise ValueError("vmesh also needs clusterlod")
+        if not any(folder.glob("*.blood")):
+            raise ValueError("No Blood source files in project")
+    except ValueError as exc:
+        raise ValueError(f"{spec}: {exc}") from exc
+    return config
+
+
+def create(samples, name, title):
+    if name in blood.ATLAS:
+        raise ValueError(f"Reserved Atlas build name: {name}")
+    template = samples / "relay"
+    config = manifest(template)
+    check_title(title)
+    config["title"] = title
+    dest = samples / name
+    # Reserve the name exclusively, even for an empty or linked directory.
+    dest.mkdir()
+    try:
+        for source in template.glob("*.blood"):
+            shutil.copyfile(source, dest / source.name)
+        (dest / "game.json").write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n",
+                                        encoding="utf-8")
+    except OSError:
+        shutil.rmtree(dest)
+        raise
+    print(f"Created {dest.relative_to(ROOT)}. Edit its Blood sources, then run roina test {name}.")
+
+
+def export(name, target):
+    if target == "windows" and not WINDOWS:
+        raise ValueError("Build Windows packages on Windows x64 with PowerShell 7 and MSVC")
+    if WINDOWS and target != "html":
+        cmd = ["pwsh", "-NoProfile", "-File", ROOT / "native/windows.ps1",
+               "-Game", name, "-Target", "native" if target == "windows" else target]
+    else:
+        action = ["test", name] if target == "test" else ["build", name, target]
+        cmd = [sys.executable, ROOT / "tools/blood.py", *action]
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    if target in ("html", "both"):
+        print(f"dist-web/{name}.html")
+    if target in ("native", "windows", "both"):
+        print(f"dist-native/{name}/")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="roina", description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("modules", help="list available game.json module names")
+    new = commands.add_parser("new", help="create a playable project from Relay")
+    new.add_argument("--title", help="HTML title (default: project name)")
+    test = commands.add_parser("test", help="check, lint and run native Blood tests")
+    run = commands.add_parser("run", help="build and launch the desktop game")
+    run.add_argument("--self-test", action="store_true", help="exercise the binary without opening a window")
+    build = commands.add_parser("build", help="export HTML, a desktop package or both")
+    for command in (new, test, run, build):
+        command.add_argument("game", help="project name under native/samples")
+    build.add_argument("target", choices=("html", "native", "windows", "both"))
+    args = parser.parse_args(argv)
+    if args.action == "modules":
+        print("\n".join(sorted(modules())))
+        return
+    name = args.game
+    check_name(name)
+    samples = ROOT / "native/samples"
+    if args.action == "new":
+        create(samples, name, name if args.title is None else args.title)
+        return
+    manifest(samples / ("atlas" if name in blood.ATLAS else name))
+    if args.action == "run":
+        export(name, "native")
+        exe = ROOT / "dist-native" / name / ("Roina.exe" if WINDOWS else "Roina")
+        subprocess.run([exe] + (["--self-test"] if args.self_test else []), cwd=exe.parent, check=True)
+    else:
+        export(name, "test" if args.action == "test" else args.target)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError, ValueError) as error:
+        sys.exit(f"roina: {error}")
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)

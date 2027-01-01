@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-019 · 2027-01-01** · Continue this change on `feature/r-019-blood-adaptive` until merged. [R-018](https://github.com/omaquu/roina/pull/16) is on develop at [9e5f94b](https://github.com/omaquu/roina/commit/9e5f94ba7e0cb03dd4cdaf50473535998b8fb014). Keep [Forge](https://github.com/omaquu/roina/pull/7) separate. No deployment.
+**R-031 · 2027-01-01** · Continue the requested [Blood Game SDK](docs/GAME-SDK.md) on `feature/r-031-blood-game-sdk` until merged. [R-019](https://github.com/omaquu/roina/pull/17) is on develop at [b48099c](https://github.com/omaquu/roina/commit/b48099c36263047e22a0f28c4d1e145763eaa18e). Keep Forge separate. No deployment.
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -13,6 +13,24 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 - Compare settled geometry and gameplay state across policies. Run the [stream checks](docs/BLOOD-STREAMING.md#verify-the-built-files), profiler and both packaged targets. Keep the default policy until measurements warrant a change.
 
 ## Verified
+
+Blood 0.0.28 check, lint and all 28 Relay tests passed. Created an independent omapeli project, changed its light and HTML title, tested it at pool width one and built native and HTML. All 28 tests also passed with page guards and both seeded properties passed at 32 seeds. Seven isolated project tests passed. npm run verify passed with 465 tests and the offline smoke checks.
+
+The [SDK checks](docs/GAME-SDK.md#reproduce) compared 96 frames on Linux x64 Mesa llvmpipe and offline Chromium SwiftShader at 640 × 360. Ordered gate draw IDs, triangle counts, requests, upload bytes, draw counts and final simulation state matched. The first two frames uploaded the two detail pages. The gate pass peaked at 4,032 triangles versus 10,752 for seven full-detail gates. The live test rejected a partial page, recovered, replaced a slot after a crossing and reset. The material override changed more than 3,500 pixels in the test region. These are correctness checks.
+
+## Limitations
+
+This is a source SDK preview. The [object stream](docs/GAME-SDK.md#virtual-mesh-pages) uses CPU selection and one synchronous generated detail page per frame. It expects two authored levels with equal-cost assets per batch. The opaque [PBR palette](docs/GAME-SDK.md#pbr-materials) has six slots with linear vertex colours. R-025 and R-027 remain open. No physical GPU or interactive Windows session was available here. The Linux runner checks leaks separately because local LeakSanitizer cannot operate under ptrace.
+
+## Rollback
+
+Keep the previous clients and build them directly with tools/blood.py. No existing game selects pbr or vmesh. Save user project directories before reverting the SDK. There is no change to the shared runtime ABI, Atlas pack formats, deployed games or Steam.
+
+## History of SDK work
+
+- **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
+
+### R-019 verification
 
 Blood 0.0.28 check and lint passed. Ridge Pass passed 39 native tests with one and four lanes. Full passed 39, frustum-only 30, ordinary Atlas 30, static 24 and flat 19. The spatial suite passed 49 tests, including seven properties at 32 seeds and guarded execution. All 15 agent tests and eight package checks passed.
 
@@ -31,11 +49,11 @@ Medians of four runs at 640 × 360 per package and target, in ABCCBA BCAACB orde
 | Chromium 158 SwiftShader | Full | 2,370 | 2.05 | 36,480 | 2.05 | 9.50 | 68.05 |
 | Chromium 158 SwiftShader | Adaptive | 727 | 1.05 | 34,944 | 2.20 | 12.40 | 64.55 |
 
-## Limitations
+### R-019 limitations
 
 The adaptive mask saved about 0.009 ms per frame on Linux. That is too small to explain the earlier multi-millisecond frame spikes by itself. Browser clocks are coarse. Frame tails moved in both directions. Keep this optional outside Ridge Pass pending tests on physical GPUs. The CPU workload spans multiple fields and the rendered route uses the original single landscape. The proof assumes opaque, continuous terrain and immutable box IDs within a revision.
 
-## Rollback
+### R-019 rollback
 
 Build `atlas-ridge-full` for the unconditional R-018 filter, `atlas-ridge-control` for the same route without testing, or `atlas` for the regular survey. Reverting R-019 removes the adaptive call and policy. Pack formats and saves are unchanged.
 

@@ -1,0 +1,131 @@
+"""Project isolation and export routing without a compiler or display."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+loader = importlib.machinery.SourceFileLoader("sdk", str(Path(__file__).resolve().parents[1] / "roina"))
+sdk = importlib.util.module_from_spec(importlib.util.spec_from_loader("sdk", loader))
+sys.dont_write_bytecode = True
+loader.exec_module(sdk)
+
+
+class Projects(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "workspace with spaces"
+        self.samples = self.root / "native/samples"
+        self.template = self.samples / "relay"
+        self.template.mkdir(parents=True)
+        self.spec = {"api": 2, "title": "Relay", "modules": ["pbr", "clusterlod", "vmesh"]}
+        for name in self.spec["modules"]:
+            folder = self.root / "native/modules" / name
+            folder.mkdir(parents=True)
+            (folder / f"{name}.blood").touch()
+        (self.template / "game.json").write_text(json.dumps(self.spec), encoding="utf-8")
+        (self.template / "play.blood").write_bytes(b"namespace roina\n")
+        (self.template / "local.log").touch()
+        for attr, value in (("ROOT", self.root), ("WINDOWS", False)):
+            stub = patch.object(sdk, attr, value)
+            stub.start()
+            self.addCleanup(stub.stop)
+
+    def test_create_and_edit_independently(self):
+        title = 'Jää & tuli "1"'
+        sdk.main(["new", "oma_peli-1", "--title", title])
+        game = self.samples / "oma_peli-1"
+        self.assertEqual(sorted(f.name for f in game.iterdir()), ["game.json", "play.blood"])
+        self.assertEqual(json.loads((game / "game.json").read_text(encoding="utf-8")),
+                         dict(self.spec, title=title))
+        self.assertEqual((game / "play.blood").read_bytes(), b"namespace roina\n")
+        (game / "play.blood").write_bytes(b"edited")
+        self.assertEqual((self.template / "play.blood").read_bytes(), b"namespace roina\n")
+        with self.assertRaises(FileExistsError):
+            sdk.main(["new", "oma_peli-1"])
+        self.assertEqual((game / "play.blood").read_bytes(), b"edited")
+        sdk.main(["new", "second"])
+        self.assertEqual(json.loads((self.samples / "second/game.json").read_text())["title"], "second")
+
+    def test_reserved_names_and_traversal(self):
+        for name in ("../oops", "bad/name", "a\\b", "peli;", "foo.bar", "Upper", "con",
+                     "lpt3", "com1", "aux", "nul", "prn", "all", "both", *sdk.blood.ATLAS):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                sdk.main(["new", name])
+        self.assertEqual(list(self.samples.iterdir()), [self.template])
+        with self.assertRaises(FileExistsError):
+            sdk.main(["new", "relay"])
+
+    def test_bad_manifest_never_copies_or_builds(self):
+        manifest = self.template / "game.json"
+        for content in ("{", "null", "[]", "{}", *[json.dumps(dict(self.spec, **fields)) for fields in (
+            {"api": True}, {"api": 3}, {"title": 2}, {"title": "  "}, {"title": "{{HOST}}"},
+            {"modules": "pbr"}, {"modules": [[]]}, {"modules": ["pbr", "pbr"]},
+            {"modules": ["unknown"]}, {"modules": ["vmesh"]},
+        )]):
+            manifest.write_text(content)
+            with self.subTest(content=content), patch.object(subprocess, "run") as run:
+                for args in (["new", "sample"], ["build", "relay", "html"]):
+                    with self.assertRaises(ValueError):
+                        sdk.main(args)
+                run.assert_not_called()
+                self.assertFalse((self.samples / "sample").exists())
+
+    def test_routes_and_launch_directory(self):
+        with patch.object(subprocess, "run") as run:
+            for target in ("native", "html", "both"):
+                sdk.main(["build", "relay", target])
+                self.assertEqual(run.call_args.args[0][-3:], ["build", "relay", target])
+            sdk.main(["test", "relay"])
+            self.assertEqual(run.call_args.args[0][-2:], ["test", "relay"])
+            sdk.main(["run", "relay", "--self-test"])
+            exe = self.root / "dist-native/relay/Roina"
+            run.assert_called_with([exe, "--self-test"], cwd=exe.parent, check=True)
+            run.reset_mock()
+            with self.assertRaisesRegex(ValueError, "Windows"):
+                sdk.main(["build", "relay", "windows"])
+            run.assert_not_called()
+
+    def test_windows_packager_and_custom_game(self):
+        sdk.main(["new", "custom"])
+        with patch.object(sdk, "WINDOWS", True), patch.object(subprocess, "run") as run:
+            for target in ("windows", "native", "both"):
+                sdk.main(["build", "custom", target])
+                cmd = run.call_args.args[0]
+                self.assertEqual(cmd[0], "pwsh")
+                self.assertIn(self.root / "native/windows.ps1", cmd)
+                self.assertIn("custom", cmd)
+                self.assertEqual(cmd[-1], "both" if target == "both" else "native")
+            sdk.main(["test", "custom"])
+            self.assertEqual(run.call_args.args[0][-2:], ["-Target", "test"])
+            sdk.main(["run", "custom"])
+            exe = self.root / "dist-native/custom/Roina.exe"
+            run.assert_called_with([exe], cwd=exe.parent, check=True)
+
+    def test_failed_build_never_launches_old_binary(self):
+        with patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "build")) as run:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sdk.main(["run", "relay"])
+            run.assert_called_once()
+
+    def test_module_catalog(self):
+        self.assertEqual(sdk.modules(), set(sdk.blood.PORTABLE) | set(self.spec["modules"]))
+
+
+@unittest.skipUnless(os.environ.get("ROINA_SDK_ASAN") == "1", "requires native Blood and LeakSanitizer")
+class Memory(unittest.TestCase):
+    def test_relay(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sdk.blood.stage(Path(folder), "relay", "native")
+            subprocess.run(["blood", "test", "--engine", "native", "--release", "--asan"],
+                           cwd=folder, check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
