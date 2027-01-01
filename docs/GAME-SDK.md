@@ -26,7 +26,7 @@ On Windows x64, install Python, PowerShell 7, Clang, lld-link, the MSVC C++ tool
 
 Run new once. It refuses to overwrite an existing project. Choose a lower-case name starting with a letter and containing letters, digits, hyphens or underscores. The title appears in HTML. Build with html for a standalone dist-web/omapeli.html, native for dist-native/omapeli/ on the current system, or both for both outputs. The windows target requires Windows x64. Keep the whole desktop folder together. Use the run option --self-test on a headless machine. Linux needs SDL2 at runtime. See [distribution limits](BLOOD.md#get-the-builds).
 
-The browser runs the compiled Blood game in WebAssembly. A device adapter binds the canvas, WebGL 2, audio and input. The desktop package uses SDL2 and OpenGL 3.3. GPU programs are GLSL strings supplied by Blood. The Python CLI only creates projects and invokes the toolchain.
+The browser runs the compiled Blood game in WebAssembly. A device adapter binds the canvas, WebGL 2, audio and input. The desktop package uses SDL2 and OpenGL 3.3. Blood supplies GLSL for OpenGL and WebGL 2, and WGSL for [optional WebGPU cluster rendering](WEBGPU.md) in compatible mesh projects. The Python CLI only creates projects and invokes the toolchain.
 
 ## Start with your own model
 

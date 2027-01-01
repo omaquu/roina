@@ -129,11 +129,18 @@ def cook_model(data, limit):
         return (folder / "model.blood").read_bytes()
 
 
+def supports_webgpu(config):
+    modules = set(config["modules"])
+    return {"meshasset", "pbr"} <= modules and not modules & {"vtlive", "clusterpages"}
+
+
 def stage(folder, name, target):
     config, files = source_set(name)
     try:
         model = model_options(config)
         if model:
+            backend = "webgpu" if target != "native" and supports_webgpu(config) else "cpu"
+            files.extend(sorted((SRC / "modules/meshasset" / backend).glob("*.blood")))
             filename, limit = model
             data = model_bytes(SRC / "samples" / name / filename)
             (folder / "cooked-model.blood").write_bytes(cook_model(data, limit))
@@ -220,8 +227,13 @@ def cook(entry, module, output, secondary=None, ridge=None):
         return (result, (folder / secondary).read_bytes()) if secondary else result
 
 
-def web_host(pack, pages=None):
+def web_host(pack, pages=None, webgpu=False):
     source = (HOST / "web.js").read_text(encoding="utf-8")
+    if webgpu:
+        marker = "// MESH_DEVICE"
+        if source.count(marker) != 1:
+            raise SystemExit("Missing WebGPU adapter hook")
+        source = source.replace(marker, (HOST / "mesh-gpu.js").read_text(encoding="utf-8"))
     if pack is None:
         return source
     encoded = base64.b64encode(pack).decode("ascii")
@@ -273,7 +285,7 @@ def build(name, target, test, pack=None):
             for key, value in {
                 "TITLE": html.escape(config["title"]),
                 "NOTICE": html.escape(NOTICE.read_text(encoding="utf-8")),
-                "HOST": web_host(pack, pages),
+                "HOST": web_host(pack, pages, supports_webgpu(config)),
                 "WASM": base64.b64encode(wasm.read_bytes()).decode("ascii"),
             }.items():
                 token = "{{" + key + "}}"

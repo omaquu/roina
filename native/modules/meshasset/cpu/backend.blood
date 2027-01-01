@@ -1,0 +1,11 @@
+namespace roina
+
+// Desktop GL and clients with a different material pipeline retain the
+// existing shared bank and CPU selector. No WebGPU imports on these targets.
+priv fn upload_bank(first: i32, bank: Decoded, ends: [i32]) -> bool needs { Host } {
+    upload_gl(first,bank,ends)
+}
+
+pub fn draw_asset(first: i32, camera: [f64], model: [f32;16], all: bool, profile: i32) -> bool needs { Host } {
+    draw_gl(first,camera,model,all,profile)
+}

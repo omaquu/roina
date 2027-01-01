@@ -1,0 +1,119 @@
+namespace roina
+
+// Match pbr.blood's linear-light palette and 48-word frame. The canvas
+// uses a non-sRGB target because the fragment stage encodes display RGB.
+pub fn mesh_wgsl() -> str {
+    r#"
+struct Frame {
+    vp: mat4x4f,
+    eyeTime: vec4f,
+    sun: vec4f,
+    materials: array<vec4f, 6>,
+}
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var<uniform> model: mat4x4f;
+
+struct Varyings {
+    @builtin(position) clip: vec4f,
+    @location(0) world: vec3f,
+    @location(1) axis: vec3f,
+    @location(2) pigment: vec3f,
+    @location(3) @interpolate(flat) slot: i32,
+}
+
+@vertex
+fn vs(@location(0) position: vec3f, @location(1) normal: vec3f,
+      @location(2) colorSlot: vec4f) -> Varyings {
+    var o: Varyings;
+    o.slot = i32(clamp(colorSlot.w, 0.0, 5.0) + 0.5);
+    if all(normal == vec3f(0.0)) {
+        o.slot = select(-1, -2, o.slot == 4);
+    }
+    o.world = (model * vec4f(position, 1.0)).xyz;
+    o.axis = (model * vec4f(normal, 0.0)).xyz;
+    o.pigment = colorSlot.rgb;
+    // Roina and WebGPU both use [0,1] depth. HUD is nearest, sky farthest.
+    o.clip = frame.vp * vec4f(o.world, 1.0);
+    if o.slot == -2 {
+        o.clip = vec4f(position.xy, 0.0, 1.0);
+    } else if o.slot == -1 {
+        o.clip.z = o.clip.w;
+    }
+    return o;
+}
+
+const PI = 3.14159265;
+const warmth = vec3f(1.0, 0.79, 0.60);
+
+fn unitVector(v: vec3f) -> vec3f {
+    return v * inverseSqrt(max(dot(v,v), 1e-18));
+}
+
+fn fifth(x: f32) -> f32 { return x*x*x*x*x; }
+
+fn atmosphere(d: vec3f, light: vec3f, blur: f32) -> vec3f {
+    let h = max(0.0, d.y);
+    let glow = clamp(dot(d,light), 0.0, 1.0);
+    let horizon = mix(vec3f(0.51,0.31,0.36), vec3f(1.10,0.47,0.20), fifth(glow));
+    let upper = mix(vec3f(0.15,0.25,0.48), vec3f(0.023,0.061,0.19), smoothstep(0.12,0.8,h));
+    var sky = mix(horizon,upper,1.0-exp(-8.0*h));
+    sky += warmth * (0.13*pow(glow,12.0) + 0.4*pow(glow,100.0)) * max(frame.sun.w,0.0);
+    let ground = vec3f(0.064,0.043,0.053);
+    let sharp = mix(ground,sky,smoothstep(-0.15,0.0,d.y));
+    let soft = mix(ground,vec3f(0.24,0.31,0.48),0.5+0.5*d.y);
+    return mix(sharp,soft,blur);
+}
+
+fn surface(n: vec3f, v: vec3f, l: vec3f, base: vec3f, m: vec4f) -> vec3f {
+    let rough = max(0.045,m.x);
+    let metal = m.y;
+    let f0 = mix(vec3f(0.04),base,metal);
+    let diffuse = (1.0-metal)*base;
+    let h = unitVector(v+l);
+    let nv = clamp(dot(n,v),0.0001,1.0);
+    let nl = clamp(dot(n,l),0.0,1.0);
+    let nh = clamp(dot(n,h),0.0,1.0);
+    let vh = clamp(dot(v,h),0.0,1.0);
+
+    // GGX, height-correlated Smith visibility and Schlick Fresnel.
+    let alpha = rough*rough;
+    let a2 = alpha*alpha;
+    let d = (1.0-nh*nh) + nh*nh*a2;
+    let distribution = a2 / (PI*d*d);
+    let gv = nl*sqrt(nv*nv*(1.0-a2)+a2);
+    let gl = nv*sqrt(nl*nl*(1.0-a2)+a2);
+    let visibility = 0.5/max(gv+gl,1e-6);
+    let f = f0 + (vec3f(1.0)-f0)*fifth(1.0-vh);
+    let direct = ((vec3f(1.0)-f)*diffuse/PI + distribution*visibility*f)
+               * (nl*max(frame.sun.w,0.0)*warmth);
+
+    let envF = f0 + (max(vec3f(1.0-rough),f0)-f0)*fifth(1.0-nv);
+    let indirect = (vec3f(1.0)-envF)*diffuse*atmosphere(n,l,1.0)
+                 + envF*atmosphere(reflect(-v,n),l,rough);
+    return direct + m.z*indirect + m.w*base;
+}
+
+fn displayColor(radiance: vec3f) -> vec3f {
+    let x = clamp(radiance,vec3f(0.0),vec3f(65504.0));
+    let c = clamp((x*(2.51*x+vec3f(0.03)))/(x*(2.43*x+vec3f(0.59))+vec3f(0.14)),
+                  vec3f(0.0),vec3f(1.0));
+    return mix(12.92*c,1.055*pow(c,vec3f(1.0/2.4))-vec3f(0.055),step(vec3f(0.0031308),c));
+}
+
+@fragment
+fn fs(i: Varyings) -> @location(0) vec4f {
+    if i.slot == -2 { return vec4f(i.pigment,1.0); }
+    let v = unitVector(frame.eyeTime.xyz-i.world);
+    let l = unitVector(frame.sun.xyz);
+    var color: vec3f;
+    if i.slot < 0 {
+        let disk = 1.0-smoothstep(0.018,0.021,length(-v-l));
+        color = atmosphere(-v,l,0.0) + disk*warmth*max(frame.sun.w,0.0)*3.0;
+    } else {
+        color = surface(unitVector(i.axis),v,l,clamp(i.pigment,vec3f(0.0),vec3f(1.0)),
+                        frame.materials[i.slot]);
+    }
+    return vec4f(displayColor(color),1.0);
+}
+"#
+}

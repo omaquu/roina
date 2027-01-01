@@ -137,6 +137,16 @@
         }
       }
 
+      // A canvas keeps its first context type even after configuration fails.
+      function freshCanvas() {
+        screen.removeEventListener("webglcontextlost", contextLost);
+        const canvas = screen.cloneNode(false);
+        screen.replaceWith(canvas);
+        screen = canvas;
+        screen.addEventListener("webglcontextlost", contextLost);
+        return screen;
+      }
+
       async function start() {
         trace.length = 0;
         save.hidden = true;
@@ -144,12 +154,7 @@
         try {
           if (!window.WebAssembly) throw Error("WebAssembly is unavailable in this browser.");
           compiled ??= await WebAssembly.compile(Uint8Array.from(atob("{{WASM}}"), c => c.charCodeAt(0)));
-          // Never reuse a lost context. Each run also owns fresh WASM memory.
-          const canvas = screen.cloneNode(false);
-          screen.replaceWith(canvas);
-          screen = canvas;
-          screen.addEventListener("webglcontextlost", contextLost);
-          host = createHost(screen, receive);
+          host = createHost(freshCanvas(), receive, freshCanvas);
           wasm = new WebAssembly.Instance(compiled, { env: host.imports }).exports;
           host.attach(wasm);
           wasm.__wasm_call_ctors?.();

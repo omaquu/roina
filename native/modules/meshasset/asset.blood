@@ -41,7 +41,12 @@ pub fn upload_asset(first: i32) -> bool needs { Host } {
     let vertices = std.enc.base64_decode_vec(std.bytes.of_str(vertex_data()),.Standard) ?? []
     let indices = std.enc.base64_decode_vec(std.bytes.of_str(index_data()),.Standard) ?? []
     let bank = decode_asset(vertices,indices,ends[ends.len()-1])
-    if bank.indices.is_empty() || Host.vertex_bank(bank.vertices,bank.indices.len().to_i32()) != 1 { return false }
+    if bank.indices.is_empty() { return false }
+    upload_bank(first,bank,ends)
+}
+
+priv fn upload_gl(first: i32, bank: Decoded, ends: [i32]) -> bool needs { Host } {
+    if Host.vertex_bank(bank.vertices,bank.indices.len().to_i32()) != 1 { return false }
     let start = 0u64
     for i in 0u64..ends.len() {
         let next = ends[i].to_u64()*3
@@ -88,7 +93,7 @@ priv fn world_spheres(model: [f32;16], local: [f64], mut bounds: [f64]) -> bool 
     true
 }
 
-pub fn draw_asset(first: i32, camera: [f64], model: [f32;16], all: bool, profile: i32) -> bool needs { Host } {
+priv fn draw_gl(first: i32, camera: [f64], model: [f32;16], all: bool, profile: i32) -> bool needs { Host } {
     let ends = cluster_ends()
     let local = cluster_bounds()
     let bounds: [f64;512] = [0.0;512]

@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-032 · 2027-01-01** · Continue [Blood model import](docs/MESH-ASSETS.md) on `feature/r-032-blood-mesh-import` until merged. [R-031](https://github.com/omaquu/roina/pull/18) is on develop at [a05c817](https://github.com/omaquu/roina/commit/a05c81752b42d43f8c51b191cb2b5b70ab36c892). Keep Forge separate. No deployment.
+**R-033 · 2027-01-01** · Continue [WebGPU mesh rendering](docs/WEBGPU.md) on `feature/r-033-blood-webgpu` until merged. [R-032](https://github.com/omaquu/roina/pull/19) is on develop at [16141f9](https://github.com/omaquu/roina/commit/16141f9397de0ef053ba55f245d2585b69884aa8). Keep Forge separate. No deployment.
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -14,22 +14,37 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
+Blood 0.0.28 check and lint passed on desktop and browser sources. All 19 Prism tests passed. The [WebGPU check](docs/WEBGPU.md#verify) on offline Chromium with SwiftShader matched all 96 indirect arguments, selections, compacted index sequences and final simulation state against Linux llvmpipe. One indirect draw per model used two compute dispatches. The zoomed scene matched the full draw outside the HUD label. Both missing-adapter and failed-canvas setup returned to WebGL 2. The WebGL reference also passed all 96 selections and three image comparisons.
+
+A separate device test moved a one-triangle model and the 128-cluster limit case out of view and back. Index counts went from 3 and 49,152 to zero and back respectively. The legacy voxel GPU probe matched 10,976 values on software Vulkan.
+
+## Limitations
+
+This is optional HTML support for a resident OBJ and PBR palette. It does not virtualize storage, generate LODs, stream geometry or perform occlusion. No physical GPU timing or interactive Windows verification. Do not treat indirect command counts as an FPS measurement.
+
+## Rollback
+
+Omit the webgpu search parameter or use the WebGL 2 link in the Esc menu. Native and browser fallback use the existing CPU selection. Reverting R-033 needs no model migration. No deployment.
+
+## History of SDK work
+
+- **R-033** adds the [WebGPU backend](native/modules/meshasset/webgpu/), [device bridge](native/platform/mesh-gpu.js) and [offline readback check](tools/qa-blood-webgpu.mjs). It implements part of R-024. Keep R-020 next.
+- **R-032** adds the [Blood importer](native/modules/meshasset/cook/), [indexed asset module](native/modules/meshasset/asset.blood), [Prism client](native/samples/prism/) and SDK option to create an editable viewer from a model.
+- **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
+
+### R-032 verification
+
 Blood 0.0.28 check and lint were clean. All 11 importer tests passed with page guards, including extreme offsets. Both properties passed at 32 seeds. All 19 Prism tests, eight SDK project checks and three importer integration checks passed. Built separate one-triangle and 16,384-triangle projects, captured Linux frames and started their offline HTML exports. The latter used 49,152 unique vertices and all 128 clusters.
 
 The [Prism check](docs/MESH-ASSETS.md#reproduce) matched ordered IDs, triangle counts and final state across 96 Linux llvmpipe and offline Chromium SwiftShader frames. The smallest submission was 461 of 764 triangles. The individual draw fallback matched all scene pixels in three zoomed CULL/ALL comparisons. These counts do not measure frame time.
 
-## Limitations
+### R-032 limitations
 
 One resident static OBJ bank, six palette slots and CPU frustum selection. No automatic LOD or imported texture maps. No physical GPU or interactive Windows verification. See R-025 and R-027 in the [roadmap](docs/GEN2.md#blood-engine-roadmap).
 
-## Rollback
+### R-032 rollback
 
 Keep imported project sources before reverting. Create games without --model to use Relay. Existing clients do not select meshasset. The runtime ABI, Atlas pack formats, deployed games and main are unchanged.
-
-## History of SDK work
-
-- **R-032** adds the [Blood importer](native/modules/meshasset/cook/), [indexed asset module](native/modules/meshasset/asset.blood), [Prism client](native/samples/prism/) and SDK option to create an editable viewer from a model.
-- **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
 
 ### R-031 verification
 

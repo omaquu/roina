@@ -99,10 +99,12 @@ function createTimer(gl) {
 
 // WebGL2 implementation of roina.Host. The WASM program owns the scene, shaders,
 // controls, simulation and frame loop decisions just as it does on desktop.
-export function createHost(canvas, onTrace) {
+export function createHost(canvas, onTrace, freshCanvas) {
   const status = document.getElementById("status");
   const decoder = new TextDecoder();
-  let vertexBank = null;
+  let vertexBank = null,
+    gpu,
+    prepareGPU;
   const meshes = new Map(),
     held = new Set();
   const bindings = [
@@ -265,6 +267,7 @@ export function createHost(canvas, onTrace) {
 
   async function prepare(compiled, exports, profile = false) {
     cancelJobs();
+    if (prepareGPU) await prepareGPU(exports);
     liveModule = exports.roina_live_job ? compiled : null;
     if (!memory || !exports.roina_job || typeof Worker === "undefined")
       return 0;
@@ -469,6 +472,8 @@ export function createHost(canvas, onTrace) {
     flush();
     audio?.close().catch(() => {});
     audio = null;
+    gpu?.close();
+    gpu = null;
     if (!gl) return;
     gl.bindVertexArray(null);
     gl.useProgram(null);
@@ -808,13 +813,13 @@ export function createHost(canvas, onTrace) {
     roina_input(ptr, n) {
       if (n < 10) return;
       const keys = new Int32Array(memory.buffer, ptr, n >= 16 ? 16 : 10);
-      if (!gl || lost) {
+      if ((!gl && !gpu) || lost) {
         keys[2] = 1;
         return;
       }
       resize();
-      keys[0] = gl.drawingBufferWidth;
-      keys[1] = gl.drawingBufferHeight;
+      keys[0] = gl?.drawingBufferWidth ?? canvas.width;
+      keys[1] = gl?.drawingBufferHeight ?? canvas.height;
       const map = n >= 16 ? raw : bindings;
       for (let i = 0; i < map.length; i++) {
         const [a, b] = map[i];
@@ -840,6 +845,7 @@ export function createHost(canvas, onTrace) {
     },
     roina_capture: () => 0, // Only the native CLI can write a PPM.
   };
+  // MESH_DEVICE
   return {
     imports,
     prepare,

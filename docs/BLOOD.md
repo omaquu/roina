@@ -27,7 +27,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 
 | Sample | What to exercise |
 |---|---|
-| [prism](MESH-ASSETS.md) · Meridian | Orbit with A/D and zoom with W/S. C compares camera culling, full submission and an elevated view of an imported model. |
+| [prism](MESH-ASSETS.md) · Meridian | Orbit with A/D and zoom with W/S. C compares camera culling, full submission and an elevated view of an imported model. In HTML press Esc to try [WebGPU](WEBGPU.md). |
 | [relay](GAME-SDK.md) · Sun Circuit | Fly through seven gates. W/S drives and A/D slides. C changes the camera. |
 | [atlas-ridge](ATLAS.md#ridge-pass) · Ridge Pass | W/S along the shore, A/D to turn in low view. Press C for high, map and low views. Tests [adaptive terrain occlusion](ATLAS.md#adaptive-occlusion) with the same packs as Atlas. |
 | [atlas](../native/samples/atlas/game.json) · Glacial Reach | Pan with WASD, switch camera with C and watch visible UDIM pages enter the 48-slot cache. |
