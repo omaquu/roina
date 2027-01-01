@@ -53,6 +53,25 @@ class Projects(unittest.TestCase):
         sdk.main(["new", "second"])
         self.assertEqual(json.loads((self.samples / "second/game.json").read_text())["title"], "second")
 
+    def test_redirected_effect_search(self):
+        for encoding in ("ascii", "cp1252"):
+            data = subprocess.check_output(
+                [sys.executable, sdk.__file__, "effects", "--ready", "portaali"],
+                env={**os.environ, "PYTHONIOENCODING": encoding})
+            hit, = json.loads(data)["effects"]
+            self.assertEqual(hit["module"], "vortex")
+            self.assertIn("pyörre", hit["tags"])
+
+    def test_effect_template(self):
+        arcana = self.samples / "arcana"
+        arcana.mkdir()
+        (arcana / "shaders.blood").write_bytes(b"namespace roina")
+        (arcana / "game.json").write_text(json.dumps(self.spec))
+        sdk.main(["new", "fire", "--template", "arcana"])
+        self.assertEqual((self.samples / "fire/shaders.blood").read_bytes(), b"namespace roina")
+        self.assertFalse((self.samples / "fire/play.blood").exists())
+        self.assertEqual(sdk.manifest(self.samples / "fire")["title"], "fire")
+
     def test_model_template(self):
         template = self.samples / "prism"
         template.mkdir()

@@ -12,6 +12,8 @@ The native and HTML clients select the same Blood sources by manifest. The fixed
 
 For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describes discrete calls for sand deformation, ocean sampling, stereo levels and terrain planning. These wrappers use the real kernels without a game. The sample manifests are the source of truth for full interactive builds. A new module should document its inputs, units, ownership, failure behavior, test client and opt-out path.
 
+R-034 adds [offline effect discovery](EFFECTS.md), reusable pure Blood probes and shader functions, and the Arcana client. Only entries marked blood have a local implementation. Other entries are pinned source references. The SDK packages the MIT notice with both exports when a project selects any of the three adapted modules.
+
 ## Blood engine roadmap
 
 R-031 is an early [source SDK](GAME-SDK.md) slice requested before the later renderer milestones. It reuses API 2, the 48-word frame and the existing device interfaces. The optional [PBR shader](GAME-SDK.md#pbr-materials) and [two-level virtual meshes](GAME-SDK.md#virtual-mesh-pages) establish the first game-facing contracts. R-032 adds [Blood OBJ import](MESH-ASSETS.md), spatial partitioning and CPU frustum tests for one resident indexed asset. R-033 implements [WebGPU compute and indirect mesh drawing](WEBGPU.md) for that asset in HTML. R-024 still needs broader GPU submission and platform coverage. R-025 still needs automatic simplification, deeper per-cluster hierarchies and page streaming for imported meshes. R-027 still needs texture maps and more complete lighting. Keep R-020 next.

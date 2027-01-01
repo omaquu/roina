@@ -32,6 +32,14 @@ class HeadlessModules(unittest.TestCase):
         run = cli("catalog")
         self.assertEqual(run.returncode, 0, run.stderr)
         catalog = json.loads(run.stdout)
+        for name, spec in modules.EFFECTS.items():
+            self.assertEqual(catalog["modules"].pop(name), spec)
+            self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
+            with tempfile.TemporaryDirectory() as directory:
+                dest = Path(directory)
+                modules.stage(dest, name)
+                self.assertEqual({p.name for p in dest.iterdir()},
+                                 {"package.blood", "call.blood", Path(spec["source"]).name})
         # Stateless spatial queries have their own source isolation checks.
         for name, kernel in (("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
@@ -73,6 +81,39 @@ class HeadlessModules(unittest.TestCase):
                 self.assertEqual({p.name for p in dest.iterdir()},
                                  {"package.blood", "call.blood", source + ".blood"})
                 self.assertNotIn("@export", (dest / (source + ".blood")).read_text(encoding="utf-8"))
+
+    def test_effect_discovery(self):
+        rows = modules.find_effects("", False)
+        self.assertEqual(len(rows), 54)
+        self.assertEqual(len({r["id"] for r in rows}), 54)
+        self.assertEqual({r["module"] for r in rows if r["module"]}, set(modules.EFFECTS))
+        for row in rows:
+            self.assertEqual(row["status"], "blood" if row["module"] else "reference")
+            self.assertEqual("example" in row, bool(row["module"]))
+            self.assertIn(modules.EFFECTS_REF, row["upstream"])
+        for word, name in (("PORTAALI", "vortex"), ("reunavalo", "fresnel"),
+                           ("HÄIVYTYS", "dissolve"), ("noise dissolve", "dissolve")):
+            result = cli("effects", "--ready", word)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual([r["module"] for r in json.loads(result.stdout)["effects"]], [name])
+        self.assertTrue(modules.find_effects("salama", False))
+        self.assertFalse(modules.find_effects("salama", True))
+
+    def test_material_kernels(self):
+        self.assertEqual(self.invoke("fresnel", cosine=0.5, power=2, intensity=3), {"gain": 0.75})
+        self.assertEqual(self.invoke("fresnel", cosine=1, power=0, intensity=3), {"gain": 3})
+        a = self.invoke("dissolve", u=0.25, v=0.5, threshold=0)
+        b = self.invoke("dissolve", u=-0.75, v=1.5, threshold=1)
+        self.assertAlmostEqual(a["mask"], 0.16379460448554117)
+        self.assertEqual(a["mask"], b["mask"])
+        self.assertEqual((a["visible"], b["visible"], b["edge"]), (1, 0, 0))
+        self.assertGreater(self.invoke("dissolve", threshold=0.14)["edge"], 1)
+        self.assertEqual(self.invoke("vortex", depth=0, radius=4),
+                         dict(radius_m=4, axial_m=0, angle_rad=0))
+        self.assertAlmostEqual(self.invoke("vortex", depth=1, radius=2)["axial_m"], 2.8)
+        for name, arg in (("vortex", {"depth":2}), ("dissolve", {"width":-1}),
+                          ("fresnel", {"cosine":True})):
+            self.assertNotEqual(cli("call", name, json.dumps(arg)).returncode, 0)
 
     def test_spatial_queries(self):
         self.assertEqual(self.invoke("svt", udim=1002, v=0.5),

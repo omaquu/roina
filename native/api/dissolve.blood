@@ -1,0 +1,9 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 4 || output.len() != 3 { return 0 }
+    let point = dissolve_at(args[0],args[1],args[2],args[3])
+    for i in 0u64..3 { output[i] = point[i] }
+    3
+}

@@ -1,5 +1,7 @@
 # ROINA ENGINE
 
+**[Blood effects](docs/EFFECTS.md)** · Search with `./roina effects --ready`. Try the portal, Fresnel rim and noise dissolve together in `./roina run arcana`.
+
 **[Blood Game SDK](docs/GAME-SDK.md)** · Create an editable game with `./roina new omapeli`, then run `./roina build omapeli both`. On Windows use `./roina.cmd`. Relay tests PBR materials and streamed object geometry on both targets. [Import a static OBJ](docs/MESH-ASSETS.md) with `./roina new gallery --model model.obj`. In Prism HTML, press Esc and choose [Try WebGPU](docs/WEBGPU.md) for GPU cluster culling.
 
 **[Atlas · Ridge Pass](docs/ATLAS.md#ridge-pass)** · Open `atlas-ridge.html` or run the desktop client in `atlas-ridge/`. Press **C** to fly above the ridge and reveal the slopes behind it. The [adaptive Blood module](docs/ATLAS.md#adaptive-occlusion) reuses visibility tests while the camera is stationary and bypasses them from high viewpoints.

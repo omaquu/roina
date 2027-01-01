@@ -32,6 +32,10 @@ The browser runs the compiled Blood game in WebAssembly. A device adapter binds 
 
 Use `./roina new gallery --model model.obj` to create a Prism viewer project. The [import guide](MESH-ASSETS.md) covers supported faces, palette slots, the shared index buffer, cluster visibility and limits. Use `./roina test gallery` to validate the copied model.
 
+## Start with visual effects
+
+Use `./roina new gallery --template arcana` to copy an editable example with three [Blood effects](EFFECTS.md). Use `./roina effects --ready` to list the runnable implementations. The --model and --template options select different starters and are mutually exclusive.
+
 ## Change the game
 
 The [Relay template](../native/samples/relay/) is a seven-gate flight course. Use W/S to move along the track, A/D to slide into each opening, C for camera, P for pause and R for reset. A missed gate stops the craft until it lines up. The new project lives in native/samples/omapeli. Edit that copy.

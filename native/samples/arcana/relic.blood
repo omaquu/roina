@@ -1,0 +1,169 @@
+namespace roina
+
+// The Meridian key. Model space is in metres, with Y up. Slot 1 is
+// the chased metal and slot 2 is reserved for the luminous inlays.
+priv struct Relic {
+    data: Vec<f32> = []
+}
+
+// A point on the inside of a part makes its mirrored facets face out
+// with consistent winding. Skip the collapsed half of a tapered quad.
+priv fn Relic.face(mut r: Relic, a: [f64;3], b: [f64;3], c: [f64;3], inside: [f64;3], colour: [f64;3], slot: i32) {
+    let n: [f64;3] = [0.0;3]
+    let length = 0.0f64
+    let facing = 0.0f64
+    for i in 0u64..3 {
+        let j = (i+1)%3
+        let k = (i+2)%3
+        n[i] = (b[j]-a[j])*(c[k]-a[k])-(b[k]-a[k])*(c[j]-a[j])
+        length += n[i]*n[i]
+        facing += (a[i]-inside[i])*n[i]
+    }
+    if length < 1e-20 { return }
+    let factor = (if facing < 0.0 { -1.0f64 } else { 1.0f64 })/std.f64.sqrt(length)
+    let points = if facing < 0.0 { [a,c,b] } else { [a,b,c] }
+    for p in points {
+        for x in p { r.data.push(x.to_f32()) }
+        for x in n { r.data.push((x*factor).to_f32()) }
+        for x in colour { r.data.push(x.to_f32()) }
+        r.data.push(slot.to_f32())
+    }
+}
+
+// Cut a solid faceted lozenge between two points. The broadest section
+// is offset from the root, so a group of these can form swept feathers.
+priv fn Relic.cut(mut r: Relic, x: f64, y: f64, u: f64, v: f64, waist: f64, width: f64, depth: f64, colour: [f64;3], slot: i32) {
+    let dx = u-x
+    let dy = v-y
+    let k = width/std.f64.sqrt(dx*dx+dy*dy)
+    let cx = x+waist*dx
+    let cy = y+waist*dy
+    let centre: [f64;3] = [cx,cy,0.0]
+    let outline: [[f64;3];4] = [
+        [x,y,0.0],[cx-dy*k,cy+dx*k,0.0],[u,v,0.0],[cx+dy*k,cy-dx*k,0.0]
+    ]
+    for side in [-1.0f64,1.0] {
+        let peak: [f64;3] = [cx,cy,depth*side]
+        let shoulder = outline
+        for i in 0u64..4 {
+            shoulder[i][0] = 0.79*outline[i][0]+0.21*cx
+            shoulder[i][1] = 0.79*outline[i][1]+0.21*cy
+            shoulder[i][2] = depth*side*0.68
+        }
+        for i in 0u64..4 {
+            let j = (i+1)%4
+            r.face(outline[i],outline[j],shoulder[j],centre,colour,slot)
+            r.face(outline[i],shoulder[j],shoulder[i],centre,colour,slot)
+            r.face(shoulder[i],shoulder[j],peak,centre,colour,slot)
+        }
+    }
+}
+
+priv fn Relic.blade(mut r: Relic) {
+    // At each station the metal rises from a recessed fuller to twin
+    // ridges, then falls away to the two bright cutting edges.
+    let stations: [[f64;3];7] = [
+        [-1.24,0.0,0.0],[-0.78,0.139,0.048],[-0.23,0.162,0.064],
+        [0.025,0.195,0.072],[0.160,0.151,0.069],[0.245,0.192,0.068],[0.36,0.128,0.054]
+    ]
+    let ribs: [[f64;2];6] = [[0.0,0.56],[0.08,0.56],[0.215,0.72],[0.32,1.0],[0.74,0.62],[1.0,0.0]]
+    let metal: [[f64;3];5] = [
+        [0.065,0.90,1.0],[0.009,0.025,0.053],[0.99,0.51,0.115],
+        [0.049,0.227,0.285],[0.57,0.82,0.95]
+    ]
+    for sx in [-1.0f64,1.0] {
+        for sz in [-1.0f64,1.0] {
+            for j in 0u64..6 {
+                for i in 0u64..5 {
+                    let quad: [[f64;3];4] = [[0.0;3];4]
+                    for q in 0u64..4 {
+                        let s = stations[j+q/2]
+                        let p = ribs[i+q%2]
+                        quad[q] = [sx*s[1]*p[0],s[0],sz*s[2]*p[1]]
+                    }
+                    // Use a point just behind this surface rather than
+                    // the axis of the sword for the concave fuller.
+                    let inner = quad[0]
+                    inner[2] -= sz*0.01
+                    let slot = if i == 0 { 2 } else { 1 }
+                    r.face(quad[0],quad[1],quad[3],inner,metal[i],slot)
+                    r.face(quad[0],quad[3],quad[2],inner,metal[i],slot)
+                    if j == 5 {
+                        let cap: [f64;3] = [0.0,stations[6][0],0.0]
+                        r.face(quad[2],quad[3],cap,[0.0,0.2,0.0],metal[i],1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Octagonal grip with raised bands and flared ferrules.
+priv fn Relic.band(mut r: Relic, y: f64, height: f64, radius: f64, colour: [f64;3]) {
+    let centre: [f64;3] = [0.0,y,0.0]
+    for i in 0i32..8 {
+        for side in [-1.0f64,1.0] {
+            let q: [[f64;3];4] = [[0.0;3];4]
+            for j in 0u64..4 {
+                let angle = (i.to_f64()+(j%2).to_f64()+0.5)*0.7853981633974483
+                let size = if j < 2 { radius } else { radius*0.87 }
+                q[j] = [size*std.f64.cos(angle),y+(j/2).to_f64()*side*height,size*std.f64.sin(angle)]
+            }
+            r.face(q[0],q[1],q[3],centre,colour,1)
+            r.face(q[0],q[3],q[2],centre,colour,1)
+            r.face(q[2],q[3],[0.0,y+side*height,0.0],centre,colour,1)
+        }
+    }
+}
+
+pub fn arcana_relic() -> Vec<f32> {
+    let r = Relic {}
+    let gold: [f64;3] = [1.0,0.50,0.095]
+    let sun: [f64;3] = [1.0,0.77,0.31]
+    let ink: [f64;3] = [0.012,0.042,0.073]
+    let teal: [f64;3] = [0.026,0.208,0.24]
+    let ice: [f64;3] = [0.08,0.91,1.0]
+    r.blade()
+    r.band(0.73,0.308,0.070,ink)
+    for i in 0i32..6 { r.band(0.58+0.056*i.to_f64(),0.012,0.071,teal) }
+    for y in [0.522f64,0.925] {
+        r.band(y,0.042,0.106,gold)
+        r.band(y,0.016,0.114,sun)
+    }
+    r.cut(0.0,0.923,0.0,1.2,0.42,0.139,0.112,gold,1)
+    r.cut(0.0,0.973,0.0,1.152,0.44,0.082,0.148,ice,2)
+    for s in [-1.0f64,1.0] {
+        // Layered vanes sweep up from the guard. Match the silhouette
+        // on the reverse face so that the sword can rotate freely.
+        r.cut(0.0,0.315,s*0.89,0.725,0.46,0.143,0.074,gold,1)
+        r.cut(s*0.12,0.378,s*0.781,0.661,0.46,0.083,0.104,ink,1)
+        r.cut(s*0.211,0.414,s*0.7,0.621,0.42,0.024,0.126,ice,2)
+        r.cut(s*0.053,0.324,s*0.777,0.372,0.48,0.098,0.081,sun,1)
+        r.cut(s*0.11,0.32,s*0.61,0.351,0.48,0.048,0.111,teal,1)
+        r.cut(s*0.066,0.316,s*0.544,0.078,0.48,0.084,0.083,gold,1)
+        r.cut(s*0.23,0.379,s*0.32,0.63,0.38,0.06,0.071,sun,1)
+    }
+    r.cut(0.0,-0.047,0.0,0.621,0.58,0.313,0.149,gold,1)
+    r.cut(0.0,0.014,0.0,0.584,0.58,0.229,0.173,ink,1)
+    r.cut(0.0,0.112,0.0,0.536,0.54,0.171,0.193,sun,1)
+    r.cut(0.0,0.164,0.0,0.49,0.53,0.123,0.225,ice,2)
+    move r.data
+}
+
+test "Meridian key fits the portal and emits complete triangles with unit normals" {
+    let data = arcana_relic()
+    assert data.len() > 0 && data.len()%30 == 0
+    let gems = 0u64
+    for i in 0u64..data.len()/10 {
+        let j = i*10
+        assert std.f32.abs(data[j]) <= 0.95 && data[j+1] >= -1.24 && data[j+1] <= 1.2
+        assert std.f32.abs(data[j+2]) <= 0.23
+        let n = 0.0f32
+        for k in 0u64..3 { n += data[j+3+k]*data[j+3+k] }
+        assert std.f32.abs(n-1.0) < 0.00001
+        assert data[j+9] == data[(i/3)*30+9]
+        assert data[j+9] == 1.0 || data[j+9] == 2.0
+        if data[j+9] == 2.0 { gems += 1 }
+    }
+    assert gems > 0 && gems < data.len()/10
+}

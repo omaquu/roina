@@ -1,0 +1,26 @@
+namespace roina
+
+// Adapted from GameDev-AI fresnel-rim. See native/notices/GameDev-AI.txt.
+// The input is the cosine between the unit normal and the eye vector.
+pub fn rim_gain(cosine: f64, power: f64, intensity: f64) -> f64 {
+    let edge = 1.0-std.f64.max(0.0,std.f64.min(cosine,1.0))
+    if power <= 0.0 { return intensity }
+    intensity*std.f64.pow(edge,power)
+}
+
+pub fn rim_glsl() -> str {
+    r#"
+float rimGain(float cosine, float power, float intensity) {
+    float edge = 1.0 - clamp(cosine, 0.0, 1.0);
+    return intensity * (power <= 0.0 ? 1.0 : pow(edge, power));
+}
+"#
+}
+
+test "rim light is strongest at grazing incidence and zero power is defined" {
+    assert rim_gain(1.0,2.0,3.0) == 0.0
+    assert rim_gain(0.0,2.0,3.0) == 3.0
+    assert rim_gain(0.5,2.0,3.0) == 0.75
+    assert rim_gain(1.0,0.0,3.0) == 3.0
+    assert rim_gain(-1.0,2.0,1.0) == 1.0
+}
