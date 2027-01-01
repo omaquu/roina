@@ -1,0 +1,33 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=5 || output.len()!=7 { return 0 }
+    let low = [1i32,1,1,1,0]
+    let high = [180i32,500,2000,16,2]
+    for i in 0u64..5 {
+        let v = args[i]
+        if !(v>=low[i].to_f64() && v<=high[i].to_f64() && v==std.f64.floor(v)) { return 0 }
+    }
+    let speed = args[1].to_i32()
+    let radius = args[2].to_i32()
+    let a = [avoidance.Agent {id:0,pos:[-6000,0],goal:[6000,0],speed:speed,radius:radius},
+             avoidance.Agent {id:1,pos:[6000,0],goal:[-6000,0],speed:speed,radius:radius}]
+    if args[4]==1.0 { a[1].pos = [0,-6000]; a[1].goal = [0,6000] }
+    if args[4]==2.0 { a[1].layer = 1 }
+    let total = 0i32
+    let q = avoidance.Stats {}
+    for _ in 0i32..args[0].to_i32() {
+        q = avoidance.step(mut a,args[3].to_i32())
+        if !q.valid { return 0 }
+        total += q.diverted
+    }
+    output[0] = a[0].pos[0].to_f64()
+    output[1] = a[0].pos[1].to_f64()
+    output[2] = a[1].pos[0].to_f64()
+    output[3] = a[1].pos[1].to_f64()
+    output[4] = total.to_f64()
+    output[5] = q.neighbours.to_f64()
+    output[6] = q.arrived.to_f64()
+    7
+}

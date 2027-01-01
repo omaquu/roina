@@ -14,6 +14,8 @@ For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describ
 
 R-034 and R-035 add [offline effect discovery](EFFECTS.md), reusable pure Blood probes and shader functions, and the Arcana and Spectrum clients. All 54 initial GameDev-AI techniques have headless calls. Spectrum samples the fields into a bounded dynamic RGBA plane on GL 3.3 and WebGL 2. Games select packs through the manifest list returned by the search. Both exports retain the MIT notice for the original three adapted modules.
 
+R-042 adds [crowd avoidance](AVOIDANCE.md). The simulation owner submits a snapshot of nonoverlapping discs on explicit layers. Steering queries the spatial grid and resolves swept moves in stable ID order before committing positions. The game advances A* waypoints using the actual position. A culled character is still part of the avoidance step.
+
 R-041 adds [3D navigation](WALKMESH.md) from indexed geometry or an optional walk_model OBJ. The host converts the level to millimetre arrays. The runtime projects endpoints by height and uses the same bounded A* search as planar navigation. The simulation owns the graph and route snapshots.
 
 R-040 adds [NavMesh and A*](NAVIGATION.md) and [simulation LOD](SIMLOD.md). The simulation owns walkable XZ faces, changes to portal availability and elapsed route time. A player-relative distance tier schedules optional decisions. The next waypoint or gate closure wakes an agent immediately. Rendering reads positions and has no say in route deadlines.

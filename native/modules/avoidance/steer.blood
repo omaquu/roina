@@ -1,0 +1,189 @@
+namespace avoidance
+
+// Local disc steering in integer XZ millimetres. Layer identifies a floor.
+// lo/hi bound the centre of an actor, with clearance already subtracted.
+@repr(C)
+@derive(Copy)
+pub struct Agent {
+    id:i32
+    pos:[i32;2]
+    goal:[i32;2]
+    speed:i32
+    radius:i32
+    layer:i32 = 0
+    lo:[i32;2] = [-10000000;2]
+    hi:[i32;2] = [10000000;2]
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Stats {
+    valid:bool = false
+    tested:i32 = 0
+    neighbours:i32 = 0
+    diverted:i32 = 0
+    waiting:i32 = 0
+    arrived:i32 = 0
+}
+
+priv fn valid(a:Agent) -> bool {
+    if a.id<0 || a.id>=4096 || a.speed<0 || a.speed>500 || a.radius<1 || a.radius>2000 { return false }
+    for k in 0u64..2 {
+        if a.lo[k]< -10000000 || a.hi[k]>10000000 ||
+            a.pos[k]<a.lo[k] || a.pos[k]>a.hi[k] ||
+            a.goal[k]<a.lo[k] || a.goal[k]>a.hi[k] { return false }
+    }
+    true
+}
+
+priv fn dot(a:[i32;2],b:[i32;2]) -> i64 {
+    a[0].to_i64()*b[0].to_i64()+a[1].to_i64()*b[1].to_i64()
+}
+
+priv fn delta(a:[i32;2],b:[i32;2]) -> [i32;2] { [a[0]-b[0],a[1]-b[1]] }
+
+priv fn distance2(a:[i32;2],b:[i32;2]) -> i64 {
+    let d = delta(a,b)
+    dot(d,d)
+}
+
+priv fn toward(a:Agent) -> [i32;2] {
+    let d = delta(a.goal,a.pos)
+    let n2 = dot(d,d)
+    let s = a.speed.to_i64()
+    if n2<=s*s { return d }
+    if s==0 { return [0,0] }
+    let n = std.f64.ceil(std.f64.sqrt(n2.to_f64())).to_i64()
+    let v = [(d[0].to_i64()*s/n).to_i32(),(d[1].to_i64()*s/n).to_i32()]
+    // A diagonal capped to 1 mm could otherwise round to no movement.
+    if v==[0,0] {
+        let k = if std.num.max(d[0],-d[0])>=std.num.max(d[1],-d[1]) { 0u64 } else { 1u64 }
+        v[k] = if d[k]>0 { 1 } else { -1 }
+    }
+    v
+}
+
+// Relative disc motion. Check the entire time interval, including sub-tick
+// intersections. With the broad phase below |p|<=20001 and |v|<=1000.
+priv fn collision(p:[i32;2],v:[i32;2],span:i32,horizon:i32) -> bool {
+    let slack = dot(p,p)-span.to_i64()*span.to_i64()
+    let approach = -dot(p,v)
+    if approach<=0 { return false }
+    let rate = dot(v,v)
+    let t = horizon.to_i64()
+    if approach>=rate*t { return slack-2*approach*t+rate*t*t<0 }
+    slack*rate<approach*approach
+}
+
+// Prefer straight, then shallow right/left turns. The fixed-point rotation
+// coefficients have length <=1000, so no direction exceeds the speed budget.
+priv const TURNS:[[i32;2];9] = [[1000,0],[923,382],[923,-382],[707,707],
+    [707,-707],[382,923],[382,-923],[0,1000],[0,-1000]]
+
+priv fn rotate(v:[i32;2],r:[i32;2]) -> [i32;2] {
+    [(r[0]*v[0]-r[1]*v[1])/1000,(r[1]*v[0]+r[0]*v[1])/1000]
+}
+
+priv struct Plan {
+    indices:[u16;4096] = [0;4096]
+    wants:[[i32;2];4096] = [[0;2];4096]
+    moves:[[i32;2];4096] = [[0;2];4096]
+}
+
+priv fn choose(a:Agent,group:[Agent],ids:[i32],plan:Plan,horizon:i32) -> [i32;2] {
+    let desired = plan.wants[a.id.to_u64()]
+    if desired==[0,0] || ids.len()==0 { return desired }
+    let fallback = [0i32,0]
+    let best = -1i32
+    for r in TURNS {
+        let v = rotate(desired,r)
+        let x = a.pos[0]+v[0]
+        let z = a.pos[1]+v[1]
+        if x<a.lo[0] || x>a.hi[0] || z<a.lo[1] || z>a.hi[1] || v==[0,0] { continue }
+        let safe = true
+        let forecast = horizon
+        for other in ids {
+            let j = other.to_u64()
+            let b = group[plan.indices[j].to_u64()-1]
+            let p = delta(a.pos,b.pos)
+            let span = a.radius+b.radius
+            // Earlier IDs have reserved a swept move. Later IDs retain their
+            // starting disc until processed, so braking is always safe.
+            if collision(p,delta(v,plan.moves[j]),span,1) {
+                safe = false
+                break
+            }
+            let relative = delta(v,plan.wants[j])
+            while forecast>best && forecast>0 && collision(p,relative,span,forecast) {
+                forecast -= 1
+            }
+            if forecast<=best { break }
+        }
+        if safe && forecast>best {
+            if forecast==horizon { return v }
+            best = forecast
+            fallback = v
+        }
+    }
+    fallback
+}
+
+// The owner supplies the same stable IDs each tick. Every query reads the
+// same positions and desires. Commit only after all inputs and reservations
+// are valid. No camera, render cadence or random order enters the solver.
+pub fn step(mut group:[Agent],horizon:i32) -> Stats {
+    if horizon<1 || horizon>16 || group.len()>4096 { return Stats {} }
+    let g = spatial.Grid {}
+    let plan = Plan {}
+    let max_speed = 0i32
+    let max_radius = 0i32
+    let last = 0i32
+    for i in 0u64..group.len() {
+        let a = group[i]
+        if !valid(a) || spatial.contains(g,a.id) ||
+            !spatial.put(mut g,a.id,a.pos[0].to_f64()*0.001,a.pos[1].to_f64()*0.001) { return Stats {} }
+        let id = a.id.to_u64()
+        plan.indices[id] = (i+1).to_u16()
+        plan.wants[id] = toward(a)
+        max_speed = std.num.max(max_speed,a.speed)
+        max_radius = std.num.max(max_radius,a.radius)
+        last = std.num.max(last,a.id)
+    }
+    let q = Stats {}
+    let ids = [0i32;4096]
+    for id in 0u64..(last+1).to_u64() {
+        if plan.indices[id]==0 { continue }
+        let a = group[plan.indices[id].to_u64()-1]
+        // A 1 mm guard avoids losing tangencies to f64 metre conversion.
+        let reach = a.radius+max_radius+(a.speed+max_speed)*horizon+1
+        let near = spatial.radius(g,g.x[id],g.z[id],reach.to_f64()*0.001,mut ids)
+        if near.hits<1 { return Stats {} }
+        q.tested += near.tested
+        let n = 0u64
+        for k in 0u64..near.hits.to_u64() {
+            let other = ids[k]
+            if other==a.id { continue }
+            let b = group[plan.indices[other.to_u64()].to_u64()-1]
+            if a.layer!=b.layer { continue }
+            let span = (a.radius+b.radius).to_i64()
+            if distance2(a.pos,b.pos)<span*span { return Stats {} }
+            ids[n] = other
+            n += 1
+        }
+        q.neighbours += n.to_i32()
+        let v = choose(a,group,ids[..n],plan,horizon)
+        plan.moves[id] = v
+        if v!=plan.wants[id] {
+            q.diverted += 1
+            if v==[0,0] { q.waiting += 1 }
+        }
+    }
+    for i in 0u64..group.len() {
+        let v = plan.moves[group[i].id.to_u64()]
+        group[i].pos[0] += v[0]
+        group[i].pos[1] += v[1]
+        if group[i].pos==group[i].goal { q.arrived += 1 }
+    }
+    q.valid = true
+    q
+}
