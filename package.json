@@ -1,45 +1,19 @@
 {
- "name": "roina",
- "private": true,
- "version": "0.1.0",
- "type": "module",
- "scripts": {
-  "dev": "vite",
-  "build": "vite build",
-  "build:dune": "vite build --mode dune --outDir dist-dune",
-  "build:atelier": "vite build --mode atelier --outDir dist-atelier",
-  "qa:atelier": "node tools/qa-atelier.mjs",
-  "preview": "vite preview",
-  "test": "node --test tests/*.test.js",
-  "qa": "node tools/check.mjs",
-  "qa:jobs": "node tools/qa-jobs.mjs",
-  "qa:gpu": "node tools/qa-gpu.mjs",
-  "bench:voxel": "node tools/bench-voxel.mjs",
-  "bench:stream": "node tools/bench-stream.mjs",
-  "report:stream": "node tools/stream/report.mjs",
-  "qa:stream": "node tools/qa-stream.mjs",
-  "qa:sight": "node tools/qa-sight.mjs",
-  "qa:sight-native": "node tools/qa-sight-native.mjs",
-  "qa:lab": "node tools/qa-lab.mjs",
-  "qa:lab-layout": "node tools/qa-lab-layout.mjs",
-  "qa:lab-state": "node tools/qa-lab-state.mjs",
-  "qa:dune": "node tools/qa-dune.mjs",
-  "qa:dune-layout": "node tools/qa-dune-layout.mjs",
-  "qa:descent-native": "node tools/qa-descent-native.mjs",
-  "qa:sand-native": "node tools/qa-sand-native.mjs",
-  "qa:sand-route": "node tools/qa-sand-route.mjs",
-  "verify": "npm test && npm run build && npm run qa:jobs && npm run qa:stream && npm run qa:sight && npm run qa:lab -- --smoke && npm run qa:lab-state"
- },
- "dependencies": {
-  "@fontsource/barlow-condensed": "5.3.1",
-  "@fontsource/ibm-plex-mono": "5.3.2",
-  "three": "0.187.0"
- },
- "devDependencies": {
-  "playwright": "1.66.0",
-  "prettier": "3.6.2",
-  "sharp": "0.34.5",
-  "vite": "7.3.8",
-  "vite-plugin-singlefile": "2.3.4"
- }
+  "name": "roina",
+  "private": true,
+  "version": "0.1.0-alpha",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node tools/hub-build.mjs",
+    "build:exports": "node tools/hub-build.mjs --from-exports",
+    "qa:hub": "node tools/hub-qa.mjs",
+    "qa:gpu": "node tools/qa-gpu.mjs",
+    "verify": "npm test && npm run build && npm run qa:hub"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0",
+    "prettier": "3.6.2",
+    "sharp": "0.34.5"
+  }
 }

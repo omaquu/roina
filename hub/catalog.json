@@ -1,0 +1,433 @@
+[
+  {
+    "id": "sund",
+    "category": "physics",
+    "title": "Sund Passage",
+    "fi": "Kokeile vesifysiikkaa ja purjehdi aallokossa viiden portin läpi.",
+    "en": "Test water physics as you steer through five gates on rolling waves.",
+    "controlsFi": "W/S liikuttaa venettä, A/D ohjaa.",
+    "controlsEn": "W/S moves the boat, A/D steers.",
+    "modules": [
+      "ocean",
+      "hud"
+    ]
+  },
+  {
+    "id": "sand",
+    "category": "physics",
+    "title": "Sand Hopper",
+    "fi": "Hyppää ja liu’u. Katso, miten hiekka kasautuu jälkien reunoille.",
+    "en": "Hop and slide across the sand. Watch the ridges around each track settle.",
+    "controlsFi": "W hyppää, S liukuu taaksepäin, A/D kääntää ja C vaihtaa kameraa.",
+    "controlsEn": "W hops, S slides backwards, A/D turns and C switches cameras.",
+    "modules": [
+      "sand",
+      "terrain",
+      "hud",
+      "jobs"
+    ]
+  },
+  {
+    "id": "terrace",
+    "category": "npc",
+    "title": "Terrace",
+    "fi": "Lähetä kuriiri ylös ramppia. Reitit syntyvät kentän 3D-mallista.",
+    "en": "Send a courier up the ramps on routes built from the 3D level mesh.",
+    "controlsFi": "A lähettää kuriirin länteen, D itään. C vaihtaa kameraa.",
+    "controlsEn": "A sends the courier west, D east. C switches cameras.",
+    "modules": [
+      "hud",
+      "pbr",
+      "couriers",
+      "walkmesh"
+    ]
+  },
+  {
+    "id": "lantern",
+    "category": "graphics",
+    "title": "Lantern",
+    "fi": "Vertaa valon ja varjojen liikettä heiluvan lyhdyn alla.",
+    "en": "Compare moving light and shadows beneath a swinging lantern.",
+    "controlsFi": "WASD liikuttaa palloa ja C vaihtaa varjojen tyyliä.",
+    "controlsEn": "WASD moves the orb. C cycles through shadow modes.",
+    "modules": [
+      "pbr",
+      "lighting",
+      "hud"
+    ]
+  },
+  {
+    "id": "frontier",
+    "category": "world",
+    "title": "Frontier",
+    "fi": "Kerää virvatulia, kun moottori lataa uutta maastoa ympärillesi.",
+    "en": "Collect wisps as the engine streams new terrain around you.",
+    "controlsFi": "Liiku WASD-näppäimillä. A+D vie kauas, uusi painallus tuo takaisin.",
+    "controlsEn": "Move with WASD. Press A+D to warp away, release and repeat to return.",
+    "modules": [
+      "world",
+      "spatial",
+      "population",
+      "jobs",
+      "streaming",
+      "region",
+      "hud",
+      "pbr",
+      "lighting"
+    ]
+  },
+  {
+    "id": "frontier-adaptive",
+    "category": "world",
+    "title": "Frontier Adaptive",
+    "fi": "Vertaa mukautuvaa maastotöiden jakoa vakioversioon.",
+    "en": "Compare adaptive terrain scheduling with the fixed policy.",
+    "controlsFi": "Liiku WASD-näppäimillä. A+D vie kauas, uusi painallus tuo takaisin.",
+    "controlsEn": "Move with WASD. Press A+D to warp away, release and repeat to return.",
+    "modules": [
+      "world",
+      "spatial",
+      "population",
+      "jobs",
+      "streaming",
+      "region",
+      "hud",
+      "pbr",
+      "lighting"
+    ],
+    "parent": "frontier"
+  },
+  {
+    "id": "kinetic",
+    "category": "physics",
+    "title": "Kinetic",
+    "fi": "Kimmota pallo kuuteen kohteeseen ja kokeile törmäysfysiikkaa.",
+    "en": "Bounce a ball into six targets to test rigid-body collisions.",
+    "controlsFi": "WASD ohjaa palloa, C vaihtaa kameraa.",
+    "controlsEn": "WASD steers the ball, C switches cameras.",
+    "modules": [
+      "pbr",
+      "hud",
+      "symplect"
+    ]
+  },
+  {
+    "id": "arcana",
+    "category": "graphics",
+    "title": "Arcana",
+    "fi": "Avaa portaali, sytytä miekan reunat ja katso, miten terä hajoaa valoksi.",
+    "en": "Open a portal, light up the edges of a sword and watch the blade dissolve.",
+    "controlsFi": "C vaihtaa tehostetta, W/S säätää voimakkuutta ja A/D kääntää miekkaa.",
+    "controlsEn": "C switches effects, W/S adjusts intensity and A/D turns the sword.",
+    "modules": [
+      "hud",
+      "vortex",
+      "dissolve",
+      "fresnel"
+    ]
+  },
+  {
+    "id": "echo",
+    "category": "audio",
+    "title": "Echo Station",
+    "fi": "Kuuntele kuulokkeilla ja paikanna ääni viidellä kierroksella.",
+    "en": "Put on headphones and locate the sound across five rounds.",
+    "controlsFi": "Napsauta peliä ja toista ääni W:llä. Valitse suunta A/D-näppäimillä ja vahvista S:llä. C vaihtaa vihjettä.",
+    "controlsEn": "Click the game and press W to play the sound. Choose a direction with A/D and confirm with S. C changes the hint.",
+    "modules": [
+      "audio",
+      "hud"
+    ]
+  },
+  {
+    "id": "atlas",
+    "category": "world",
+    "title": "Atlas",
+    "fi": "Tutki jäätikköä ja seuraa virtuaalitekstuurien latautumista.",
+    "en": "Explore the glacier and watch virtual texture tiles stream into the cache.",
+    "controlsFi": "Liiku WASD-näppäimillä. C vaihtaa kameraa.",
+    "controlsEn": "Pan with WASD. C switches cameras.",
+    "modules": [
+      "hud",
+      "svt",
+      "vtlive",
+      "clusterlod",
+      "clusterpages"
+    ]
+  },
+  {
+    "id": "silk",
+    "category": "physics",
+    "title": "Silk",
+    "fi": "Kokeile, miten tuulen voimakkuus vaikuttaa hiusten liikkeeseen.",
+    "en": "Change the wind and see how individual hair strands move.",
+    "controlsFi": "W/S säätää tuulta, A/D kiertää kameraa ja C vaihtaa hiustyyliä.",
+    "controlsEn": "W/S adjusts wind, A/D orbits and C changes the hairstyle.",
+    "modules": [
+      "pbr",
+      "hud",
+      "strands"
+    ]
+  },
+  {
+    "id": "relay",
+    "category": "graphics",
+    "title": "Relay",
+    "fi": "Lennä seitsemän renkaan läpi ja tarkkaile mallien yksityiskohtia eri etäisyyksillä.",
+    "en": "Fly through seven rings and inspect the changing mesh detail as you approach.",
+    "controlsFi": "W/S liikuttaa alusta, A/D siirtää sivulle ja C vaihtaa kameraa.",
+    "controlsEn": "W/S moves the ship, A/D slides sideways and C switches cameras.",
+    "modules": [
+      "pbr",
+      "clusterlod",
+      "vmesh",
+      "hud"
+    ]
+  },
+  {
+    "id": "crossing",
+    "category": "npc",
+    "title": "Crossing",
+    "fi": "Sulje silta ja seuraa, miten kuriiri etsii uuden reitin A*-haulla.",
+    "en": "Close a bridge and watch the courier use A* to find another route.",
+    "controlsFi": "Liiku WASD-näppäimillä. Pidä S pohjassa turkoosilla laatalla, niin pohjoinen silta sulkeutuu. C vaihtaa kameraa.",
+    "controlsEn": "Move with WASD. Hold S on the turquoise strip to close the north bridge. C switches cameras.",
+    "modules": [
+      "hud",
+      "pbr",
+      "couriers",
+      "routes",
+      "navmesh",
+      "simlod"
+    ]
+  },
+  {
+    "id": "crossing-full",
+    "category": "npc",
+    "title": "Crossing Full",
+    "fi": "Vertaa päätöksentekoa täydellä päivitystiheydellä simulaation LOD-versioon.",
+    "en": "Compare full-rate decision updates with simulation LOD.",
+    "controlsFi": "Liiku WASD-näppäimillä. Pidä S pohjassa turkoosilla laatalla, niin pohjoinen silta sulkeutuu. C vaihtaa kameraa.",
+    "controlsEn": "Move with WASD. Hold S on the turquoise strip to close the north bridge. C switches cameras.",
+    "modules": [
+      "hud",
+      "pbr",
+      "couriers",
+      "routes",
+      "navmesh",
+      "simlod"
+    ],
+    "parent": "crossing"
+  },
+  {
+    "id": "spectrum",
+    "category": "graphics",
+    "title": "Spectrum",
+    "fi": "Selaa 58 tehostetta taikakuvioista vedenpinnan väreilyyn.",
+    "en": "Browse 58 effects, from magic seals to rippling water.",
+    "controlsFi": "Vaihda tehostetta A/D-näppäimillä. Kohdassa 56 W/S vaihtaa veden tyyliä.",
+    "controlsEn": "Choose an effect with A/D. On slot 56, W/S changes the water style.",
+    "modules": [
+      "hud",
+      "fxbase",
+      "wobble",
+      "fxmagic",
+      "fxcombat",
+      "fxworld",
+      "fxoptics",
+      "dissolve",
+      "fresnel",
+      "vortex"
+    ]
+  },
+  {
+    "id": "probe",
+    "category": "world",
+    "title": "Voxel Citadel",
+    "fi": "Kierrä leijuvaa linnoitusta ja seuraa maaston rakentumista taustasäikeissä.",
+    "en": "Orbit a floating citadel as background workers generate the surrounding terrain.",
+    "controlsFi": "A/D kiertää kameraa, W/S liikuttaa ja C vaihtaa näkymää sekä liikesuuntaa.",
+    "controlsEn": "A/D orbits, W/S moves and C changes the view and travel axis.",
+    "modules": [
+      "voxel",
+      "hud",
+      "jobs",
+      "streaming"
+    ]
+  },
+  {
+    "id": "probe-adaptive",
+    "category": "world",
+    "title": "Voxel Citadel Adaptive",
+    "fi": "Kokeile, miten maastotyö jaetaan muuttuvan aikabudjetin mukaan.",
+    "en": "Try adaptive scheduling for terrain generation.",
+    "controlsFi": "A/D kiertää kameraa, W/S liikuttaa ja C vaihtaa näkymää sekä liikesuuntaa.",
+    "controlsEn": "A/D orbits, W/S moves and C changes the view and travel axis.",
+    "modules": [
+      "voxel",
+      "hud",
+      "jobs",
+      "streaming"
+    ],
+    "parent": "probe"
+  },
+  {
+    "id": "shoal",
+    "category": "graphics",
+    "title": "Shoal",
+    "fi": "Vertaa kalan luurankoanimaatiota liikkumattomaan perusasentoon.",
+    "en": "Compare a fish’s skeletal swim animation with its rest pose.",
+    "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa vertailunäkymää.",
+    "controlsEn": "A/D orbits, W/S zooms and C switches comparison views.",
+    "modules": [
+      "pbr",
+      "hud",
+      "bloodlathe"
+    ]
+  },
+  {
+    "id": "patrol",
+    "category": "npc",
+    "title": "Patrol",
+    "fi": "Seuraa torin kuriireja. Reitit etenevät myös talojen takana.",
+    "en": "Track the market couriers as they continue along routes behind the stalls.",
+    "controlsFi": "WASD liikuttaa valkoista kuriiria. C vaihtaa kameraa.",
+    "controlsEn": "WASD moves the white courier. C switches cameras.",
+    "modules": [
+      "hud",
+      "pbr",
+      "couriers",
+      "routes",
+      "hiz"
+    ]
+  },
+  {
+    "id": "patrol-control",
+    "category": "npc",
+    "title": "Patrol Control",
+    "fi": "Vertaa samaa toria ilman Hi-Z-peittotestiä.",
+    "en": "Compare the market without Hi-Z occlusion.",
+    "controlsFi": "WASD liikuttaa valkoista kuriiria. C vaihtaa kameraa.",
+    "controlsEn": "WASD moves the white courier. C switches cameras.",
+    "modules": [
+      "hud",
+      "pbr",
+      "couriers",
+      "routes",
+      "hiz"
+    ],
+    "parent": "patrol"
+  },
+  {
+    "id": "prism",
+    "category": "graphics",
+    "title": "Prism",
+    "fi": "Kierrä tuotua 3D-mallia ja vertaa näkyvien osien piirtoa koko malliin.",
+    "en": "Orbit an imported 3D model and compare selective drawing with the complete mesh.",
+    "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa piirtonäkymää. Esc avaa WebGPU-valinnan.",
+    "controlsEn": "A/D orbits, W/S zooms and C changes the draw mode. Esc opens the WebGPU option.",
+    "modules": [
+      "pbr",
+      "hud",
+      "meshasset"
+    ]
+  },
+  {
+    "id": "crowd",
+    "category": "npc",
+    "title": "Crowd",
+    "fi": "Etsi kuusi kultahenkeä 4 096 hahmon joukosta paikkahaun avulla.",
+    "en": "Use spatial queries to find six golden spirits among 4,096 moving characters.",
+    "controlsFi": "WASD liikuttaa valkoista lyhtyä. Tuo henget turkoosin kehän sisään. C vaihtaa kameraa.",
+    "controlsEn": "WASD moves the white lantern. Bring spirits inside the cyan ring. C switches cameras.",
+    "modules": [
+      "pbr",
+      "hud",
+      "spatial"
+    ]
+  },
+  {
+    "id": "atlas-ridge",
+    "category": "world",
+    "title": "Ridge Pass",
+    "fi": "Kokeile, miten harjanne kätkee kaukaisen maaston piirrolta.",
+    "en": "Look behind a ridge to see how terrain occlusion affects distant patches.",
+    "controlsFi": "W/S liikuttaa rantaa pitkin, A/D kääntää matalassa näkymässä ja C vaihtaa kameraa.",
+    "controlsEn": "W/S travels along the shore, A/D turns in low view and C switches cameras.",
+    "modules": [
+      "hud",
+      "svt",
+      "vtlive",
+      "clusterlod",
+      "clusterpages",
+      "occlusion"
+    ]
+  },
+  {
+    "id": "atlas-ridge-hiz",
+    "category": "world",
+    "title": "Ridge Pass Hi-Z",
+    "fi": "Kokeile hierarkkista syvyystestiä samassa maastossa.",
+    "en": "Try hierarchical depth testing on the same terrain.",
+    "controlsFi": "W/S liikuttaa rantaa pitkin, A/D kääntää matalassa näkymässä ja C vaihtaa kameraa.",
+    "controlsEn": "W/S travels along the shore, A/D turns in low view and C switches cameras.",
+    "modules": [
+      "hud",
+      "svt",
+      "vtlive",
+      "clusterlod",
+      "clusterpages",
+      "hiz"
+    ],
+    "parent": "atlas-ridge"
+  },
+  {
+    "id": "quarry",
+    "category": "graphics",
+    "title": "Quarry",
+    "fi": "Tutki, miten moottori lataa mallin tarkempia osia ja karsii peittyvät pinnat.",
+    "en": "Explore streamed mesh detail and culling behind a solid panel.",
+    "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa peittotestiä.",
+    "controlsEn": "A/D orbits, W/S zooms and C cycles occlusion modes.",
+    "modules": [
+      "pbr",
+      "hud",
+      "meshasset",
+      "meshpages"
+    ]
+  },
+  {
+    "id": "quarry-hiz",
+    "category": "graphics",
+    "title": "Quarry Hi-Z",
+    "fi": "Testaa mallin näkyvyyttä hierarkkisella syvyyskartalla.",
+    "en": "Test visibility with a hierarchical depth map.",
+    "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa peittotestiä.",
+    "controlsEn": "A/D orbits, W/S zooms and C cycles occlusion modes.",
+    "modules": [
+      "pbr",
+      "hud",
+      "meshasset",
+      "meshpages",
+      "hiz"
+    ],
+    "parent": "quarry"
+  },
+  {
+    "id": "quarry-hiz-control",
+    "category": "graphics",
+    "title": "Quarry Hi-Z Control",
+    "fi": "Vertaa Hi-Z-versiota rajaukseen pelkän näkökentän perusteella.",
+    "en": "Compare Hi-Z with frustum culling alone.",
+    "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa peittotestiä.",
+    "controlsEn": "A/D orbits, W/S zooms and C cycles occlusion modes.",
+    "modules": [
+      "pbr",
+      "hud",
+      "meshasset",
+      "meshpages",
+      "hiz"
+    ],
+    "parent": "quarry"
+  }
+]

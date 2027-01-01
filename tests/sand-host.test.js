@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeSand, stepSandJS } from "../engine/sand/kernel.js";
+import { makeSand, stepSandJS } from "./abi/sand.js";
 
 function patch(width = 3, height = width) {
   const n = width * height;

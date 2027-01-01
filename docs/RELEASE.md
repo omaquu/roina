@@ -1,15 +1,36 @@
-# Preparing a Blood engine release
+# Roina 0.1.0-alpha · release and distribution
 
-Development stays on `develop`. Treat `main` as a release decision. A push to main runs [Deploy ROINA](../.github/workflows/deploy.yml), which builds the existing browser lab and publishes its `dist/` directory on Pages. That workflow does not package or distribute the Blood SDK. Keep it unchanged unless replacing the live lab is an explicit release objective.
+[Gallery](https://omaquu.github.io/roina/) · [SDK](GAME-SDK.md) · [Agent tutorial](AGENT-GAME.md) · [Main builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-## Candidate checklist
+This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The [catalog](../hub/catalog.json) lists 20 playable examples and seven alternate builds. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
 
-1. Merge reviewed engine changes in dependency order into develop. Rebase or retarget stacked reviews after the parent lands. Verify the final develop commit and open a release PR from develop to main. Check the **whole** diff against main, especially Pages, assets, notices, generated binaries and workflows. Record the previous live commit.
-2. Require [Gen 2](../.github/workflows/gen2.yml) and [Blood exports](../.github/workflows/blood.yml) to pass on that candidate. The workflows now also target PRs to main. Confirm the three platform artifacts come from the same tested revision. Build a fresh project with the documented pinned compiler and compare CPU fallback, optional compute, input, audio, pause, resize and reset.
-3. Extract the packages on clean Windows and Linux machines. Verify SDL dependencies, notices and sidecars next to each executable. Exercise both offline HTML backends. Record hardware, driver, resolution, p50 and p95 frame time, peak memory and visible regressions. Use real hardware for performance decisions. CI software rendering only establishes correctness.
-4. Decide the release scope and version, document experimental features and known limits, check redistribution rights and include build instructions and notices. The SDK currently ships as source with a pinned external compiler. The sample archives are runnable example games. A Steam release needs its own game packaging and storefront testing.
-5. After owner approval merge the release PR, confirm the expected Pages site, and tag the exact tested release tree. If the tree differs, rebuild and verify before publishing. Attach durable versioned SDK source, desktop and HTML packages, checksums and release notes to a GitHub Release. CI artifacts expire after 14 days.
+## What to download
 
-## After release
+| Need | Use |
+| --- | --- |
+| Play in a browser | Open the gallery, select a demo, read the controls and launch it. Browser Back returns to the list. Use a keyboard. WebAssembly and WebGL 2 are required. |
+| Play offline | Download `roina-html` from a successful main export run. Each HTML file works on its own. Optional WebGPU depends on browser and adapter support. |
+| Play on desktop | Download `roina-linux-x64` or `roina-windows-x64`. Extract the complete package, including the inner Linux tarball, and launch the selected game's executable. See [runtime requirements](BLOOD.md#get-the-builds). |
+| Create a game | Use a source checkout, [install the tools](BLOOD.md#build-from-source) and follow [the tutorial](AGENT-GAME.md). Keep your game source and manifest in version control. |
+| Compare performance | Download `roina-profiles` for the run, then repeat the [recordings](PROFILER.md) on the target machine. |
 
-Continue normal feature PRs against develop. Merge any main-only fixes or release metadata back into develop. Use a separate reviewed release PR for the next version. For a live regression revert the release change on main through a reviewed PR and verify Pages. Retain the previous known-good packages and tag for users. Avoid rewriting branch history.
+GitHub Actions retains the export artifacts for 14 days. Sign in to GitHub to download them. For an older build use the desired commit and rebuild from source. Pages hosts HTML and previews. It does not host native packages.
+
+## Release procedure
+
+1. Work on feature branches targeting `develop`. Read [AGENTS.md](../AGENTS.md) and [the handoff](../HANDOFF.md). Confirm the owner authorized promotion before merging a release PR to `main`.
+2. Check the candidate tree, the version in [package.json](../package.json), the gallery version, the example descriptions and the links. Keep generated binaries and previews out of Git. Run `git diff --check`, `npm ci`, `npx playwright install chromium` and `npm run verify` with Node 24 and the pinned Blood tools.
+3. Review the [gallery checks](../.github/workflows/gen2.yml) and [export checks](../.github/workflows/blood.yml) on the exact candidate. Check both desktop packages, the standalone HTML and the recorded traces. The gallery test opens local files and a nested HTTP URL, checks the manifest and exercises mobile and desktop layouts in Chromium.
+4. Promote the tested tree via PR. Check that the release tree still matches the reviewed tree. A main push starts [Deploy ROINA](../.github/workflows/deploy.yml) and [Blood exports](../.github/workflows/blood.yml). Only the Pages deploy job gets deployment permissions. Confirm the deployment revision, [live manifest](https://omaquu.github.io/roina/manifest.json), sample launch and download artifacts. Continue work on `develop`.
+
+## Scope of the alpha
+
+CI checks Windows x64 startup in self-test mode, Linux x64 software graphics, offline HTML and the individual regression recordings. Software graphics can establish output parity. It cannot establish physical GPU throughput, power use, input or audio latency. Check a real controller, headphones, resize, context recovery, a clean install and both rendering paths on target hardware before shipping a game.
+
+[GPU occlusion](GPU-HIZ.md) uses one caller-supplied opaque rectangle. Indexed geometry can fall back to a coarse cut. General scene depth, streamed vertices, unrestricted LOD trees, persistent world saves and stable cross-version APIs remain open. No Steam deployment or redistributable installer is included. Review asset rights and [notices](../native/notices/) per package.
+
+## Migration and rollback
+
+The former Three.js games and Atelier launcher were retired from the current source and public build. Their [last pre-migration develop snapshot](https://github.com/omaquu/roina/tree/048c0b82af4dd9609f0b84a7a84786e8e5258c32) remains available. Old game links may change. The new gallery uses `games/<id>.html` relative to the project root.
+
+For a gallery failure, first compare the failing HTML with the checksum in the built `manifest.json`. Reproduce from a clean checkout and check the Pages deployment log. Prefer a small fix on develop and a new release PR. To withdraw the entire alpha with owner approval, revert the release merge on a branch off main, check the tree against the [previous release](https://github.com/omaquu/roina/tree/12b03ef8adfa95b52096e34930cb7547711f7e69), and review the rollback PR before merging. That rollback restores the old site. Keep develop intact and preserve public history.

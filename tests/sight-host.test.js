@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeSight, stepSightJS } from "../engine/sight/kernel.js";
+import { makeSight, stepSightJS } from "./abi/sight.js";
 
 const layout = { width: 3, originX: -2, originZ: 5, spacing: 2 };
 
