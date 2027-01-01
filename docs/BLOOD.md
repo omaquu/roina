@@ -1,5 +1,7 @@
 # Roina Blood engine · APIs 1 and 2
 
+**[Blood Game SDK](GAME-SDK.md)** · Create an editable game with `./roina new omapeli`, then run `./roina build omapeli both`. On Windows use `./roina.cmd`. Relay tests PBR materials and streamed object geometry on both targets.
+
 Games here are executable tests of reusable modules. Start with the [runtime](../native/engine/runtime.blood), [draw queue](../native/engine/renderer.blood) and [host interface](../native/platform/driver.blood). The [20-game browser lab](LAB.md) is independent. A clean package needs only its selected modules and one client.
 
 The [spatial modules](BLOOD-SVT.md) add two more agent calls for texture addresses and world vertices. They also provide bounded virtual texture residency, GPU feedback and distance-based mesh selection.
@@ -25,6 +27,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 
 | Sample | What to exercise |
 |---|---|
+| [relay](GAME-SDK.md) · Sun Circuit | Fly through seven gates. W/S drives and A/D slides. C changes the camera. |
 | [atlas-ridge](ATLAS.md#ridge-pass) · Ridge Pass | W/S along the shore, A/D to turn in low view. Press C for high, map and low views. Tests [adaptive terrain occlusion](ATLAS.md#adaptive-occlusion) with the same packs as Atlas. |
 | [atlas](../native/samples/atlas/game.json) · Glacial Reach | Pan with WASD, switch camera with C and watch visible UDIM pages enter the 48-slot cache. |
 | [sand](../native/samples/sand/game.json) · Sand Hopper | W hops, S slides backwards and A/D turn. Inspect the depressions, rims and settling on a 65×65 bed. C cycles overview, detail and overhead. This uses the same [sand kernel](../engine/sand/sand.blood) as the earlier Dune experiment. |

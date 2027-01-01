@@ -1,0 +1,78 @@
+# Roina Game SDK · source preview
+
+Use the repository root and the [pinned tools](BLOOD.md#build-from-source). No global install of Roina is needed. The SDK builds an editable, playable Blood client. Work in a feature branch. Commit your game's source directory and keep the output folders out of Git.
+
+## First game
+
+Linux x64 with Python 3.10+, Blood 0.0.28, Clang and lld 19, SDL2 development headers and OpenGL 3.3.
+
+```sh
+./roina new omapeli --title "Oma peli"
+./roina modules
+./roina test omapeli
+./roina run omapeli
+./roina build omapeli both
+```
+
+On Windows x64, install Python, PowerShell 7, Clang, lld-link, the MSVC C++ tools and Windows SDK. The desktop packager fetches and verifies the pinned Blood and SDL2 archives. Use a developer shell. For a separate HTML-only build put Blood 0.0.28 and wasm-ld on PATH too.
+
+```powershell
+.\roina.cmd new omapeli --title "Oma peli"
+.\roina.cmd test omapeli
+.\roina.cmd run omapeli
+.\roina.cmd build omapeli windows
+.\roina.cmd build omapeli html
+```
+
+Run new once. It refuses to overwrite an existing project. Choose a lower-case name starting with a letter and containing letters, digits, hyphens or underscores. The title appears in HTML. Build with html for a standalone dist-web/omapeli.html, native for dist-native/omapeli/ on the current system, or both for both outputs. The windows target requires Windows x64. Keep the whole desktop folder together. Use the run option --self-test on a headless machine. Linux needs SDL2 at runtime. See [distribution limits](BLOOD.md#get-the-builds).
+
+The browser runs the compiled Blood game in WebAssembly. A device adapter binds the canvas, WebGL 2, audio and input. The desktop package uses SDL2 and OpenGL 3.3. GPU programs are GLSL strings supplied by Blood. The Python CLI only creates projects and invokes the toolchain.
+
+## Change the game
+
+The [Relay template](../native/samples/relay/) is a seven-gate flight course. Use W/S to move along the track, A/D to slide into each opening, C for camera, P for pause and R for reset. A missed gate stops the craft until it lines up. The new project lives in native/samples/omapeli. Edit that copy.
+
+| File | First edit |
+|---|---|
+| [game.blood](../native/samples/relay/game.blood) | Change the last five lateral positions in lane. Keep them within ±4.8 m. The missed-gate test uses the first two positions. Add rules in game_tick and a regression in game_test. |
+| [geometry.blood](../native/samples/relay/geometry.blood) | Change the hull, course and the two gate meshes. Keep the declared triangle counts and bounds in sync. |
+| [scene.blood](../native/samples/relay/scene.blood) | Change sunlight and the material palette in lighting. Try roughness 0.95 and metallic 0.0 in slot 1. Edit the camera or HUD here. |
+| [game.json](../native/samples/relay/game.json) | Set the HTML title and select optional modules. Keep api at 2 for these hooks. |
+
+### Contract for games and agents
+
+1. Keep game code in top-level .blood files in namespace roina. File names must be distinct across all selected sources. Store per-instance state with defaults in a flat @repr(C) Scene. Reset constructs a fresh Scene, so invalidate device mappings through its defaults.
+2. Keep game_tick pure. It runs at 60 Hz with resolved actions at indices 3 through 6 for forward, reverse, left and right. Pause, reset and camera cycling belong to the runtime. game_metric supplies a deterministic number for replay. game_test exercises the game without a display.
+3. Upload permanent meshes in profiled_setup and submit a bounded Queue from profiled_draw. Isolate device calls with needs { Host }. A failed setup or draw returns false. Use the [profile and replay tools](PROFILER.md) and test the exported files.
+4. Choose modules in game.json. The modules command lists source packages. Some supply the same hooks or require scene fields. For example, pbr and ocean each provide the shader pair, so choose one provider. Audio requires the [sound adapter](../native/platform/sound.blood) fields. Agents can also call [headless kernels](BLOOD.md#call-a-module-from-an-agent) independently.
+5. To omit vmesh, replace the streamed gate draw with plain Queue.add calls to the permanent meshes and remove DetailCache, vmesh and clusterlod. To replace pbr, remove lighting, provide both shader functions and update the vertex and uniform contract. The original clients keep their own manifests.
+
+## PBR materials
+
+[pbr](../native/modules/pbr/pbr.blood) exposes six opaque palette slots. Each vertex contains ten f32 words in order, local XYZ, normal XYZ, linear base RGB and a material index shared by all three triangle vertices. Use a rotation with a positive uniform scale. Zero normals are reserved for the sky and screen-space HUD (slot 4).
+
+The 48-word frame carries the view projection at 0–15, eye and time at 16–19, direction toward the sun and its intensity at 20–23 and six groups of four words at 24–47. set_material checks all inputs before changing a slot. Roughness, metallic and ambient occlusion range from zero to one. Emission scales base colour from zero to 65504. Direct illumination uses GGX, correlated Smith visibility and Schlick Fresnel. The analytic sky approximates indirect light. Output uses a filmic curve and sRGB encoding. Per-texel maps, environment probes and shadow maps remain future work.
+
+## Virtual mesh pages
+
+[vmesh](../native/modules/vmesh/vmesh.blood) reuses the [screen-space selector](../native/modules/clusterlod/cut.blood) on non-terrain geometry. Supply up to 51 instances per batch with a conservative world radius centred on the model translation and a geometric error in metres. All assets within the batch use the same parent and detail triangle counts. Supply authored parent geometry and a pure function from its immutable device ID to a complete detail triangle list. Divide the detail list into four equal groups. Each group uses the parent sphere. Refinement is all-or-nothing per object.
+
+Give each [stream](../native/modules/vmesh/residency.blood) its own DetailCache, fixed configuration and eight exclusive device IDs. Keep 255 free for the optional profiler. Invalidate the cache on asset, configuration or context changes. Call queue_stream once per frame. It ranks requests by projected error, builds at most one detail page on the owner thread and publishes it only after all four uploads succeed. A missing or failed page keeps the whole parent drawable. Two winners can remain resident. Repeated instances of an asset share the same page. Hold the queue and cache on the rendering thread.
+
+Relay reserves 11–18 for detail. Each gate costs 192 or 1,536 triangles. Two pages hold at most 368,640 bytes of vertex payload. The gate budget is 4,032 triangles and 13 draws, excluding the track, sky, craft and HUD. These are geometry counts only. Selection and generation run on the CPU. General mesh import, automatic simplification, deeper object hierarchies, independent subcluster bounds and GPU-driven selection remain open.
+
+## Reproduce
+
+```sh
+python3 tools/test-blood-sdk.py
+./roina test relay
+./roina build relay both
+mkdir -p checks
+dist-native/relay/Roina --self-test
+dist-native/relay/Roina --benchmark > checks/relay.jsonl
+npm ci
+npx playwright install chromium
+node tools/qa-blood-sdk.mjs
+```
+
+The [offline check](../tools/qa-blood-sdk.mjs) compares the 96 mesh rows, device draws, upload bytes and final state. A separate session interrupts the third upload in a group, checks fallback and retry, crosses a gate, checks slot reuse, resets and changes one material on the device copy. For LeakSanitizer on a supported Linux host, run the Python tests with ROINA_SDK_ASAN=1 and ASAN_OPTIONS=detect_leaks=1. The [workflow](../.github/workflows/blood.yml) packages Relay alongside the existing clients. Your local game has to be added to the build list explicitly to ship in those archives.

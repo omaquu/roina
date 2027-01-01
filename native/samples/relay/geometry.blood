@@ -1,0 +1,120 @@
+namespace roina
+
+// Ten floats per vertex. Base colours are linear. Each set of three
+// vertices has a single palette slot, shared by both levels of detail.
+priv fn vertex(mut v: Vec<f32>, p: [f64;3], n: [f64;3], rgb: [f64;3], slot: i32) {
+    for f in p { v.push(f.to_f32()) }
+    for f in n { v.push(f.to_f32()) }
+    for f in rgb { v.push(f.to_f32()) }
+    v.push(slot.to_f32())
+}
+
+pub const ROOT_TRIS: i32 = 16*6*2
+pub const DETAIL_TRIS: i32 = 64*12*2
+
+// One quadrant per child. A different winding of the light inlay identifies
+// each gate. Compute detail only when a physical slot is available.
+pub fn hoop(gate: i32, fine: bool) -> Vec<f32> {
+    let count: i32 = if fine { 64 } else { 16 }
+    let sides: i32 = if fine { 12 } else { 6 }
+    let v = Vec.with_capacity<f32>((count*sides*60).to_u64())
+    let turn: f64 = 6.283185307179586
+    for i in 0i32..count {
+        for j in 0i32..sides {
+            let stripe = (j*6/sides == 1 || j*6/sides == 4) && (i*16/count+gate)%4 != 0
+            let band = (i*16/count+gate)%4 == 0
+            let tint: [f64;3] = if stripe { [0.07,0.88,0.94] } else if band { [0.05,0.09,0.14] } else { [0.99,0.46,0.09] }
+            for k in [0i32,1,3,3,2,0] {
+                let a = turn*((i+k%2)%count).to_f64()/count.to_f64()
+                let b = turn*((j+k/2)%sides).to_f64()/sides.to_f64()
+                let x = std.f64.cos(a)
+                let y = std.f64.sin(a)
+                let r = std.f64.cos(b)
+                let z = std.f64.sin(b)
+                let radius = 2.0+0.22*r
+                vertex(mut v,[x*radius,y*radius,0.22*z],[x*r,y*r,z],tint,if stripe { 2 } else { 1 })
+            }
+        }
+    }
+    move v
+}
+
+priv fn box(mut v: Vec<f32>, c: [f64;3], size: [f64;3], rgb: [f64;3], slot: i32) {
+    for axis in 0u64..3 {
+        for side in [-1.0f64,1.0] {
+            let n: [f64;3] = [0.0;3]
+            n[axis] = side
+            for k in [0i32,1,3,3,2,0] {
+                let p = c
+                let u = (axis+1)%3
+                let w = (axis+2)%3
+                p[axis] += side*size[axis]
+                p[u] += (if k%2 == 0 { -side } else { side })*size[u]
+                p[w] += if k < 2 { -size[w] } else { size[w] }
+                vertex(mut v,p,n,rgb,slot)
+            }
+        }
+    }
+}
+
+pub fn causeway() -> Vec<f32> {
+    let v: Vec<f32> = []
+    for i in 0i32..42 {
+        let z = 5.0-2.0*i.to_f64()
+        for lane_id in -2i32..3 {
+            let x = lane_id.to_f64()*2.2
+            let tint: [f64;3] = if (i+lane_id)%2 == 0 { [0.028,0.064,0.11] } else { [0.04,0.082,0.14] }
+            box(mut v,[x,-0.23,z],[1.09,0.23,0.985],tint,0)
+        }
+        for side in [-1.0f64,1.0] {
+            box(mut v,[5.42*side,0.04,z],[0.06,0.06,0.91],[0.06,0.80,0.94],2)
+            let x = side*(8.0+((i*37)%11).to_f64())
+            let h = 2.5+3.7*std.f64.sin(3.49*x+z)
+            box(mut v,[x,h-12.0,z],[0.92,12.0,0.93],[0.14,0.17,0.26],4)
+            for level in 0i32..5 {
+                let glow: [f64;3] = if (i+level)%3 == 0 { [0.12,0.42,0.53] } else { [0.96,0.54,0.13] }
+                let y = h-0.65-level.to_f64()*0.76
+                box(mut v,[x-side*0.92,y,z],[0.012,0.048,0.64],glow,2)
+                box(mut v,[x,y,z+0.93],[0.64,0.048,0.012],glow,2)
+            }
+            box(mut v,[x,h-0.18,z],[0.94,0.05,0.95],[0.96,0.41,0.07],1)
+        }
+    }
+    move v
+}
+
+// A swept wing with two planar facets and a separate emissive engine.
+pub fn racer() -> Vec<f32> {
+    let v: Vec<f32> = []
+    for side in [-1.0f64,1.0] {
+        let nose: [f64;3] = [0.0,0.02,-1.62]
+        let spine: [f64;3] = [0.0,0.27,0.55]
+        let tail: [f64;3] = [0.21*side,-0.05,0.8]
+        let tip: [f64;3] = [1.01*side,-0.16,1.01]
+        let gold: [f64;3] = [1.0,0.39,0.045]
+        for p in [nose,spine,tail] { vertex(mut v,p,[side,0.67,-0.07],[0.9,0.94,1.0],3) }
+        for p in [nose,tail,tip] { vertex(mut v,p,[side*0.14,1.0,-0.06],gold,1) }
+        for p in [spine,tail,[0.0,-0.12,0.8]] { vertex(mut v,p,[0.0,0.65,1.0],[0.11,0.15,0.19],0) }
+        box(mut v,[side*0.52,-0.12,0.57],[0.11,0.13,0.48],[0.035,0.058,0.1],0)
+        box(mut v,[side*0.52,-0.12,1.08],[0.08,0.074,0.035],[0.0,0.79,1.0],2)
+        box(mut v,[side*0.52,0.02,0.65],[0.04,0.012,0.3],gold,1)
+    }
+    box(mut v,[0.0,0.0,0.83],[0.15,0.026,0.035],[0.0,0.79,1.0],2)
+    move v
+}
+
+test "authored gate levels fit their budgets and shared world bounds" {
+    for n in 0i32..2 {
+        let data = hoop(0,n == 1)
+        assert data.len() == 30*(if n == 1 { DETAIL_TRIS } else { ROOT_TRIS }).to_u64()
+        for index in 0u64..data.len()/10 {
+            let offset = index*10
+            let radius = 0.0
+            for j in 0u64..3 {
+                let p = data[offset+j].to_f64()
+                radius += p*p
+            }
+            assert radius <= 2.23*2.23
+        }
+    }
+}

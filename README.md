@@ -1,5 +1,7 @@
 # ROINA ENGINE
 
+**[Blood Game SDK](docs/GAME-SDK.md)** · Create an editable game with `./roina new omapeli`, then run `./roina build omapeli both`. On Windows use `./roina.cmd`. Relay tests PBR materials and streamed object geometry on both targets.
+
 **[Atlas · Ridge Pass](docs/ATLAS.md#ridge-pass)** · Open `atlas-ridge.html` or run the desktop client in `atlas-ridge/`. Press **C** to fly above the ridge and reveal the slopes behind it. The [adaptive Blood module](docs/ATLAS.md#adaptive-occlusion) reuses visibility tests while the camera is stationary and bypasses them from high viewpoints.
 
 **[Atlas · Glacial Reach](docs/ATLAS.md)** · Explore three levels of terrain detail across two UDIMs on desktop or in a single offline HTML file. Blood streams [fine geometry](docs/ATLAS.md#geometry-pages) into 16 reusable slots and shares one visible patch list between shading and virtual texture feedback.

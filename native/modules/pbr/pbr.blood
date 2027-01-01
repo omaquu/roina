@@ -1,0 +1,190 @@
+namespace roina
+
+// Opaque surfaces. Linear vertex RGB supplies albedo and tints emission.
+@derive(Copy)
+pub struct Material {
+    roughness: f64 = 0.5
+    metallic: f64 = 0.0
+    ao: f64 = 1.0
+    emission: f64 = 0.0
+}
+
+// Frame ABI 1 reserves its last six vec4s for this material palette.
+// Check all components before writing, including unordered values.
+pub fn set_material(mut frame: [f32], slot: i32, material: Material) -> bool {
+    if frame.len() != 48 || slot < 0 || slot >= 6 { return false }
+    if !(material.roughness >= 0.0 && material.roughness <= 1.0 &&
+         material.metallic >= 0.0 && material.metallic <= 1.0 &&
+         material.ao >= 0.0 && material.ao <= 1.0 &&
+         material.emission >= 0.0 && material.emission <= 65504.0) { return false }
+    let i = 24+4*slot.to_u64()
+    frame[i] = material.roughness.to_f32()
+    frame[i+1] = material.metallic.to_f32()
+    frame[i+2] = material.ao.to_f32()
+    frame[i+3] = material.emission.to_f32()
+    true
+}
+
+priv fn pbr_frame() -> str {
+    r#"#version 330 core
+layout(std140) uniform Frame {
+    mat4 vp;
+    vec4 eyeTime;
+    vec4 sun;
+    vec4 materials[6];
+};
+"#
+}
+
+pub fn vertex_shader() -> str {
+    let source = pbr_frame()
+    source.push(r#"
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 colorSlot;
+uniform mat4 model;
+out vec3 world;
+out vec3 axis;
+out vec3 pigment;
+flat out int slot;
+
+void main() {
+    // All vertices of a triangle must share its slot. HUD and sky use zero normals.
+    bool unlit = all(equal(normal, vec3(0.0)));
+    slot = int(clamp(colorSlot.w, 0.0, 5.0) + 0.5);
+    if (unlit) slot = slot == 4 ? -2 : -1;
+    world = (model * vec4(position, 1.0)).xyz;
+    axis = mat3(model) * normal; // rotation and uniform scale
+    pigment = colorSlot.rgb;
+    if (slot == -2) {
+        gl_Position = vec4(position.xy,-1.0,1.0);
+        return;
+    }
+    vec4 p = vp * vec4(world, 1.0);
+    // Convert Roina's [0,1] depth to GL clip space. Sky fills the far plane.
+    gl_Position = vec4(p.xy, slot == -1 ? p.w : 2.0*p.z-p.w, p.w);
+}
+"#)
+    source
+}
+
+pub fn fragment_shader() -> str {
+    let source = pbr_frame()
+    source.push(r#"
+in vec3 world;
+in vec3 axis;
+in vec3 pigment;
+flat in int slot;
+out vec4 fragment;
+
+const float PI = 3.14159265;
+const vec3 warmth = vec3(1.0, 0.79, 0.60);
+
+vec3 unitVector(vec3 v) {
+    return v * inversesqrt(max(dot(v,v), 1e-18));
+}
+
+float fifth(float x) { return x*x*x*x*x; }
+
+// Smooth dawn environment for the background and approximate indirect light.
+// Blur the horizon at high roughness. The sun disc is a separate direct light.
+vec3 atmosphere(vec3 d, vec3 light, float blur) {
+    float h = max(0.0, d.y);
+    float glow = clamp(dot(d,light), 0.0, 1.0);
+    vec3 horizon = mix(vec3(0.51,0.31,0.36), vec3(1.10,0.47,0.20), fifth(glow));
+    vec3 upper = mix(vec3(0.15,0.25,0.48), vec3(0.023,0.061,0.19), smoothstep(0.12,0.8,h));
+    vec3 sky = mix(horizon, upper, 1.0-exp(-8.0*h));
+    sky += warmth * (0.13*pow(glow,12.0) + 0.4*pow(glow,100.0)) * max(sun.w,0.0);
+    vec3 ground = vec3(0.064,0.043,0.053);
+    vec3 sharp = mix(ground, sky, smoothstep(-0.15,0.0,d.y));
+    vec3 soft = mix(ground,vec3(0.24,0.31,0.48),0.5+0.5*d.y);
+    return mix(sharp,soft,blur);
+}
+
+vec3 surface(vec3 n, vec3 v, vec3 l, vec3 base, vec4 m) {
+    float rough = max(0.045,m.x);
+    float metal = m.y;
+    vec3 f0 = mix(vec3(0.04),base,metal);
+    vec3 diffuse = (1.0-metal)*base;
+    vec3 h = unitVector(v+l);
+    float nv = clamp(dot(n,v),0.0001,1.0);
+    float nl = clamp(dot(n,l),0.0,1.0);
+    float nh = clamp(dot(n,h),0.0,1.0);
+    float vh = clamp(dot(v,h),0.0,1.0);
+
+    // GGX normal distribution, height-correlated Smith visibility and
+    // Schlick Fresnel. Reorder the GGX denominator to protect glossy peaks.
+    float alpha = rough*rough;
+    float a2 = alpha*alpha;
+    float d = (1.0-nh*nh) + nh*nh*a2;
+    float distribution = a2 / (PI*d*d);
+    float gv = nl*sqrt(nv*nv*(1.0-a2)+a2);
+    float gl = nv*sqrt(nl*nl*(1.0-a2)+a2);
+    float visibility = 0.5/max(gv+gl,1e-6);
+    vec3 f = f0 + (1.0-f0)*fifth(1.0-vh);
+    vec3 direct = (1.0-f)*diffuse/PI + distribution*visibility*f;
+    direct *= nl*max(sun.w,0.0)*warmth;
+
+    vec3 envF = f0 + (max(vec3(1.0-rough),f0)-f0)*fifth(1.0-nv);
+    vec3 indirect = (1.0-envF)*diffuse*atmosphere(n,l,1.0)
+                  + envF*atmosphere(reflect(-v,n),l,rough);
+    return direct + m.z*indirect + m.w*base;
+}
+
+vec3 displayColor(vec3 radiance) {
+    // Filmic curve followed by the piecewise sRGB transfer function.
+    vec3 x = clamp(radiance,0.0,65504.0);
+    vec3 c = clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0);
+    return mix(12.92*c,1.055*pow(c,vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c));
+}
+
+void main() {
+    if (slot == -2) {
+        fragment = vec4(pigment,1.0);
+        return;
+    }
+    vec3 v = unitVector(eyeTime.xyz-world);
+    vec3 l = unitVector(sun.xyz);
+    vec3 color;
+    if (slot < 0) {
+        float disk = 1.0-smoothstep(0.018,0.021,length(-v-l));
+        color = atmosphere(-v,l,0.0) + disk*warmth*max(sun.w,0.0)*3.0;
+    } else {
+        color = surface(unitVector(axis),v,l,clamp(pigment,0.0,1.0),materials[slot]);
+    }
+    fragment = vec4(displayColor(color),1.0);
+}
+"#)
+    source
+}
+
+test "six PBR slots leave camera, light and sibling records intact" {
+    let frame: [f32;48] = [-1.0;48]
+    for slot in 0i32..6 {
+        let start = 24+4*slot.to_u64()
+        let m = Material { roughness:0.25, metallic:1.0, ao:0.75, emission:slot.to_f64() }
+        assert set_material(mut frame,slot,m)
+        assert frame[start] == 0.25 && frame[start+1] == 1.0
+        assert frame[start+2] == 0.75 && frame[start+3] == slot.to_f32()
+        for i in 0u64..24 { assert frame[i] == -1.0 }
+        for i in start+4..48 { assert frame[i] == -1.0 }
+        for i in 0u64..slot.to_u64() { assert frame[27+4*i] == i.to_f32() }
+    }
+}
+
+test "invalid PBR writes reject the whole record" {
+    let frame: [f32;48] = [-1.0;48]
+    assert !set_material(mut frame[0..47],0,Material {})
+    assert !set_material(mut frame,-1,Material {})
+    assert !set_material(mut frame,6,Material {})
+    for x in [std.f64.NAN,std.f64.INFINITY,-0.01,65505.0] {
+        assert !set_material(mut frame,2,Material { emission:x })
+    }
+    for x in [std.f64.NAN,std.f64.INFINITY,-0.01,1.01] {
+        assert !set_material(mut frame,2,Material { roughness:x })
+        assert !set_material(mut frame,2,Material { metallic:x })
+        assert !set_material(mut frame,2,Material { ao:x })
+    }
+    for x in frame { assert x == -1.0 }
+    assert set_material(mut frame,5,Material { roughness:0.0, ao:0.0, emission:65504.0 })
+}

@@ -4,6 +4,8 @@ on:
     # Also verify stacked engine changes before the parent PR lands.
     branches: [develop, 'feature/r-*-blood-*']
     paths:
+      - 'roina'
+      - 'roina.cmd'
       - 'native/**'
       - 'engine/**/*.blood'
       - 'engine/**/build.json'
@@ -19,7 +21,7 @@ on:
       - '.github/workflows/blood.yml'
   push:
     branches: [develop]
-    paths: ['native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/atlas-*.blood', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
+    paths: ['roina', 'roina.cmd', 'native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/atlas-*.blood', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
 permissions:
   contents: read
 
@@ -32,9 +34,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Compile natively and exercise all six packaged clients
+      - name: Compile natively and exercise all seven packaged clients
         shell: pwsh
-        run: ./native/windows.ps1 -Game all
+        run: |
+          ./native/windows.ps1 -Game all
+          $sample = "sdkcheck-$env:GITHUB_RUN_ID"
+          ./roina.cmd new $sample
+          if ($LASTEXITCODE -ne 0) { throw 'SDK creation failed' }
+          ./roina.cmd build $sample windows
+          if ($LASTEXITCODE -ne 0) { throw 'SDK build failed' }
+          Move-Item -LiteralPath "dist-native/$sample" -Destination "$env:RUNNER_TEMP/$sample"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: roina-windows-x64
@@ -75,6 +84,13 @@ jobs:
           ROINA_SVT_ASAN=1 ASAN_OPTIONS=detect_leaks=1 xvfb-run -a python3 tools/test-blood-svt.py
           python3 tools/qa-blood-occlusion.py
           python3 tools/test-blood.py
+          ROINA_SDK_ASAN=1 ASAN_OPTIONS=detect_leaks=1 python3 tools/test-blood-sdk.py
+          sample="sdkcheck-$GITHUB_RUN_ID"
+          ./roina new "$sample" --title "SDK test"
+          BLOOD_THREADS=1 ./roina test "$sample"
+          ./roina run "$sample" --self-test
+          ./roina build "$sample" html
+          mv "dist-web/$sample.html" "$RUNNER_TEMP/$sample.html"
           python3 tools/test-modules.py
           cc -std=c11 -Wall -Wextra -Werror tools/qa-blood-host.c $(sdl2-config --cflags --libs) -o "$RUNNER_TEMP/qa-host"
           "$RUNNER_TEMP/qa-host"
@@ -86,7 +102,7 @@ jobs:
           python3 tools/qa-terrain.py
           BLOOD_THREADS=1 python3 tools/blood.py test sand
           BLOOD_THREADS=1 python3 tools/blood.py test probe
-          for game in sund probe sand echo atlas atlas-ridge; do
+          for game in sund probe sand echo atlas atlas-ridge relay; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -106,12 +122,15 @@ jobs:
           BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
           xvfb-run -a python3 tools/qa-blood-ridge.py
           xvfb-run -a python3 tools/qa-profile.py
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge
+          # Redirect only the game's stdout. Keep Xvfb and SDL diagnostics in the job log.
+          xvfb-run -a sh -c 'dist-native/relay/Roina --benchmark > checks/relay.jsonl'
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci
           npx playwright install --with-deps chromium
           node tools/qa-blood.mjs
+          node tools/qa-blood-sdk.mjs
           node tools/qa-water.mjs
           node tools/qa-blood-svt.mjs
           node tools/qa-blood-atlas.mjs
@@ -128,6 +147,8 @@ jobs:
         with:
           name: roina-profiles
           path: |
+            checks/relay.png
+            checks/relay.jsonl
             checks/atlas.png
             checks/atlas-ridge.png
             checks/profiles/*.jsonl

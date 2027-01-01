@@ -1,0 +1,145 @@
+namespace roina
+
+// Two physical detail pages. One immutable object per coarse mesh ID for
+// the lifetime of the scene. Drop the cache on asset or device change.
+@repr(C)
+@derive(Copy)
+pub struct DetailCache {
+    owner: [i32;2] = [-1;2]
+    retry: i32 = -1
+}
+
+pub fn detail_slot(cache: DetailCache, object: i32) -> i32 {
+    if object >= 0 {
+        for slot in 0u64..2 {
+            if cache.owner[slot] == object { return slot.to_i32() }
+        }
+    }
+    -1
+}
+
+// The first two requested mesh IDs win. Protect both against eviction even
+// if only one is resident. Skip a failed request once if another can run.
+pub fn detail_request(cache: DetailCache, wanted: [i32]) -> (i32,i32) {
+    let count = std.num.min(wanted.len(),2u64)
+    let id = -1i32
+    let slot = -1i32
+    for i in 0u64..count {
+        if wanted[i] < 0 || wanted[i] > 255 { return (-1,-1) }
+        let object = wanted[i]
+        if detail_slot(cache,object) < 0 && (id < 0 || id == cache.retry) { id = object }
+    }
+    if id < 0 { return (-1,-1) }
+    for i in 0u64..2 {
+        let old = cache.owner[i]
+        if old < 0 { return (id,i.to_i32()) }
+        if old != wanted[0] && (count < 2 || old != wanted[1]) { slot = i.to_i32() }
+    }
+    (id,slot)
+}
+
+// Call once per frame with a reserved consecutive range of eight device
+// IDs. Invalidate before the first write. Partial uploads stay unreachable.
+priv fn stream_detail(mut cache: DetailCache, first: i32, id: i32, slot: i32,
+                      triangles: i32, data: [f32]) -> bool needs { Host } {
+    cache.retry = id
+    if data.len() != triangles.to_u64()*30 { return false }
+    cache.owner[slot.to_u64()] = -1
+    if !upload_detail(first+4*slot,data) { return false }
+    cache.owner[slot.to_u64()] = id
+    cache.retry = -1
+    true
+}
+
+@derive(Copy)
+pub struct MeshStream {
+    first: i32
+    coarse_triangles: i32
+    fine_triangles: i32
+    budget: i32
+    max_draws: i32
+    tolerance: f64
+}
+
+// Queue one set of equal-cost meshes. The producer receives the immutable
+// coarse ID. Only a cache miss runs it. Repeated instances share a page.
+// The owner gives us scratch instances and keeps the cache between calls.
+pub fn queue_stream(mut q: Queue, mut cache: DetailCache, mut items: [MeshInstance],
+                    camera: [f64], height: i32, settings: MeshStream, profile: bool,
+                    build: i32 -> Vec<f32> from {}) -> bool needs { Host } {
+    let base = settings.first
+    if base < 0 || base > 248 || items.len() > 51 { return false }
+    for i in 0u64..items.len() {
+        let id = items[i].coarse
+        if id >= base && id < base+8 { return false }
+        items[i].ready = true
+    }
+    let demand = mesh_cut(items,camera,height,settings.tolerance,settings.budget,
+        settings.max_draws,settings.coarse_triangles,settings.fine_triangles)
+    if !demand.valid { return false }
+    let wanted = Vec.with_capacity<i32>(2)
+    for root in demand.splits {
+        let asset = items[(root/5).to_u64()].coarse
+        if wanted.is_empty() || wanted[0] != asset { wanted.push(asset) }
+        if wanted.len() == 2 { break }
+    }
+    let (id,slot) = detail_request(cache,wanted)
+    let loaded = slot >= 0 && stream_detail(mut cache,base,id,slot,settings.fine_triangles,build(id))
+    for i in 0u64..items.len() {
+        let page = detail_slot(cache,items[i].coarse)
+        items[i].ready = page >= 0
+        items[i].fine = if page < 0 { -1 } else { base+4*page }
+    }
+    let visible = mesh_cut(items,camera,height,settings.tolerance,settings.budget,
+        settings.max_draws,settings.coarse_triangles,settings.fine_triangles)
+    let begin = q.ids.len()
+    if !queue_cut(mut q,items,visible) { return false }
+    if profile {
+        let row = "{\"type\":\"mesh\",\"request\":$id,\"loaded\":$loaded,\"detail\":${visible.splits.len()},\"triangles\":${visible.triangles},\"draw_ids\":["
+        for i in begin..q.ids.len() {
+            if i != begin { row.push(",") }
+            row.push("${q.ids[i]}")
+        }
+        row.push("]}")
+        Host.trace(row)
+    }
+    true
+}
+
+test "detail pages protect both winners and rotate past failed uploads" {
+    let c = DetailCache {}
+    let (a,b) = detail_request(c,[0,1,2])
+    assert a == 0 && b == 0 && detail_slot(c,-1) == -1
+    c.retry = 0
+    let (other,free) = detail_request(c,[0,1,2])
+    assert other == 1 && free == 0
+    c.owner = [1,0]
+    let (id,slot) = detail_request(c,[1,2,0])
+    assert id == 2 && slot == 1
+    c.owner[1] = 2
+    let (none,_) = detail_request(c,[2,1,0])
+    assert none == -1
+    let (empty,_) = detail_request(c,[])
+    assert empty == -1
+    let (bad,_) = detail_request(c,[256])
+    assert bad == -1
+}
+
+test "arbitrary priority changes converge in two successful uploads" (seed: u64) {
+    let c = DetailCache {}
+    let x = seed
+    for _ in 0..64 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1)
+        let a = ((x>>24)%256).to_i32()
+        let b = (a+1+((x>>32)%255).to_i32())%256
+        for _ in 0..2 {
+            let (id,slot) = detail_request(c,[a,b])
+            if id < 0 { break }
+            assert slot >= 0 && slot < 2 && (id == a || id == b)
+            assert c.owner[slot.to_u64()] != a && c.owner[slot.to_u64()] != b
+            c.owner[slot.to_u64()] = id
+        }
+        assert detail_slot(c,a) >= 0 && detail_slot(c,b) >= 0
+        assert detail_slot(c,a) != detail_slot(c,b)
+    }
+}
