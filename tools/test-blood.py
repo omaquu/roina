@@ -90,6 +90,15 @@ pub fn fragment_shader() -> str { "" }
             self.assertEqual("detail.blood" in sources, mode != "reference")
             self.assertEqual("pool.blood" in sources, mode == "paged")
 
+    def test_ridge_opt_in(self):
+        for name in ("atlas", "atlas-reference", "atlas-static", "atlas-ridge", "atlas-ridge-control"):
+            config, files = blood.source_set(name)
+            sources = {path.name for path in files}
+            enabled = name == "atlas-ridge"
+            self.assertEqual("ridge.blood" in sources, name.startswith("atlas-ridge"))
+            self.assertEqual("horizon.blood" in sources, enabled)
+            self.assertEqual("occlusion" in config["modules"], enabled)
+
     def test_pure_pool_does_not_require_atlas(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

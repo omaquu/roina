@@ -1,0 +1,202 @@
+namespace occlusion
+
+// Horizontal sections of a continuous opaque height field. Each of the 65
+// X planes (-64..64 m, step 2 m) holds 32 Z intervals covering -32..32 m.
+// The low and high byte bound the surface below and above in decimetres.
+// These bounds must hold for every admissible triangulation of the field.
+priv const MARGIN: f64 = 0.1
+
+// Test a box [minX,minY,minZ,maxX,maxY,maxZ] using the frame camera ABI.
+// A positive result is a proof for every ray from the eye to the box.
+// No depth history, screen samples or visibility state survive this call.
+pub fn hidden(camera: [f64], sections: [u16], bounds: [f64]) -> bool {
+    if camera.len() != 10 || bounds.len() != 6 || sections.len() != 65*32 { return false }
+    for v in camera { if !(std.f64.abs(v) <= 10000.0) { return false } }
+    for v in bounds { if !(std.f64.abs(v) <= 10000.0) { return false } }
+    let ex = camera[0]
+    let ey = camera[1]
+    let ez = camera[2]
+    let near = camera[8]
+    let ty = camera[6]
+    let aspect = camera[7]
+    if std.f64.abs(ex) > 64.0 || std.f64.abs(ez) > 32.0 || ey <= 0.0 ||
+        ty < 0.01 || ty > 8.0 || aspect < 0.01 || aspect > 16.0 ||
+        near < 0.01 || camera[9] <= near || camera[9]/near > 10000.0 ||
+        bounds[0] < -64.0 || bounds[3] > 64.0 || bounds[2] < -32.0 || bounds[5] > 32.0 ||
+        bounds[0] > bounds[3] || bounds[1] > bounds[4] || bounds[2] > bounds[5] { return false }
+    let direction = 0.0
+    let extent = 0.0
+    for i in 0u64..3 {
+        let v = camera[i+3]-camera[i]
+        direction += v*v
+        let r = std.f64.max(std.f64.abs(bounds[i]-camera[i]),std.f64.abs(bounds[i+3]-camera[i]))
+        extent += r*r
+    }
+    if direction < 0.000001 { return false }
+
+    // Only use a first witness beyond the most distant near-plane corner.
+    let tx = ty*aspect
+    let start = near*std.f64.sqrt(1.0+tx*tx+ty*ty)+MARGIN
+    let forward = bounds[0] > ex
+    let first = if forward { bounds[0]-ex } else { ex-bounds[3] }
+    let last = if forward { bounds[3]-ex } else { ex-bounds[0] }
+    if first <= start+2.0+MARGIN { return false }
+
+    // The projected depth gap between a target and a closer point at
+    // distance fraction t exceeds near / viewDepth * (1/t - 1). Require
+    // two 16-bit depth steps even at the farthest possible target depth.
+    let depth = std.f64.min(std.f64.sqrt(extent),camera[9])
+    let stop = std.f64.min(first-MARGIN,first/(1.0+2.0*depth/(65535.0*near)))
+    let sign = if forward { 1i32 } else { -1 }
+    let origin = (ex+64.0+sign.to_f64()*start)*0.5
+    let plane = if forward { std.f64.floor(origin).to_i32()+1 } else { std.f64.ceil(origin).to_i32()-1 }
+    let above = false
+    while plane >= 0 && plane <= 64 {
+        let distance = std.f64.abs((plane*2-64).to_f64()-ex)
+        if distance >= stop { break }
+
+        // All intersections have t in [a,b]. Bound each coordinate
+        // independently, widening Z before looking up touched intervals.
+        let a = distance/last
+        let b = distance/first
+        let z0 = ez+(bounds[2]-ez)*(if bounds[2] < ez { b } else { a })-MARGIN
+        let z1 = ez+(bounds[5]-ez)*(if bounds[5] > ez { b } else { a })+MARGIN
+        if z0 < -32.0 || z1 >= 32.0 { return false }
+        let lo = std.f64.floor((z0+32.0)*0.5).to_u64()
+        let hi = std.f64.floor((z1+32.0)*0.5).to_u64()
+        if hi >= 32 { return false }
+        let low = 255u16
+        let high = 0u16
+        for i in lo..(hi+1) {
+            let code = sections[plane.to_u64()*32+i]
+            let floor = code&255
+            let ceil = code>>8
+            if floor > ceil { return false }
+            low = std.num.min(low,floor)
+            high = std.num.max(high,ceil)
+        }
+        // Continuity forces a crossing between the two witnesses even if
+        // the eye itself is below terrain or a finer patch is unavailable.
+        if above {
+            let top = ey+(bounds[4]-ey)*(if bounds[4] > ey { b } else { a })
+            if top+MARGIN < low.to_f64()*0.1 { return true }
+        } else {
+            let bottom = ey+(bounds[1]-ey)*(if bounds[1] < ey { b } else { a })
+            above = bottom-MARGIN > high.to_f64()*0.1
+        }
+        plane += sign
+    }
+    false
+}
+
+priv fn ridge() -> Vec<u16> {
+    let sections = Vec.filled<u16>(65*32,0)
+    for i in 0u64..32 { sections[32*32+i] = 50*257 }
+    move sections
+}
+
+test "opposite sides of a ridge, disocclusion and camera jumps" {
+    let s = ridge()
+    let c: [f64;10] = [-12.0,2.0,0.0, 0.0,2.0,0.0, 0.43,1.77,0.2,400.0]
+    let box: [f64] = [8.0,0.0,-4.0, 16.0,2.0,4.0]
+    assert hidden(c,s,box)
+    c[1] = 12.0
+    assert !hidden(c,s,box)
+    c[1] = 2.0
+    c[0] = 1.0
+    assert !hidden(c,s,box)
+    c[0] = 12.0
+    assert hidden(c,s,[-16.0,0.0,-4.0, -8.0,2.0,4.0])
+}
+
+test "one gap or grazing corner keeps the entire patch" {
+    let s = ridge()
+    let c: [f64] = [-12.0,2.0,0.0, 0.0,2.0,0.0, 0.43,1.77,0.2,400.0]
+    let box: [f64] = [8.0,0.0,-4.0, 16.0,2.0,4.0]
+    // A ridge five metres high clears the centre ray but not a tall corner.
+    assert !hidden(c,s,[8.0,0.0,-4.0,16.0,7.0,4.0])
+    // Lower an outer strip, then leave a gap just within the 10 cm guard.
+    s[32*32+17] = 50*256
+    assert !hidden(c,s,box)
+    assert !hidden(c,s,[8.0,0.0,0.0,16.0,2.0,3.3])
+    assert hidden(c,s,[8.0,0.0,0.0,16.0,2.0,3.0])
+    // A strict comparison rejects both a tangent and a near tangent.
+    s[32*32+17] = 20*257
+    assert !hidden(c,s,box)
+    s[32*32+17] = 21*257
+    assert !hidden(c,s,box)
+}
+
+test "clipping or missing proof keeps the patch" {
+    let s = ridge()
+    let c: [f64;10] = [-12.0,2.0,0.0, 0.0,2.0,0.0, 0.43,1.77,0.2,400.0]
+    let b: [f64] = [8.0,0.0,-4.0, 16.0,2.0,4.0]
+    assert !hidden(c,s,[-13.0,0.0,0.0,8.0,1.0,1.0])
+    assert !hidden(c,s,[16.0,0.0,0.0,8.0,1.0,1.0])
+    assert !hidden(c,s,[8.0,0.0,-33.0,16.0,2.0,4.0])
+    assert !hidden(c,s,[8.0,0.0,0.0,16.0,std.f64.NAN,4.0])
+    assert !hidden(c,s,b[0..5]) && !hidden(c[0..9],s,b) && !hidden(c,s[0..2079],b)
+    c[8] = 9.0
+    assert !hidden(c,s,b)
+    c[8] = 0.01
+    c[9] = 100.0
+    c[0] = -60.0
+    assert !hidden(c,s,[2.0,0.0,0.0,6.0,2.0,1.0])
+    c[0] = -12.0
+    c[6] = std.f64.NAN
+    assert !hidden(c,s,b)
+    c[6] = 0.43
+    c[3] = -12.0
+    assert !hidden(c,s,b)
+    c[3] = 0.0
+    s[32*32+16] = 255
+    assert !hidden(c,s,b)
+    // Every early plane is already above the eye, so no crossing is proved.
+    for i in 0u64..(33*32) { s[i] = 50*257 }
+    assert !hidden(c,s,b)
+}
+
+// Independent oracle for a continuous tent rising from zero at X = ±2.
+// Its crest at X = 0 is piecewise linear in Z. Directly evaluate the
+// actual crest on 27 rays, without using the interval bounds in hidden.
+test "a rejected box has all sampled rays below a jagged ridge" (seed: u64) {
+    let s = Vec.filled<u16>(65*32,0)
+    let knots: [u16;33] = [0;33]
+    let x = seed
+    for trial in 0i32..12 {
+        for j in 0u64..33 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1)
+            let h = ((x>>32)%110).to_u16()
+            knots[j] = if trial == 0 { 100 } else if trial == 1 { 0 } else { h }
+        }
+        for j in 0u64..32 {
+            s[32*32+j] = std.num.min(knots[j],knots[j+1]) | (std.num.max(knots[j],knots[j+1])<<8)
+        }
+        let sign = if trial%2 == 0 { 1.0 } else { -1.0 }
+        let eye = -sign*(10.0+((x>>32)%19).to_f64())
+        let height = 1.5+((x>>40)%20).to_f64()*0.1
+        let z = ((x>>48)%17).to_f64()-8.0
+        let origin = 8.0+((x>>56)%10).to_f64()
+        let left = if sign > 0.0 { origin } else { -origin-12.0 }
+        let high = 2.0+((x>>20)%40).to_f64()*0.1
+        let front = ((x>>12)%24).to_f64()-16.0
+        let c: [f64] = [eye,height,z,0.0,2.0,0.0,0.43,1.77,0.2,400.0]
+        let box: [f64] = [left,0.0,front,left+12.0,high,front+8.0]
+        let rejected = hidden(c,s,box)
+        if trial == 0 { assert rejected }
+        if trial == 1 { assert !rejected }
+        if !rejected { continue }
+        for target in [left,left+6.0,left+12.0] {
+            let t = -eye/(target-eye)
+            for column in [front,front+4.0,front+8.0] {
+                let v = (z+t*(column-z)+32.0)*0.5
+                let j = std.f64.floor(v).to_u64()
+                let f = v-j.to_f64()
+                let crest = ((1.0-f)*knots[j].to_f64()+f*knots[j+1].to_f64())*0.1
+                for top in [0.0f64,high*0.5,high] {
+                    assert height+t*(top-height) < crest
+                }
+            }
+        }
+    }
+}

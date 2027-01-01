@@ -1,0 +1,50 @@
+namespace roina
+
+priv fn area_name() -> str { "RIDGE PASS" }
+
+priv fn next_view(view: i32) -> str {
+    if view == 0 { "HIGH" } else if view == 1 { "MAP" } else { "LOW" }
+}
+
+// Travel along the fjord at eye level. Turning the camera or flying up
+// can reveal the far ridge on the very next presentation.
+priv fn atlas_camera(s: Scene, view: i32, aspect: f64) -> [f64;10] {
+    if view == 0 {
+        let z = s.z+5.0
+        return [3.0,1.9,z,22.0,3.3,z+19.0+s.x*0.52,0.43,aspect,0.2,400.0]
+    }
+    let x = std.f64.clamp(26.0+s.x,-35.0,41.0)
+    if view == 1 { return [x-22.0,33.0,s.z+7.0,x,1.0,s.z,0.43,aspect,0.2,400.0] }
+    [x,54.0,s.z+0.2,x,0.8,s.z,0.43,aspect,0.2,400.0]
+}
+
+// Filter after the residency-aware cut. Keep the pre-cull selection visible
+// to the profiler and feed one filtered list to both rendering passes.
+priv fn atlas_filter(ids: [i32], triangles: i32, bounds: [f64], camera: [f64],
+                     frame: i32, trace: bool) -> [u8;32] needs { Host } {
+    let mask = ridge_mask(ids,bounds,camera)
+    if trace {
+        let saved = 0i32
+        let count = 0u64
+        let all = "["
+        let culled = "["
+        for i in 0u64..ids.len() {
+            let id = ids[i]
+            if i > 0 { all.push(",") }
+            all.push("$id")
+            if mask[i] != 0 {
+                if count > 0 { culled.push(",") }
+                culled.push("$id")
+                count += 1
+                saved += if id < 8 { 704 } else if id < 40 { 576 } else { 512 }
+            }
+        }
+        let active = if SECTION_BYTES > 0 { 1i32 } else { 0 }
+        let row = "{\"type\":\"occlusion\",\"frame\":$frame,\"enabled\":$active,\"bytes\":$SECTION_BYTES"
+        row.push(",\"before\":${ids.len()},\"after\":${ids.len()-count},\"culled\":$count")
+        row.push(",\"triangles_before\":$triangles,\"triangles_after\":${triangles-saved}")
+        row.push(",\"ids\":$all],\"hidden\":$culled]}")
+        Host.trace(row)
+    }
+    mask
+}

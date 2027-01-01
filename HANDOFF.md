@@ -1,38 +1,42 @@
 # Roina · Blood engine handoff
 
-**R-017 · 2026-12-31** · Resume `feature/r-017-blood-geometry` for this change until merged. This work builds on [R-016](https://github.com/omaquu/roina/pull/14) at [07ac992](https://github.com/omaquu/roina/commit/07ac992a4cd0e55d4a1da9cc5d85cd0598bc87de). Merge R-016 first, then target develop with R-017. The [RSVT system](https://github.com/omaquu/roina/pull/12), [Atlas](https://github.com/omaquu/roina/pull/13) and [Citadel streaming](https://github.com/omaquu/roina/pull/11) are together on develop at [d1f569b](https://github.com/omaquu/roina/commit/d1f569bb8760e76faa3049e38508bdbbf9577650). Keep the [Forge PR](https://github.com/omaquu/roina/pull/7) separate. No deployment.
+**R-018 · 2026-12-31** · Resume `feature/r-018-blood-occlusion` for this change until merged. [R-016](https://github.com/omaquu/roina/pull/14) and [R-017](https://github.com/omaquu/roina/pull/15) are together on develop at [400e0e2](https://github.com/omaquu/roina/commit/400e0e25e66b1662912b5079554992ca21de2248). Keep the [Forge PR](https://github.com/omaquu/roina/pull/7) separate. No deployment.
 
-## Next task: R-018 — conservative occlusion for terrain
+## Next task: R-019 — bounded crowd simulation in Blood
 
-Use [Atlas](docs/ATLAS.md) to compare frustum-only selection with a removable occlusion module. Keep bounds, testing policy and invalidation in Blood. Start with conservative occluders and a repeatable camera path behind a ridge. Profile the additional work before enabling it by default.
+Build a reusable spatial grid and a deterministic neighbour query for many moving NPCs. Expose a headless call and use a small test client to compare the indexed and brute-force paths. Keep simulation independent of camera visibility so an unseen character can still interact with the player.
 
 ## Acceptance
 
-- Prove visible terrain and texture feedback survive camera jumps, disocclusion, missing pages, reset, resize and device loss. An unavailable or uncertain test must keep the patch visible.
-- Compare images, submitted triangles, API calls, extra memory and p95/p99 on the same recorded inputs with occlusion enabled and disabled. Measure native and offline HTML. Avoid blocking readbacks.
-- Retain the preloaded and flat controls. Track the R-017 browser frame tails and the R-013 worker sizing proposal separately from any culling benefit.
+- Compare neighbour sets with a brute-force oracle for negative coordinates, cell edges, movement, removals, dense cells and capacity limits. Report overflow and keep a safe fallback.
+- Reproduce a seeded route at 1,000 and 10,000 agents. Compare state across serial, pooled and offline Wasm execution. Bound memory, separate simulation and rendering costs, and record p95/p99, candidate pairs and visible counts.
+- Keep the module optional. Test the packaged native and offline clients and document a rollback. Track R-013 worker sizing and Ridge Pass timings separately.
 
 ## Verified
 
-Blood 0.0.28 check and lint were clean. Atlas passed 30 native tests at pool widths 1 and 4. The preloaded and flat variants passed 24 and 19 tests. The spatial suite passed 43 tests, including six properties at 32 seeds and a guarded run. All seven package checks and 12 agent tests passed. Linux Mesa GL 3.3 and offline Chromium SwiftShader exercised missing and misplaced pages, delays, stale reads, slot reuse, paired colour and feedback draws, reset and restart. The [desktop buffer test](tools/qa-profile-host.c) read back the static prefix and both slots after out-of-order arrival, a rejected replacement and reuse. See [reproduction](docs/ATLAS.md#reproduce).
+[Atlas · Ridge Pass](docs/ATLAS.md#ridge-pass) passed Blood 0.0.28 check, lint and 36 native tests with 1 and 4 lanes. The matched control and ordinary Atlas passed 30 tests each. The static and flat variants passed 24 and 19. The spatial suite passed 47 tests, including seven properties at 32 seeds and guarded execution. All 13 agent tests and eight package checks passed.
 
-Four 96-frame runs per variant and target in ABBA ABBA order at 640 × 360 gave the following medians. A is preloaded and B is streamed. Each final view matched its reference. The native stream matched the ideal cut in 86 frames, the browser in 75–76 frames. Earlier frames used ready ancestors. Both targets submitted 384 API draws with batching.
+Desktop OpenGL 3.3 cold captures matched byte for byte at 1280 × 720. The high view revealed previously hidden terrain even without the fine pack. In the offline WebGL 2 comparison, all 96 colour images and 96 feedback images matched with delayed geometry and individual range draws. The high view revealed 19 previously hidden leaf cells. With batching disabled, API calls fell from 4,848 to 4,736. Resize, reset and recovery from context loss passed.
 
-| Software renderer | p95 ms A → B | p99 ms A → B | Peak valid terrain bytes A → B | Streamed pages | Oldest ticket in frames |
-|---|---:|---:|---:|---:|---:|
-| Linux Mesa | 26.07 → 23.34 | 39.67 → 47.94 | 1,863,720 → 1,642,536 | 14 | 1 |
-| Chromium SwiftShader | 9.90 → 12.05 | 67.55 → 78.15 | 1,863,720 → 1,617,960 | 12–13 | 2 |
+The table reports medians of four runs per variant, in ABBA ABBA order on the same 96-frame route at 640 × 360. A is the frustum-only ridge control and B adds occlusion. Triangle counts compare the ready cut and submitted main pass within B. All timed runs issued 384 batched API calls including sky, HUD and feedback.
+
+| Software renderer | p95 ms A → B | p99 ms A → B | Main triangles before → after | Low view reduction |
+|---|---:|---:|---:|---:|
+| Linux Mesa llvmpipe | 17.18 → 20.74 | 52.67 → 69.16 | 1,301,696 → 1,258,816 | 7.2% |
+| Chromium SwiftShader | 8.00 → 14.40 | 62.40 → 71.85 | 1,281,152 → 1,244,672 | 6.3% |
 
 ## Limitations
 
-The fine index allocation is halved. Total reserved terrain bytes drop from 1,863,720 to 1,667,112. The shared vertex bank, roots and intermediate patches stay resident. Offline HTML holds the complete source packs in memory. Geometry paging trades lower GPU storage for additional reads and occasional lower detail. Browser frame tails increased in this sample. No physical GPU speedup or Windows display verification is claimed. This is a fixed landscape. Arbitrary mesh reduction, depth occlusion and crowd simulation remain separate tasks.
+The X-plane proof requires opaque continuous terrain and 4,160 bytes of bounds for the current grid. Paging and LOD selection happen first. It saves submitted triangles while leaving the geometry requests intact. Frame tails increased on these software renderers. Keep occlusion opt-in pending physical GPU measurements. Windows display output, general mesh occlusion and crowd behaviour remain unverified.
 
 ## Rollback
 
-Build `atlas-static` or remove `clusterpages` from the Atlas manifest for preloaded detail. Use `atlas-reference` or remove `clusterlod` to restore the flat renderer. Revert R-017 to remove the page upload interface. Other client manifests, saves and the public site need no changes.
+Build `atlas-ridge-control` for the same views without the module, or use ordinary `atlas` for Glacial Reach. Neither pack format changed. Revert R-018 to remove the query, extra export and checks. The public games need no changes.
 
 ## History of spatial work
 
+- **R-018** adds the [terrain visibility proof](native/modules/occlusion/horizon.blood), the occlusion agent call and [paired Ridge Pass checks](docs/ATLAS.md#compare-the-two-exports).
+- **R-017 evidence** · Atlas passed 30 tests and the spatial suite passed 43. The 96-frame route matched the preloaded cut in 86 native frames and 75–76 browser frames. Streaming reduced reserved terrain bytes from 1,863,720 to 1,667,112. The median p95 moved from 26.07 to 23.34 ms on Mesa and from 9.90 to 12.05 ms on SwiftShader. Median p99 rose from 39.67 to 47.94 ms and from 67.55 to 78.15 ms respectively. [Full record](https://github.com/omaquu/roina/blob/400e0e25e66b1662912b5079554992ca21de2248/HANDOFF.md).
 - **R-017** adds the [grouped index pack, streaming and retry path](docs/ATLAS.md#geometry-pages), the clusterpages agent call, the preloaded control and native and browser geometry traces.
 - **R-016 evidence** · Blood 0.0.28 on Linux. Atlas passed check, lint and 24 native tests at pool widths 1 and 4. The flat control passed 19 tests. The spatial suite passed 38 tests, including five seeded properties, and guarded execution. All 11 headless tests passed. The 96-frame GL 3.3 and offline WebGL 2 runs agreed on the complete sequence of geometry rows and final state. The original and grouped runs submitted 2,031,616 and 1,246,528 main-pass terrain triangles respectively. The frame profiler recorded 2,176 and 384 API draw calls including feedback, sky and HUD. The [test instructions](docs/ATLAS.md#reproduce) include both variants.
 - **R-016** adds the [terrain cooker, selector and batched rendering](docs/ATLAS.md#hierarchical-terrain), a clusterlod agent call, native and browser controls and paired traces.

@@ -22,6 +22,21 @@ def number(default, low, high, description, kind="number"):
 
 # The field order here is also the argument and result order of each wrapper.
 MODULES = {
+    "occlusion": {
+        "source": "native/modules/occlusion/horizon.blood",
+        "description": "Probe one Atlas terrain patch for occlusion, independent of frustum and LOD selection.",
+        "inputs": {
+            "eye_x": number(3, -64, 64, "Eye X in metres"),
+            "eye_y": number(1.9, 0, 10000, "Eye height above sea level in metres"),
+            "eye_z": number(5, -32, 32, "Eye Z in metres"),
+            "patch": number(118, 0, 167, "Row-major patch ID, levels start at 0, 8 and 40", "integer"),
+        },
+        "outputs": {
+            "hidden": "1 for proven occlusion, 0 to keep the patch",
+            "saved_triangles": "Potential triangles saved per terrain pass if selected",
+            "size_m": "Patch side length in metres",
+        },
+    },
     "clusterpages": {
         "source": "native/modules/clusterpages/pool.blood",
         "description": "Plan geometry reads from a settled 16-slot pool. Bit i selects sibling group i.",
@@ -161,6 +176,9 @@ def stage(folder, name):
     else:
         source = blood.ROOT / MODULES[name]["source"]
         shutil.copyfile(source, folder / source.name)
+    if name == "occlusion":
+        patterns, _ = blood.cook_grid(folder)
+        (folder / "atlas-patterns.blood").write_bytes(patterns)
     if name == "clusterlod":
         shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")
     if name == "clusterpages":

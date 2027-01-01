@@ -43,7 +43,9 @@ Times ending in `_us` are integer microseconds. Browser clock precision may prod
 
 ### Atlas geometry
 
-Each `geometry` row records the main terrain pass. The `draws` field counts logical patches. The enclosing frame counts actual API calls including feedback. A streamed build records `target` for the fully resident logical selection, `selection` for the submitted IDs in order, and `settled` when the two checksums match. Compare a moving route with `atlas-static` at the same frame. Asynchronous loads can leave some frames at lower detail.
+Each `geometry` row records the terrain selection before optional occlusion. The `draws` field counts logical patches. The enclosing frame counts actual API calls including feedback. A streamed build records `target` for the fully resident logical selection, `selection` for the resident selection in logical ID order, and `settled` when the two checksums match. Compare a moving route with `atlas-static` at the same frame. Asynchronous loads can leave some frames at lower detail.
+
+[Ridge Pass](ATLAS.md#ridge-pass) also emits one `occlusion` row per frame. Use `frame` to join rows. The `ids` array is the ready cut and `hidden` lists the removed logical IDs. `before`, `after` and `culled` count patches. `triangles_before` and `triangles_after` count triangles per terrain pass. `enabled` is 1 for the candidate and 0 for the control. `bytes` counts the extra baked height data, excluding code, temporary storage and diagnostic strings. The `svt.patches` field matches `after`. With multi-draw, removing ranges can reduce triangles without changing the enclosing frame's call count. A pending feedback read can skip the second pass.
 
 `wanted` counts priority groups after the slot limit. `pending` counts live tickets. `age` is the maximum frame age since submission among pending and completed reads in this frame. `uploads`, `bytes`, `evicted`, `stale` and `errors` are per-frame counters. A failed replacement can evict a slot without uploading usable data. `resident_bytes` counts valid terrain payload and `allocated_bytes` includes unused slots. See the [memory breakdown](ATLAS.md#geometry-pages).
 

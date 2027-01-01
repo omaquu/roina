@@ -1,0 +1,19 @@
+namespace roina
+
+priv fn area_name() -> str { "GLACIAL REACH" }
+priv fn next_view(view: i32) -> str {
+    if view == 0 { "CLOSE" } else if view == 1 { "MAP" } else { "SURVEY" }
+}
+
+priv fn atlas_camera(s: Scene, view: i32, aspect: f64) -> [f64;10] {
+    let distance = if view == 0 { 19.0 } else if view == 1 { 12.0 } else { 43.0 }
+    let back = if view == 0 { 14.0 } else if view == 1 { 9.5 } else { 0.2 }
+    let x = s.x+1.7*std.f64.sin(s.t*0.18)
+    [x,distance,s.z+back,s.x,0.8,s.z,0.43,aspect,0.2,400.0]
+}
+
+// The original cameras retain the frustum-only path.
+priv fn atlas_filter(ids: [i32], triangles: i32, bounds: [f64], camera: [f64],
+                     frame: i32, trace: bool) -> [u8;32] needs { Host } {
+    [0;32]
+}

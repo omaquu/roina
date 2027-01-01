@@ -34,7 +34,7 @@ class HeadlessModules(unittest.TestCase):
         catalog = json.loads(run.stdout)
         # Stateless spatial queries have their own source isolation checks.
         for name, kernel in (("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
-                             ("clusterpages", "pool")):
+                             ("clusterpages", "pool"), ("occlusion", "horizon")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
             with tempfile.TemporaryDirectory() as directory:
@@ -49,6 +49,8 @@ class HeadlessModules(unittest.TestCase):
                     files.add("indices.blood")
                     self.assertEqual((dest / "indices.blood").read_bytes(),
                                      (blood.SRC / "modules/clusterpages/indices.blood").read_bytes())
+                if name == "occlusion":
+                    files.update({"atlas-patterns.blood", "atlas-sections.blood"})
                 self.assertEqual({p.name for p in dest.iterdir()}, files)
                 self.assertEqual((dest / (kernel + ".blood")).read_bytes(),
                                  (blood.ROOT / spec["source"]).read_bytes())
@@ -84,6 +86,14 @@ class HeadlessModules(unittest.TestCase):
                         dict(height=360), dict(tolerance_px=7), dict(error_m=0)):
             with self.subTest(**options):
                 self.assertEqual(self.invoke("clusterlod", **options), parent)
+
+    def test_occlusion_uses_cooked_patch_bounds_at_each_level(self):
+        # Fine patch 118 and its 16 m parent fit behind the ridge. The
+        # larger 32 m root does not. Raising the eye reveals the fine patch.
+        self.assertEqual(self.invoke("occlusion"), dict(hidden=1, saved_triangles=512, size_m=8))
+        self.assertEqual(self.invoke("occlusion", patch=31), dict(hidden=1, saved_triangles=576, size_m=16))
+        self.assertEqual(self.invoke("occlusion", patch=7), dict(hidden=0, saved_triangles=0, size_m=32))
+        self.assertEqual(self.invoke("occlusion", eye_y=33), dict(hidden=0, saved_triangles=0, size_m=8))
 
     def test_clusterpages_priorities_and_limits(self):
         self.assertEqual(self.invoke("clusterpages"),
@@ -124,6 +134,9 @@ class HeadlessModules(unittest.TestCase):
                 ("clusterpages", {"resident_mask": -1}), ("clusterpages", {"wanted_mask": 2**32}),
                 ("clusterpages", {"resident_mask": 0x1ffff}), ("clusterpages", {"wanted_mask": 0xffffffff}),
                 ("clusterpages", {"priority": 32}), ("clusterpages", {"priority": True}),
+                ("occlusion", {"eye_x": -65}), ("occlusion", {"eye_y": math.nan}),
+                ("occlusion", {"eye_z": 33}), ("occlusion", {"patch": -1}),
+                ("occlusion", {"patch": 168}), ("occlusion", {"patch": 7.5}),
                 ("stream", {"previous_z": -2048}), ("stream", {"previous_x": 2048}),
                 ("stream", {"x": -2048}), ("stream", {"z": 1.5}),
                 ("stream", {"uploads": 0}), ("stream", {"uploads": True}),
