@@ -155,6 +155,7 @@ jobs:
           xvfb-run -a sh -c 'dist-native/quarry/Roina --benchmark > checks/quarry.jsonl'
           xvfb-run -a sh -c 'ROINA_GPU=verify dist-native/quarry/Roina --benchmark > checks/quarry-gpu.jsonl 2> checks/quarry-gpu.log'
           xvfb-run -a python3 tools/qa-blood-pages.py
+          xvfb-run -a python3 tools/qa-blood-gpu-hiz.py
           xvfb-run -a sh -c 'MESA_GL_VERSION_OVERRIDE=3.3 ROINA_GPU=1 dist-native/prism/Roina --benchmark > checks/fallback.jsonl'
           grep -q '"type":"asset"' checks/fallback.jsonl
           tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay prism quarry arcana spectrum kinetic silk shoal probe-adaptive crowd lantern frontier frontier-adaptive patrol patrol-control crossing crossing-full terrace quarry-hiz quarry-hiz-control atlas-ridge-hiz
@@ -167,6 +168,7 @@ jobs:
           node tools/qa-blood-mesh.mjs
           node tools/qa-blood-webgpu.mjs
           node tools/qa-blood-pages.mjs
+          node tools/qa-blood-gpu-hiz.mjs
           node tools/qa-blood-effects.mjs
           node tools/qa-blood-spectrum.mjs
           node tools/qa-blood-dynamics.mjs

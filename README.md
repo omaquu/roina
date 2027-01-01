@@ -12,6 +12,8 @@ Use [adaptive dispatch](docs/DISPATCH.md) to compare terrain jobs, [spatial quer
 
 Use the [Bloodlathe agent workflow](docs/LATHE-AGENT.md) to create a model. [Shoal](docs/BLOODLATHE.md) imports a GLB with `./roina new actor --lathe model.glb` and runs skeletal animation in Blood on both targets.
 
+**[GPU Hi-Z](docs/GPU-HIZ.md)** · Test the Quarry mesh with native GL 4.3 or offline WebGPU. Compare nine levels of depth and one indirect draw with `quarry-hiz-control`.
+
 **[Blood release checklist](docs/RELEASE.md)** · Build the same project as an offline HTML or a desktop game. The [Quarry example](docs/MESH-PAGES.md) covers automatic OBJ levels of detail, index pages and conservative GPU occlusion.
 
 **[Rigid contacts](docs/SYMPLECT.md) and [strand physics](docs/STRANDS.md)** · Try the Kinetic and Silk examples or call the solvers without a game. Spectrum slots 55–58 demonstrate [Wobble water, fireworks and snow](docs/WOBBLE.md).

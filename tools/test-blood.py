@@ -184,6 +184,7 @@ pub fn fragment_shader() -> str { "" }
                 enabled = name.startswith("patrol") or "hiz" in name
                 self.assertEqual(enabled, "hiz" in config["modules"])
                 self.assertEqual(enabled, "pyramid.blood" in {f.name for f in files})
+                self.assertEqual(name.startswith("quarry-hiz"), blood.SRC / "modules/hiz/gpu/packet.blood" in files)
                 self.assertEqual(name.startswith("patrol"), "routes" in config["modules"])
                 self.assertTrue(all(f.exists() for f in files))
                 if "meshpages" in config["modules"]:

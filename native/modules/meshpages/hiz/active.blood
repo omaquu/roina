@@ -1,7 +1,7 @@
 namespace roina
 
-// CPU visibility experiment. Compute backends keep their indirect frustum
-// draws. An unfiltered replay also emits one zero-cost row per frame.
+// GPU draws consume the immutable boxes and one quad per view. The CPU
+// path doubles as the independent reference when profiling a GPU run.
 priv const PAGE_EXPERIMENT: bool = true
 priv const PAGE_HIZ: bool = QUARRY_HIZ
 
@@ -14,6 +14,21 @@ priv fn panel_corners(c: Cover) -> [[f64;3];4] {
     let r = std.f64.min(c.right.to_f64(),(c.left+(c.right-c.left)).to_f64())
     let t = std.f64.min(c.top.to_f64(),(c.bottom+(c.top-c.bottom)).to_f64())
     [[x,y,z],[r,y,z],[r,t,z],[x,t,z]]
+}
+
+priv fn upload_depth_bank() -> bool needs { Host } {
+    if !PAGE_HIZ || Host.gpu_enabled()!=1 { return true }
+    let local = cluster_boxes()
+    let boxes = Vec.with_capacity<f32>(local.len())
+    for v in local { boxes.push(v.to_f32()) }
+    Host.gpu_pyramid(boxes,[161,81,41,21,11,6,3,2,1])==1
+}
+
+priv fn depth_packet(wall:Cover,selection:[f64],mut packet:[f32]) -> bool {
+    if selection.len()<16 { return false }
+    let vp:[f32;16] = [0.0;16]
+    for i in 0u64..16 { vp[i] = selection[i].to_f32() }
+    hiz.device_quad(vp,panel_corners(wall),mut packet)
 }
 
 // Affine interval transform. The same validated matrix is used by the

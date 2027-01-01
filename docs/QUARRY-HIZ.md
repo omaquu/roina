@@ -9,7 +9,7 @@ Build the [paged OBJ viewer](MESH-PAGES.md) and its paired CPU experiment with t
 
 Open either HTML file offline in WebGL 2 or run the desktop executable beside its `model.rgeo`. A/D orbits, W/S zooms and C cycles through three modes. The first uses hierarchical depth in `quarry-hiz` and frustum selection in the control. The second keeps the same solid panel and disables depth culling in both. The third removes the panel. The first two modes share a HUD so pixel comparisons can include every pixel.
 
-The two experimental builds use frustum-only indirect draws if the user explicitly selects WebGPU or desktop compute. The regular `quarry` build retains its original analytic CPU and GPU occlusion paths.
+Opt into [GPU depth and indirect drawing](GPU-HIZ.md) with `?webgpu` or `ROINA_GPU=1`. The control stays frustum-only. The regular `quarry` build retains its original analytic CPU and GPU occlusion paths.
 
 ## What the CPU tests
 

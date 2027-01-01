@@ -11,13 +11,14 @@
     X(void, GetBufferSubData, (GLenum, GLintptr, GLsizeiptr, void *))
 MESH_GL(DECLARE)
 
-enum { GPU_CLUSTERS, GPU_ARGS, GPU_SOURCE, GPU_COMPACT, GPU_BINDINGS };
-enum { GPU_LEAVES = 128, GPU_WORDS = 5 + GPU_LEAVES, GPU_INDICES = 49152, GPU_PAGE = 768, GPU_RESERVE = 8 * GPU_PAGE };
+enum { GPU_CLUSTERS, GPU_ARGS, GPU_SOURCE, GPU_COMPACT, GPU_HIZ, GPU_BINDINGS };
+enum { GPU_LEVELS = 9, GPU_DEPTH_WORDS = 19665, GPU_LEAVES = 128, GPU_WORDS = 5 + GPU_LEAVES, GPU_INDICES = 49152, GPU_PAGE = 768, GPU_RESERVE = 8 * GPU_PAGE };
 static struct {
     int requested, verify, first;
     GLint render, model, bypass, phase, cover;
     GLuint program, vao, vbo, storage[GPU_BINDINGS], count;
     size_t indices, vertices, base, reserve;
+    GLint widths[GPU_LEVELS];
     SDL_RWops *file;
 } mesh_gpu;
 
@@ -142,6 +143,7 @@ int32_t roina_gpu_bank(int32_t first, const float *vertices, size_t nv,
     bind_attributes();
     pGenBuffers(GPU_BINDINGS, mesh_gpu.storage);
     mesh_storage(GPU_CLUSTERS, nr, records);
+    mesh_storage(GPU_HIZ, 1, NULL);  // Unused binding on non-depth clients.
     mesh_storage(GPU_ARGS, GPU_WORDS, NULL);
     mesh_gpu.base = ni;
     mesh_gpu.reserve = (size_t)reserve;
@@ -228,15 +230,41 @@ int32_t roina_detail_records(const uint32_t *data, size_t n) {
     return mesh_update(GPU_CLUSTERS, 0, data, n);
 }
 
+// The device reads immutable box words after the writable depth prefix.
+// The same odd-grid layout is baked into both Blood shader sources.
+int32_t roina_gpu_pyramid(const float *boxes, size_t n, const int32_t *widths, size_t levels) {
+    if (!mesh_gpu.reserve || mesh_gpu.widths[0] || !boxes || n != 6 * mesh_gpu.count ||
+        !widths || levels != GPU_LEVELS) return 0;
+    for (size_t i = 0; i < levels; ++i) {
+        if (widths[i] != (i ? (widths[i-1]+1)/2 : 161)) return 0;
+    }
+    mesh_storage(GPU_HIZ, GPU_DEPTH_WORDS + n, NULL);
+    pBufferSubData(GL_SHADER_STORAGE_BUFFER, GPU_DEPTH_WORDS * sizeof(float),
+                   (GLsizeiptr)(n * sizeof(float)), boxes);
+    if (!gl_ok("depth bank")) return 0;
+    memcpy(mesh_gpu.widths, widths, sizeof mesh_gpu.widths);
+    if (host.profile.active) host.profile.bytes += n * sizeof(float);
+    return 1;
+}
+
 int32_t roina_gpu_draw(int32_t first, const float *model, size_t n, int32_t all,
                        const float *planes, size_t count) {
-    if (!mesh_gpu.count || first != mesh_gpu.first || !model || n != 16 || all < 0 || all > 2 ||
-        (all == 2 && (!planes || count != 20)))
+    if (!mesh_gpu.count || first != mesh_gpu.first || !model || n != 16 || all < 0 || all > 3 ||
+        (all == 3 && !mesh_gpu.widths[0]) || (all >= 2 && (!planes || count != 20)))
         return 0;
     pUseProgram(mesh_gpu.program);
     pUniformMatrix4fv(mesh_gpu.model, 1, GL_FALSE, model);
     pUniform1i(mesh_gpu.bypass, all);
-    if (all == 2) pUniform4fv(mesh_gpu.cover, 5, planes);
+    if (all >= 2) pUniform4fv(mesh_gpu.cover, 5, planes);
+    if (all == 3) {
+        // One dispatch per level. Each group covers a column, so the
+        // shader can recover the current level from gl_NumWorkGroups.x.
+        pUniform1i(mesh_gpu.phase, 2);
+        for (size_t i = 0; i < GPU_LEVELS; ++i) {
+            pMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+            pDispatchCompute((GLuint)mesh_gpu.widths[i], 1, 1);
+        }
+    }
     pUniform1i(mesh_gpu.phase, 0);
     // Consecutive draws reuse the same command and compact index buffers.
     pMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);

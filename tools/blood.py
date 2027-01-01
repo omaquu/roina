@@ -106,6 +106,8 @@ def source_set(name):
     if "meshpages" in config["modules"]:
         hook = "active.blood" if "hiz" in config["modules"] else "control.blood"
         files.append(SRC / "modules/meshpages/hiz" / hook)
+        if "hiz" in config["modules"]:
+            files.append(SRC / "modules/hiz/gpu/packet.blood")
     return config, files
 
 
