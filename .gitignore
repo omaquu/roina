@@ -1,14 +1,6 @@
 node_modules/
 dist/
-dist-dune/
-dist-atelier/
 checks/
-.world-check/
-refs/*/
-refs/ref.jpg
-CONTRACT.md
-tools/package.py
-ROINA-Engine.html
 .env
 .env.*
 *.zip

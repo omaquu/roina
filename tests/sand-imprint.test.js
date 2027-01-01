@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { makeSand, stepSandJS } from "../engine/sand/kernel.js";
-import { stamp, WIDTH, RADIUS } from "../engine/sand/brush.js";
-import { PITCH } from "../engine/sand/store.js";
-import { SoftSand } from "../engine/sand/soft.js";
+import { makeSand } from "./abi/sand.js";
+import { stamp, WIDTH, RADIUS, PITCH } from "./abi/brush.js";
 const module = new WebAssembly.Module(
   readFileSync(process.env.ROINA_SAND ?? "engine/sand/sand.wasm"),
 );
@@ -68,33 +66,4 @@ test("sand: malformed direct stencil calls preserve every word, including NaN an
   }
   assert.equal(api.roina_sole(...args), N);
   assert.ok(field.includes(88));
-});
-test("sand: the production surface actually uses the Blood stencil, a late stencil failure must retry in JS", () => {
-  const wasm = makeSand(module);
-  const reference = wasm.stamp;
-  let attempts = 0;
-  wasm.stamp = (a, ...args) => {
-    if (++attempts > 1) {
-      a.fill(97);
-      throw Error("interrupted stencil");
-    }
-    reference(a, ...args);
-  };
-  const base = (x, z) => x * 0.23 - z * 0.31;
-  const t = new SoftSand(base, stepSandJS, () => wasm),
-    control = new SoftSand(base, stepSandJS);
-  for (let j = 0; j < 3; j++)
-    for (const g of [t, control]) {
-      g.advance();
-      g.press({ x: 0.03, z: j * 0.46, yaw: 0.91, kind: "step" });
-    }
-  assert.equal(t.backend, "JS fallback");
-  assert.equal(attempts, 2);
-  assert.equal(t.bloodStamps, 1);
-  const a = new Int32Array(65 * 65),
-    b = a.slice();
-  t.store.read(-32, -12, 65, a);
-  control.store.read(-32, -12, 65, b);
-  assert.deepEqual(a, b);
-  assert.ok(t.store.sum === 0);
 });

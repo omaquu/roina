@@ -15,6 +15,28 @@ import blood
 import bloodlathe
 
 
+STARTERS = ("relay", "arcana", "spectrum", "kinetic", "silk", "crowd", "lantern",
+            "frontier", "patrol", "crossing", "terrace", "yieldway", "sund", "sand", "echo")
+
+
+def examples(query):
+    """Report only reviewed examples. Derive modules and source paths from the exporter."""
+    terms = [term.casefold() for term in query]
+    hits = []
+    for item in json.loads((ROOT / "hub/catalog.json").read_text(encoding="utf-8")):
+        name = item["id"]
+        spec, _ = blood.source_set(name)
+        keys = [name, item["category"], item["title"], item["fi"], item["en"], *spec["modules"]]
+        text = " ".join(keys).casefold()
+        if not all(term in text for term in terms):
+            continue
+        hits.append({**item, "modules": spec["modules"], "game_api": spec["api"],
+                     "source": "native/samples/" + blood.sample_name(name),
+                     "template": name if name in STARTERS else None,
+                     "test": ["test", name], "build": ["build", name, "both"]})
+    return {"api": 1, "examples": hits}
+
+
 def modules():
     folders = (ROOT / "native/modules").iterdir()
     return set(blood.PORTABLE) | {p.name for p in folders if p.is_dir() and any(p.glob("*.blood"))}
@@ -139,12 +161,14 @@ def main(argv):
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("lathe", help="inspect a GLB or run a local Bloodlathe agent tool")
     commands.add_parser("modules", help="list available game.json module names")
+    samples_cmd = commands.add_parser("examples", help="find Blood clients and modules in Finnish or English")
+    samples_cmd.add_argument("query", nargs="*")
     effects = commands.add_parser("effects", help="search callable Blood effects")
     effects.add_argument("query", nargs="*")
     effects.add_argument("--ready", action="store_true", help="show only callable Blood implementations")
     new = commands.add_parser("new", help="create a project from a starter client, GLB or OBJ")
     source = new.add_mutually_exclusive_group()
-    source.add_argument("--template", choices=("arcana", "relay", "spectrum", "kinetic", "silk", "crowd", "lantern", "frontier", "patrol", "crossing", "terrace", "yieldway"), help="starter client (default: relay)")
+    source.add_argument("--template", choices=STARTERS, help="starter client (default: relay)")
     source.add_argument("--lathe", type=Path, help="copy an embedded Bloodlathe GLB into a Shoal game")
     new.add_argument("--clip", help="animation to package (default: first)")
     source.add_argument("--model", type=Path, help="copy an OBJ and start a Prism viewer project")
@@ -159,6 +183,9 @@ def main(argv):
         command.add_argument("game", help="project name under native/samples")
     build.add_argument("target", choices=("html", "native", "windows", "both"))
     args = parser.parse_args(argv)
+    if args.action == "examples":
+        print(json.dumps(examples(args.query)))
+        return
     if args.action == "effects":
         from modules import find_effects
         data = find_effects(" ".join(args.query), args.ready)

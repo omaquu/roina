@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makePacing, measureJS } from "../engine/pacing/kernel.js";
+import { makePacing, measureJS } from "./abi/pacing.js";
 
 function checkInvalid(measure) {
   const detached = Float64Array.of(1);

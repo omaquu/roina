@@ -1,9 +1,9 @@
-// Offline lab only: compare an independent WGSL implementation to the shipped Blood kernel.
+// Compare the optional WGSL voxel mask against the pinned Blood kernel.
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
-import { makeFaces } from "../engine/voxel/kernel.js";
+import { makeFaces } from "../tests/abi/voxel.js";
 const faces = makeFaces(
   new WebAssembly.Module(readFileSync("engine/voxel/faces.wasm")),
 );
@@ -11,10 +11,20 @@ const field = Uint8Array.from({ length: 10976 }, (_, i) =>
   (i * i + 17 * i + (i >> 4)) % 11 < 5 ? 2 : 0,
 );
 const expected = faces(field);
-const browser = await chromium.launch({
-  channel: "chromium",
-  args: ["--enable-gpu"],
-});
+const browser = await chromium.launch(
+  process.argv.includes("--software")
+    ? {
+        args: [
+          "--enable-unsafe-webgpu",
+          "--enable-unsafe-swiftshader",
+          "--enable-features=Vulkan",
+          "--use-vulkan=swiftshader",
+          "--use-angle=swiftshader",
+          "--disable-vulkan-surface",
+        ],
+      }
+    : { channel: "chromium", args: ["--enable-gpu"] },
+);
 try {
   const p = await browser.newPage({ offline: true });
   await p.goto(pathToFileURL("README.md").href);

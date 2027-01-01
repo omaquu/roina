@@ -6,6 +6,7 @@ on:
     paths:
       - 'roina'
       - 'roina.cmd'
+      - 'hub/catalog.json'
       - 'native/**'
       - 'engine/**/*.blood'
       - 'engine/**/build.json'
@@ -21,8 +22,8 @@ on:
       - 'tools/qa-stream-host.c'
       - '.github/workflows/blood.yml'
   push:
-    branches: [develop]
-    paths: ['roina', 'roina.cmd', 'native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/*lathe*', 'tools/atlas-*.blood', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
+    branches: [develop, main]
+    paths: ['roina', 'roina.cmd', 'hub/catalog.json', 'native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/*lathe*', 'tools/atlas-*.blood', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
 permissions:
   contents: read
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
@@ -17,31 +17,23 @@ test("remote handoff has a concrete next task, evidence and a fallback", () => {
   ])
     assert.ok(handoff.includes("## " + field), field);
   assert.match(handoff, /## Next task: R-\d+ /);
-  for (const doc of [
-    "README.md",
-    "HANDOFF.md",
-    "AGENTS.md",
-    "docs/GEN2.md",
-    "docs/STREAMING.md",
-    "docs/REFILL.md",
-    "docs/LAB.md",
-    "docs/DUNE.md",
-    "docs/ATELIER.md",
-    "engine/sand/README.md",
-    "engine/descent/README.md",
-    "engine/lab/README.md",
-    "engine/pacing/README.md",
-    "engine/sight/README.md",
-    "tools/stream/README.md",
-  ]) {
-    const src = readFileSync(doc, "utf8");
-    for (const [, link] of src.matchAll(/\]\(([^)#]+)\)/g))
-      if (!link.includes("://"))
-        assert.ok(
-          existsSync(new URL("../" + doc + "/../" + link, import.meta.url)),
-          link,
-        );
+});
+
+test("relative links in the SDK and agent guides resolve from the checkout", () => {
+  const broken = [];
+  const docs = readdirSync("docs")
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => "docs/" + name);
+  for (const doc of ["README.md", "AGENTS.md", "HANDOFF.md", ...docs]) {
+    const source = readFileSync(doc, "utf8");
+    const base = new URL("../" + doc, import.meta.url);
+    for (const [, path] of source.matchAll(/\]\(([^)#?\s]+)/g)) {
+      const url = new URL(path, base);
+      if (url.protocol === "file:" && !existsSync(url))
+        broken.push(doc + " → " + path);
+    }
   }
+  assert.deepEqual(broken, []);
 });
 test("engine changes include a handoff update in this push or PR", (t) => {
   const base = process.env.ROINA_BASE;
@@ -61,12 +53,38 @@ test("engine changes include a handoff update in this push or PR", (t) => {
       "Update HANDOFF.md with this work and the next task",
     );
 });
-test("shipped Blood binary and source match recorded inputs", () => {
-  const lock = JSON.parse(readFileSync("engine/voxel/build.json", "utf8"));
-  for (const file of ["package.blood", "faces.blood", "faces.wasm"]) {
-    const actual = createHash("sha256")
-      .update(readFileSync("engine/voxel/" + file))
-      .digest("hex");
-    assert.equal(actual, lock.sha256[file], file);
-  }
-});
+
+for (const [module, stem, entries] of [
+  ["anime", "anime", { loft: 6 }],
+  ["descent", "descent", { descent: 4 }],
+  ["pacing", "pacing", { pacing: 4 }],
+  ["sand", "sand", { sand: 11, sole: 7 }],
+  ["sight", "sight", { sight: 8 }],
+  ["voxel", "faces", { faces: 4 }],
+]) {
+  test(
+    module + " source, WASM and exports match the portable Blood ABI",
+    () => {
+      const root = "engine/" + module + "/";
+      const lock = JSON.parse(readFileSync(root + "build.json", "utf8"));
+      assert.equal(lock.abi, 1);
+      assert.equal(lock.blood, "0.0.28");
+      for (const file of ["package.blood", stem + ".blood", stem + ".wasm"]) {
+        const data = readFileSync(root + file);
+        assert.equal(
+          createHash("sha256").update(data).digest("hex"),
+          lock.sha256[file],
+          root + file,
+        );
+      }
+      const wasm = new WebAssembly.Module(readFileSync(root + stem + ".wasm"));
+      assert.deepEqual(WebAssembly.Module.imports(wasm), []);
+      const api = new WebAssembly.Instance(wasm).exports;
+      for (const [name, arity] of Object.entries(entries)) {
+        const entry = api["roina_" + name];
+        assert.equal(typeof entry, "function", name);
+        assert.equal(entry.length, arity, name);
+      }
+    },
+  );
+}

@@ -51,4 +51,4 @@ node tools/qa-stream-blood.mjs
 python3 tools/qa-profile.py --compare-stream
 ```
 
-The original [BlockCraft streaming experiment](STREAMING.md) targets the earlier JavaScript browser lab. Its route, scheduler and performance data are separate.
+For larger traversals see the [Frontier recordings](FRONTIER-QA.md) and [simulation partition](PARTITION.md).

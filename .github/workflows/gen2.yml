@@ -1,5 +1,6 @@
-name: Roina Gen 2 checks
+name: Blood gallery and SDK checks
 on:
+  workflow_call:
   push:
     branches: [develop]
   pull_request:
@@ -9,8 +10,12 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BLOOD_CPU: generic
+      BLOOD_THREADS: '4'
+      BLOOD_NO_VERDICT_CACHE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,9 +28,31 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=$(git merge-base HEAD origin/main); fi
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=$(git merge-base HEAD origin/main); fi
           ROINA_BASE="$BASE" node --test tests/handoff.test.js
+      - name: Install Blood 0.0.28 and native dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 libclang-rt-19-dev libsdl2-dev libgl1-mesa-dri xvfb xauth
+          mkdir -p "$RUNNER_TEMP/tool"
+          cd "$RUNNER_TEMP/tool"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o compiler.tar.gz
+          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  compiler.tar.gz" | sha256sum -c -
+          tar xzf compiler.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Unit tests, single-file build and offline worker checks
+      - name: Check portable Blood packages
+        run: |
+          for kernel in voxel sight descent pacing sand anime; do
+            (cd "engine/$kernel" && blood check && blood lint && blood test --engine native --release)
+          done
+      - name: Compile the reviewed Blood projects and test the offline gallery and nested URL
         run: npm run verify
+      - name: Prepare the tested site for Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: ./dist
+          include-hidden-files: true

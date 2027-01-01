@@ -1,4 +1,14 @@
-# Roina Game SDK · source preview
+# Roina Game SDK · 0.1.0-alpha
+
+[Add a gameplay rule with an agent](AGENT-GAME.md) · [First game](#first-game) · [Hook contract](#contract-for-games-and-agents) · [Build requirements](BLOOD.md#build-from-source)
+
+Create an editable Blood client in a source checkout. Each game selects its own modules. The same gameplay code builds to a desktop package and a standalone HTML file. Work in a feature branch, keep the game's source directory in version control and exclude generated packages.
+
+## Choose a starting point
+
+**[Yieldway · Night Exchange](AVOIDANCE.md)** · Try `./roina new mysquare --template yieldway` to combine local avoidance with A* waypoints. Test head-on traffic, crossings and floor separation with the `avoidance` call.
+
+**[Frontier · Outposts](PARTITION.md)** · Copy Frontier with `./roina new valley --template frontier --seed 731` and add `partition` to its manifest modules to enable the outpost layer. The separate `frontier-partition` build demonstrates this configuration.
 
 **[Terrace · Sky Gardens](WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer.
 
@@ -12,11 +22,11 @@ Use [adaptive dispatch](DISPATCH.md) to compare terrain jobs, [spatial queries](
 
 Use the [Bloodlathe agent workflow](LATHE-AGENT.md) to create a model. [Shoal](BLOODLATHE.md) imports a GLB with `./roina new actor --lathe model.glb` and runs skeletal animation in Blood on both targets.
 
-Use the repository root and the [pinned tools](BLOOD.md#build-from-source). No global install of Roina is needed. The SDK builds an editable, playable Blood client. Work in a feature branch. Commit your game's source directory and keep the output folders out of Git.
+Run commands from the repository root. No global installation of Roina is required.
 
 ## First game
 
-Linux x64 with Python 3.10+, Blood 0.0.28, Clang and lld 19, SDL2 development headers and OpenGL 3.3.
+On Linux x64 use Python 3.10+, Blood 0.0.28, Clang and lld 19 including wasm-ld, SDL2 development headers and OpenGL 3.3.
 
 ```sh
 ./roina new omapeli --title "Oma peli"
@@ -26,17 +36,16 @@ Linux x64 with Python 3.10+, Blood 0.0.28, Clang and lld 19, SDL2 development he
 ./roina build omapeli both
 ```
 
-On Windows x64, install Python, PowerShell 7, Clang, lld-link, the MSVC C++ tools and Windows SDK. The desktop packager fetches and verifies the pinned Blood and SDL2 archives. Use a developer shell. For a separate HTML-only build put Blood 0.0.28 and wasm-ld on PATH too.
+On Windows x64, install Python, PowerShell 7, Clang, lld-link, the MSVC C++ tools and Windows SDK. The desktop packager fetches and verifies the pinned Blood and SDL2 archives. Use a developer shell. The `both` target uses the Windows packager. For a separate HTML-only build put Blood 0.0.28 and wasm-ld on PATH too.
 
 ```powershell
 .\roina.cmd new omapeli --title "Oma peli"
 .\roina.cmd test omapeli
 .\roina.cmd run omapeli
-.\roina.cmd build omapeli windows
-.\roina.cmd build omapeli html
+.\roina.cmd build omapeli both
 ```
 
-Run new once. It refuses to overwrite an existing project. Choose a lower-case name starting with a letter and containing letters, digits, hyphens or underscores. The title appears in HTML. Build with html for a standalone dist-web/omapeli.html, native for dist-native/omapeli/ on the current system, or both for both outputs. The windows target requires Windows x64. Keep the whole desktop folder together. Use the run option --self-test on a headless machine. Linux needs SDL2 at runtime. See [distribution limits](BLOOD.md#get-the-builds).
+Run `new` once. It refuses to overwrite an existing project. Choose a lower-case name starting with a letter and containing letters, digits, hyphens or underscores. The title appears in HTML. Build with html for a standalone dist-web/omapeli.html, native for dist-native/omapeli/ on the current system, or both for both outputs. The windows target requires Windows x64. Keep the whole desktop folder together. Use the run option --self-test on a headless machine. Linux needs SDL2 at runtime. See [distribution limits](BLOOD.md#get-the-builds).
 
 The browser runs the compiled Blood game in WebAssembly. A device adapter binds the canvas, WebGL 2, audio and input. The desktop package uses SDL2 and OpenGL 3.3. Blood supplies GLSL for OpenGL and WebGL 2, and WGSL for [optional WebGPU cluster rendering](WEBGPU.md) in compatible mesh projects. The Python CLI only creates projects and invokes the toolchain.
 
@@ -45,6 +54,12 @@ The browser runs the compiled Blood game in WebAssembly. A device adapter binds 
 Use `./roina new gallery --model model.obj` to create a Prism viewer project. The [import guide](MESH-ASSETS.md) covers supported faces, palette slots, the shared index buffer, cluster visibility and limits. Use `./roina test gallery` to validate the copied model.
 
 Add the --paged option for the [Quarry viewer](MESH-PAGES.md) with an automatically simplified mesh, streamed indices and optional GPU occlusion. Preserve model.rgeo in the native game folder.
+
+## Find a working example
+
+Run `./roina examples` for the whole gallery or `./roina examples ocean` to search by module. Finnish and English descriptions are searchable. Each JSON result has a source directory, the game API version, selected modules, controls and argument arrays for the CLI. A null template means the example has no direct starter. Variant names can share a source directory with a different build configuration.
+
+Use `./roina new bay --template sund` for a sailing game, `--template sand` for deformation or `--template echo` for positional audio. Sund and Echo use the earlier API 1 draw hooks. Preserve the copied hooks. The API 2 contract below describes Relay.
 
 ## Start with physics
 
@@ -87,7 +102,7 @@ The 48-word frame carries the view projection at 0–15, eye and time at 16–19
 
 Give each [stream](../native/modules/vmesh/residency.blood) its own DetailCache, fixed configuration and eight exclusive device IDs. Keep 255 free for the optional profiler. Invalidate the cache on asset, configuration or context changes. Call queue_stream once per frame. It ranks requests by projected error, builds at most one detail page on the owner thread and publishes it only after all four uploads succeed. A missing or failed page keeps the whole parent drawable. Two winners can remain resident. Repeated instances of an asset share the same page. Hold the queue and cache on the rendering thread.
 
-Relay reserves 11–18 for detail. Each gate costs 192 or 1,536 triangles. Two pages hold at most 368,640 bytes of vertex payload. The gate budget is 4,032 triangles and 13 draws, excluding the track, sky, craft and HUD. These are geometry counts only. Selection and generation run on the CPU. General mesh import, automatic simplification, deeper object hierarchies, independent subcluster bounds and GPU-driven selection remain open.
+Relay reserves 11–18 for detail. Each gate costs 192 or 1,536 triangles. Two pages hold at most 368,640 bytes of vertex payload. The gate budget is 4,032 triangles and 13 draws, excluding the track, sky, craft and HUD. These are geometry counts only. Selection and generation run on the CPU. For OBJ import, simplified detail pages and GPU-driven selection use [Quarry](MESH-PAGES.md). Its [multi-panel test](MULTI-HIZ.md) uses up to eight caller-supplied opaque rectangles. Deeper hierarchies remain open.
 
 ## Reproduce
 

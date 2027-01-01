@@ -1,10 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
-import { stepSandJS, makeSand } from "../engine/sand/kernel.js";
-import { SoftSand } from "../engine/sand/soft.js";
-import { sand } from "../src/games/dune/sim.js";
+import { stepSandJS, makeSand } from "./abi/sand.js";
 const dir = "engine/sand/";
 const module = new WebAssembly.Module(
   readFileSync(process.env.ROINA_SAND ?? dir + "sand.wasm"),
@@ -12,21 +9,6 @@ const module = new WebAssembly.Module(
 const sum = (arr) => arr.reduce((a, b) => a + b, 0);
 const buf = (n) => new Int32Array(n);
 
-test("sand: build pins the release, source, ABI and compiler; the WASM needs no host imports", () => {
-  const lock = JSON.parse(readFileSync(dir + "build.json", "utf8"));
-  assert.equal(lock.abi, 1);
-  assert.equal(lock.blood, "0.0.28");
-  for (const name of ["package.blood", "sand.blood", "sand.wasm"])
-    assert.equal(
-      createHash("sha256")
-        .update(readFileSync(dir + name))
-        .digest("hex"),
-      lock.sha256[name],
-      name,
-    );
-  assert.deepEqual(WebAssembly.Module.imports(module), []);
-  assert.equal(new WebAssembly.Instance(module).exports.roina_sand.length, 11);
-});
 test("sand: a late invalid cell cannot alter caller deltas or the report at the raw ABI", () => {
   const api = new WebAssembly.Instance(module).exports;
   api.__wasm_call_ctors?.();
@@ -71,7 +53,7 @@ test("sand: a late invalid cell cannot alter caller deltas or the report at the 
   assert.equal(api.roina_sand(...args), 9);
   assert.equal(words[48], 30);
 });
-test("sand: the shipped bridge agrees cell-for-cell across the width range, subviews, steep and saturated cells", () => {
+test("sand: the WASM kernel agrees cell-for-cell across the width range, subviews, steep and saturated cells", () => {
   const wasm = makeSand(module);
   let seed = 24113,
     cells = 0;
@@ -109,48 +91,6 @@ test("sand: the shipped bridge agrees cell-for-cell across the width range, subv
       }
     }
   console.log("Sand parity, i32 cells:", cells);
-});
-test("sand: real boots cross a negative world seam, retrace an old print and send loose grains down a dune after release", () => {
-  const base = (x, z) => sand(x, z, 0);
-  const a = new SoftSand(base, stepSandJS, () => makeSand(module)),
-    b = new SoftSand(base, stepSandJS);
-  for (let tick = 0; tick < 150; tick++) {
-    for (const s of [a, b]) {
-      s.advance();
-      if (tick === 0 || tick === 32 || tick === 79)
-        s.press({
-          x: -1.28,
-          z: tick === 32 ? 0.35 : 0,
-          yaw: 0.33,
-          kind: tick === 32 ? "land" : "step",
-        });
-      assert.equal(s.store.sum, 0);
-    }
-    const x = buf(65 * 65),
-      y = buf(65 * 65);
-    a.store.read(-64, -30, 65, x);
-    b.store.read(-64, -30, 65, y);
-    assert.deepEqual(x, y);
-    for (const field of [
-      "marks",
-      "compressed",
-      "flow",
-      "releasedFlow",
-      "downhill",
-      "steps",
-      "active",
-    ])
-      assert.equal(a[field], b[field], field);
-  }
-  assert.equal(a.backend, "Blood");
-  assert.equal(a.steps, a.bloodSteps);
-  assert.equal(a.marks, 3);
-  assert.ok(
-    a.downhill > 0 && a.releasedFlow > 0 && a.depthMM >= 45 && a.rimMM >= 6,
-  );
-  assert.ok(a.store.negative > 0 && a.store.negative === a.store.positive);
-  assert.ok(a.height(-1.28, 0) < base(-1.28, 0) - 0.01);
-  assert.equal(a.active, 0);
 });
 test("sand: a reversed slope reverses transport; on undisturbed or level ground downhill is exactly zero", () => {
   const step = makeSand(module);

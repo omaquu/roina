@@ -2,13 +2,13 @@
 
 **[Blood Game SDK](GAME-SDK.md)** · Create an editable game with `./roina new omapeli`, then run `./roina build omapeli both`. On Windows use `./roina.cmd`. Relay tests PBR materials and streamed object geometry on both targets.
 
-**[Blood engine and dual exports](BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
+**[Blood engine and dual exports](BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The public gallery launches these exact standalone exports.
 
 [Release checklist](RELEASE.md) · [Current work](../HANDOFF.md) · [Contributor rules](../AGENTS.md)
 
 ## Blood runtime contract
 
-The native and HTML clients select the same Blood sources by manifest. The fixed 60 Hz simulation owns one writable scene. Logical actions arrive through [controls](../native/engine/controls.blood). Short effects are mixed in Blood once per active tick. The display, device events, sound queue and GPU uploads belong to the owning thread. No worker owns a scene, sound device or graphics context. A successful CPU job returns its own data. Join results in input order, validate them, then upload. The browser uses a private WASM instance per worker. Startup workers exit after the initial batch. Live terrain workers persist between batches, with one revision in flight. Only the current revision may replace the displayed mesh. The native scoped pool joins synchronously during setup and Sand updates. For streamed cells, dedicated SDL workers invoke the same pure Blood callback on a copied input. Only the owner applies completed packets and evicts GPU buffers. The [threading contract](BLOOD.md#threading-and-ownership) includes limits and fallback behavior. This is separate from the legacy streaming experiment below.
+The native and HTML clients select the same Blood sources by manifest. The fixed 60 Hz simulation owns one writable scene. Logical actions arrive through [controls](../native/engine/controls.blood). Short effects are mixed in Blood once per active tick. The display, device events, sound queue and GPU uploads belong to the owning thread. No worker owns a scene, sound device or graphics context. A successful CPU job returns its own data. Join results in input order, validate them, then upload. The browser uses a private WASM instance per worker. Startup workers exit after the initial batch. Live terrain workers persist between batches, with one revision in flight. Only the current revision may replace the displayed mesh. The native scoped pool joins synchronously during setup and Sand updates. For streamed cells, dedicated SDL workers invoke the same pure Blood callback on a copied input. Only the owner applies completed packets and evicts GPU buffers. The [threading contract](BLOOD.md#threading-and-ownership) includes limits and fallback behavior.
 
 For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describes discrete calls for sand deformation, ocean sampling, stereo levels and terrain planning. These wrappers use the real kernels without a game. The sample manifests are the source of truth for full interactive builds. A new module should document its inputs, units, ownership, failure behavior, test client and opt-out path.
 
@@ -65,98 +65,10 @@ A possible 60 Hz target is 16.67 ms per presented frame on a named reference mac
 
 [R-014](BLOOD-SVT.md) adds opt-in virtual textures, CPU cluster selection and seeded world cells. The cache owner alone changes page mappings and the render owner applies GPU updates between draws. File operations require Fs. The spatial agent calls query a page or a terrain vertex independently of any client. Sample manifests and the frame ABI remain unchanged.
 
-## Existing browser lab
+## R-045 · Gallery contract
 
-The hub, simulation and WebGL 2 renderer are still the shared Roina application. BlockCraft streams terrain using [JobPool](../engine/jobs/pool.js). It is the first consumer, not a requirement for other games. The target architecture is a versioned game API over interchangeable modules, not a big-bang rewrite.
+The bilingual [gallery](../hub/) is a static launcher. Its [catalog](../hub/catalog.json) declares the public game IDs, module selections, descriptions, controls and comparison groups. The SDK reads the same data in `./roina examples`. Modules are checked against the effective source set. Keep a private project out of the public catalog until publication is intentional.
 
-1. `src/games/block/sim.js` owns authoritative columns and sparse edits. `src/games/block/index.js` prioritizes missing tiles by distance. Near tiles and changed resident geometry use synchronous JS; other missing tiles may run in workers. The simulation never waits for a worker or uses a rendered mesh for collision decisions.
-2. Jobs contain coordinates, revision, kernel choice and only the sparse edits inside the padded footprint. Each worker accepts one job at a time. The scheduler retries missing chunks on later frames instead of accumulating an unbounded queue. `jobs=0` disables the pool, `jobs=1` through `8` override its width. Automatic mode uses reported concurrency minus one, clamped to 1–4. This is a starting policy, not hardware detection.
-3. Each inline worker builds its own field. The default **development** path calls [Blood](../engine/voxel/faces.blood) once per chunk, then [JS greedy meshing](../src/games/block/packet.js) uses its face masks. `kernel=js` keeps the same workers but tests neighbors directly. Typed position, normal, color, UV, tile and index buffers move to the renderer via transfer lists. No shared memory, COOP/COEP, CDN or runtime compiler is required for the release HTML.
-4. On arrival, reject old revisions, duplicate tiles or tiles outside the current streaming radius. The main thread creates the Three.js geometry. The inspector reports active lanes, accepted chunks, stale replies and fallback. The game closes the pool on exit. A worker error or five-second timeout closes all lanes for that session and the JS path fills missing tiles. The timeout is a safety bound, not a frame budget.
+The [builder](../tools/hub-build.mjs) compiles each selected client, copies the exact standalone HTML, writes SHA-256 digests and captures the running exports in Chromium. A local preview can reuse freshly compiled files with `npm run build:exports`. Release builds compile from source. Relative paths and the embedded catalog support local files and a project subpath. No game loads the launcher. Node and Playwright are build dependencies only.
 
-### Voxel ABI 1
-
-`roina_faces(inputPtr, inputLength, outputPtr, outputLength)` uses two disjoint 10,976-byte slices. Interior 12×54×12 with one padding cell per side; `i = x + 14*z + 196*y` in padded coordinates. Zero means air. One output byte per interior cell: bits 0–5 indicate exposed faces in −X, +X, −Y, +Y, −Z, +Z order. Padding is not written. Returns the occupied count, or zero for bad lengths (not distinguishable from empty; validate first). The host allocates one arena per instance, borrows the result until the next call and drops the instance with its worker. Do not retain views across memory growth or reuse a trapped instance.
-
-[The WGSL probe](../engine/voxel/faces.wgsl) widens each byte to a u32 for storage buffers. One compute invocation per cell, 64 per workgroup. It validates readback separately; GPU→CPU readback is not part of gameplay. Blood's [Gpu service](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/gpu/service.blood) has a simulated implementation, not a general production 3D backend. The lab talks directly to WebGPU.
-
-## Rebuild or compare Blood (optional)
-
-The checked-in binary is small and intentional. Its [manifest](../engine/voxel/build.json) records the source, compiler and output; [MIT notice](../engine/voxel/LICENSE-Blood) also ships in the HTML. Normal clones need only Node and npm. For kernel work use the official [Blood 0.0.28 release](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang and wasm-ld (LLVM 20.1.8 tested). Windows x64 additionally needs the C++ Build Tools, Windows SDK and lld-link. Extract the toolchains outside the repo, verify their release digests and put both bin directories on PATH for this shell. No global installation is required. See [Windows prerequisites](https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md) and [the export ABI](https://github.com/anomalyco/blood/blob/v0.0.28/docs/guide/ffi.md).
-
-From the repository root in Bash, build a **candidate**, never overwrite shipped bytes as a test:
-
-```sh
-mkdir -p checks
-(
-  set -e
-  cd engine/voxel
-  blood --version
-  blood check
-  blood lint
-  blood test --engine native
-  blood build voxel --target wasm32-unknown --emit cdylib --release -o ../../checks/candidate.wasm
-)
-ROINA_WASM=checks/candidate.wasm node --test tests/voxel.test.js
-sha256sum engine/voxel/*.blood engine/voxel/faces.wasm checks/candidate.wasm
-```
-
-Only proceed after success. For a toolchain trial, copy both `.blood` files to an isolated directory and change only that copy's pin. Use the matching compiler, repeat native tests and run the same Node suite against its output. Check [migration instructions](https://github.com/anomalyco/blood/blob/v0.0.28/docs/guide/upgrading.md) for breaking changes. Before promotion review source differences, replace the binary on a feature branch, update all build.json fields from actual inputs, and rerun browser parity, fallback and benchmark gates. A different hash across hosts requires investigation, not automatic acceptance. Never silently upgrade a game's engine pin.
-
-## R-001 measurements · 2026-12-30
-
-`npm run bench:voxel` on a Ryzen 7 7800X3D, Windows x64, Node 24.14.0. Each sample builds 512 complete mesh packets, coordinates x −16…15, z −8…7, no edits, 1,127,694 indices. Five runs after worker warmup. Sorted wall times in ms. CPU/wall is summed worker thread CPU divided by elapsed time for the median run; values above one indicate parallel CPU execution, not a core-affinity measurement.
-
-| Worker kernel | Workers | Five wall times (ms) | Median | CPU/wall |
-|---|---:|---|---:|---:|
-| JS | 1 | 296.37, 307.44, 311.91, 316.29, 317.89 | 311.91 | 1.00 |
-| JS | 4 | 82.78, 83.85, 86.94, 89.11, 96.01 | 86.94 | 3.58 |
-| JS + Blood WASM | 1 | 303.47, 306.08, 306.80, 310.37, 354.77 | 306.80 | 1.02 |
-| JS + Blood WASM | 4 | 84.37, 93.02, 93.23, 93.98, 94.19 | 93.23 | 4.02 |
-
-Four workers were 3.29× faster than one on the hybrid path. Four JS workers were faster still. The benchmark excludes browser transfer, worker launch, geometry upload and drawing. Matching index counts are a sanity check; separate byte comparisons in `tests/voxel.test.js` verify reference meshes and edited seams. Do not infer frame rate or universal Blood acceleration from these results.
-
-## R-002 · offline browser streaming
-
-See [the measurements and protocol](STREAMING.md) and [the lab module contract](../tools/stream/README.md). The game does not ship the benchmark. Null worker envelopes and replies without a packet now fail closed into the existing synchronous fallback; an untimed fault probe tests the case on the built HTML. The normal worker width, scheduling and Blood pin are unchanged.
-
-## R-003 · optional completion-driven scheduling
-
-Use the [bounded refill experiment](REFILL.md) with `?game=block&jobs=4&refill=1`. The **default is still draw-only**. The host can replace its distance-sorted candidate list on every draw; callbacks can use only the remaining credit and must recheck the revision and radius. A completed tile that moved into the synchronous near ring stays useful if it is still missing. Attaching a result never changes the simulation. See [the adapter](../src/games/block/jobs.js) and [the reusable controller](../engine/jobs/refill.js). There is no new Blood binary or worker protocol in this step.
-
-## R-004 · visibility grid
-
-[Sight ABI 1](../engine/sight/README.md) is a second, independent Blood module. Iron Dominion supplies living observers, a 48 × 34 grid, a 6 Hz update schedule, and an immediate refresh at sector creation, sector completion or game end. The grid changes state on the simulation clock, not the render clock. A new playthrough or sector owns fresh history. Only the compiled immutable WASM module is cached. Unlike BlockCraft's worker mask, this small grid runs synchronously. A trap retries the same input with JS; see [the consumer](../src/games/iron/vision.js). Continuous targeting is independent of fog filtering. No claim of faster whole-game performance.
-
-The [source and build record](../engine/sight/build.json) pin compiler and artifact. `npm run qa:sight` observes the built-in shader, live texture uploads and route in three backend conditions. `npm run qa:sight-native` additionally requires the pinned compiler. It compares all 357,408 cells on 219 updates from three 720-tick scout replays; see the [shared inputs](../tools/sight-replay.mjs). No compiler is needed for normal play or CI.
-
-## R-005 · playable engine lab
-
-Each of the 20 existing game adapters now has a [measured interaction](LAB.md). [Trial API 1](../engine/lab/README.md) consumes a real input sample on the 60 Hz simulation clock, then observes the **resulting** state. [The adapter](../src/lab/lab.js) owns projection, UI, replay and the report; game rules and progression do not depend on it. Fresh trials never inherit another test's state. Changing games disposes the previous instance before starting another. Results are memory-only and local. The saved JSON identifies requested options separately from the active backends. A gameplay pass on a JS fallback is not Blood evidence.
-
-The [pacing kernel](../engine/pacing/README.md) is the third portable Blood module. It computes nearest-rank percentiles and strict stall counts on demand from the last 240 submitted-frame gaps, not simulation ticks. The JS host validates ranks, counts and totals before accepting results. The [streaming harness](../tools/stream/README.md) disables the lab with `lab=0` to keep its original viewport and timing boundary. The functional examples are not performance benchmarks.
-
-The [test bar](../src/lab/lab.css) lives outside the gameplay viewport. The WebGL canvas, HUD, input projection and camera aspect all resize together. [Hypercho HUD](https://api.hypercho.com/dictionary/games?slug=hud&format=text) recommends preserving the central play area and using the inner 90–95% safe area. The instrument strip instead reserves its own space and can be collapsed with F2. Use `npm run qa:lab-layout` to check both languages at representative sizes. This is not a touch-control implementation.
-
-## R-006 · living sand and one continuous descent
-
-[Dune Pilgrimage](DUNE.md) adds two independent, pinned Blood packages. [Sand ABI 1](../engine/sand/README.md) computes the oriented pressure stencil and conservative thermal transfer in local patches. [Descent ABI 1](../engine/descent/README.md) projects gravity along a heading and applies low-speed drive and carve drag. The [game adapter](../src/games/dune/tracks.js) samples the same height under the player, each boot and the near mesh. The visual spray never determines a pass. These are small, synchronous kernels: no worker, download, shared memory or GPU readback in the control loop. The existing worker scheduler is unchanged. The rolling frame meter is not a measure of solver time.
-
-Each new consumer can import the numerical layer without Three.js, borrow a compiled module and own a new instance, or select the JS equivalent. Code that wants only terrain deformation need not include the slide or camera. Current commits pin WASM at build time; a binary does not become an automatic dependency in another game. With `?game=dune&kernel=js` the ordinary controls still work. With `sand=0` marks are suspended but downhill acceleration remains active. **Backquote** and the test report distinguish completed Blood steps from requested options. See [the terrain](../engine/sand/build.json) and [slide](../engine/descent/build.json) manifests. Native route replay and candidate commands are documented per package.
-
-## R-007A · procedural avatar editor
-
-[Anime Atelier](ATELIER.md) is a separate build, not a game dependency. The optional [Blood loft ABI](../engine/anime/anime.blood) produces positions from typed rings. Schema-1 recipes, a Three.js adapter, custom face shader and procedural poses belong to the consumer layer. Do not import the editor into a game. A game adapter and removable Forge packaging are next.
-
-## Earlier browser roadmap
-
-The R-008 implementation uses direct GL on both targets. [The current engine handoff](../HANDOFF.md) sets the next priority. This table preserves the original proposals.
-
-| Order | Scope | Exit test |
-|---|---|---|
-| R-007 | Extract a game SDK and one versioned Forge module | A second consumer can install, disable, remove and pin it without importing a game |
-| R-008 | Ocean lab and Three.js bridge | One water preset with matching CPU wave samples and GPU frames, optional Rapier buoyancy, visual and performance checks |
-| R-009 | Compiler upgrade checks | Candidate build, migration report, game regression suite and rollback without changing pins automatically |
-| Later | Native jobs, renderer, desktop/Steam, mobile packaging | Real devices and independent build tests per target; retain portable HTML |
-
-Design references: Hypercho [fixed timestep](https://api.hypercho.com/dictionary/games?slug=fixed-timestep&format=text), [frame budget](https://api.hypercho.com/dictionary/games?slug=frame-budget&format=text) and [GPU-driven rendering](https://api.hypercho.com/dictionary/games?slug=gpu-driven-rendering&format=text). Keep the existing 1/60 s simulation step separate from rendering. At 60 fps the presentation budget is about 16.7 ms; track CPU and GPU separately, inspect spikes and leave 10–20% headroom. These are targets, not measured frame times.
+The former Three.js application lives in [history](https://github.com/omaquu/roina/tree/048c0b82af4dd9609f0b84a7a84786e8e5258c32). The six portable [Blood packages](../engine/) retain their checked WASM snapshots, hashes and native tests. JavaScript reference implementations under [tests/abi](../tests/abi/) are test fixtures and stay out of distribution. See [release and recovery](RELEASE.md).
