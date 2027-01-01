@@ -1,6 +1,7 @@
 """Build isolation and source pin checks. Run with python3 tools/test-blood.py."""
 from pathlib import Path
 import tempfile
+import os
 import json
 import unittest
 from unittest.mock import patch
@@ -111,6 +112,56 @@ pub fn fragment_shader() -> str { "" }
             self.assertEqual("ridge.blood" in sources, name.startswith("atlas-ridge"))
             self.assertEqual("horizon.blood" in sources, enabled)
             self.assertEqual("occlusion" in config["modules"], enabled)
+
+    def test_optional_walk_geometry_and_shared_navigation(self):
+        for name in ("terrace", "crossing", "relay"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                blood.stage(folder, name, "html")
+                self.assertEqual(name != "relay", (folder / "navgraph.blood").is_file())
+                self.assertEqual(name == "crossing", (folder / "navmesh.blood").is_file())
+                self.assertEqual(name == "terrace", (folder / "walkmesh.blood").is_file())
+                self.assertEqual(name == "terrace", (folder / "walk-model.blood").is_file())
+                self.assertFalse((folder / "obj.blood").exists())
+                self.assertFalse((folder / "level.blood").exists())
+                if name == "terrace":
+                    text = (folder / "walk-model.blood").read_text()
+                    self.assertIn("WALK_VERTICES", text)
+                    self.assertIn("WALK_INDICES", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            blood.prepare_walk_cooker(folder)
+            subprocess.run(["blood", "check"], cwd=folder, check=True)
+            subprocess.run(["blood", "lint"], cwd=folder, check=True)
+            subprocess.run(["blood", "test", "--engine", "native", "--release"], cwd=folder, check=True)
+            if os.environ.get("ROINA_WALK_ASAN") == "1":
+                subprocess.run(["blood", "test", "--engine", "native", "--release", "--asan"],
+                               cwd=folder, check=True)
+        with self.assertRaisesRegex(ValueError, "Invalid"):
+            blood.cook_walk_model(b"v 0 0 0\nf 1 1 1")
+
+    def test_both_navigation_modules_share_one_astar_graph(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in ("engine", "modules/navmesh", "modules/walkmesh", "platform"):
+                shutil.copytree(blood.SRC / path, root / path)
+            game = root / "samples/testwalk"
+            game.mkdir(parents=True)
+            config = {"api": 2, "modules": ["navmesh", "walkmesh"]}
+            (game / "game.json").write_text(json.dumps(config), encoding="utf-8")
+            with patch.object(blood, "SRC", root), patch.object(blood, "HOST", root / "platform"):
+                _, sources = blood.source_set("testwalk")
+            self.assertEqual(sum(f.name == "navgraph.blood" for f in sources), 1)
+            out = root / "unit"
+            out.mkdir()
+            for f in sources:
+                if f.parent.name in config["modules"]:
+                    shutil.copyfile(f, out / f.name)
+            (out / "package.blood").write_text('Package { name: "walkmesh" }\n', encoding="utf-8")
+            test = ["blood", "test", "--engine", "native", "--release"]
+            subprocess.run([*test, "--guard"], cwd=out, check=True)
+            if os.environ.get("ROINA_WALK_ASAN") == "1":
+                subprocess.run([*test, "--asan"], cwd=out, check=True)
 
     def test_crossing_template_controls_only_simulation_cadence(self):
         for name in ("crossing", "crossing-full", "patrol", "relay"):

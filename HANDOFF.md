@@ -39,13 +39,18 @@ Build patrol-control, quarry-hiz-control or atlas-ridge-control for plain frustu
 
 ### NPC navigation and simulation
 
-**R-040 · 2027-01-01** · Continue on feature/r-040-blood-navigation until merged. This branch starts at 72b0a6f after #28. The parallel renderer task continues in [#29](https://github.com/omaquu/roina/pull/29).
+**R-041 · 2027-01-01** · Continue navigation on feature/r-041-blood-walkmesh until merged. This work builds on [R-040](https://github.com/omaquu/roina/pull/30) at a8926a5. The parallel renderer work is in [#29](https://github.com/omaquu/roina/pull/29).
+
+- **R-041** adds [Terrace and walkmesh](docs/WALKMESH.md). A host-only Blood converter consumes the game's walk_model OBJ. Runtime geometry and the A* graph share indexed positions. The headless catalog has 80 calls.
+- **Verified** with Blood 0.0.28, 27 Terrace tests, 8 converter tests, 30 tests per Crossing variant and a fresh SDK project. Linux and offline Chromium agree on all 96 presentations including the 2 m climb and delivery at tick 81. Browser input switches to the west route. Repeat the [Terrace checks](docs/WALKMESH.md#verify) and [Crossing checks](docs/NAVIGATION.md#verify) when changing the shared graph.
+- **Limitations** include 64 walkable triangles per region, full XYZ edge matches and integer crossings. Inspect skipped_seams. Author clearance and avoid sliver triangles. Automatic obstacle clearance, moving crowd avoidance, inter-region links and physical device testing remain open.
+- **Rollback** removes walkmesh and walk_model together. Keep the shared navgraph file for planar navmesh. Crossing and its full-rate control require no OBJ.
+- **Next navigation task** is local avoidance on the existing spatial index. Compare deterministic head-on, crossing and stacked-floor encounters, keeping arrivals independent of rendering and simulation cadence. Preserve both current reference replays.
 
 - **R-040** adds [NavMesh, A* and Crossing](docs/NAVIGATION.md) and [simulation LOD](docs/SIMLOD.md). The catalog has 79 calls. Compare `crossing` with `crossing-full` after building both targets. Run tools/qa-blood-crossing.py before tools/qa-blood-crossing.mjs and repeat the Python command with --compare.
 - **Verified** with Blood 0.0.28, Linux self-tests, cold RGB, 96-frame offline comparisons, an alternate live detour and six deliveries without rendering. The courier reaches its goal offscreen at tick 82. The scheduler check spreads 4,096 already distant actors over sixteen slots, 256 decisions per tick after startup.
 - **Limitations** include 64 authored convex XZ cells per mesh, portal waypoints, pre-baked clearance and no local collision avoidance. One courier chooses a path dynamically. The other 96 follow circuits. Decision counts do not measure FPS. Hardware testing remains open.
 - **Rollback** uses crossing-full for full-rate decisions. Omit the navmesh and simlod modules in games that do not need them. Patrol still uses the shared couriers drawing module.
-- **Follow-up after the renderer milestone** can add connected navigation regions. Validate path continuity across region loads and retain the current detour and full-rate comparisons.
 
 ### R-034 verification
 

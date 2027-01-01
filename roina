@@ -74,6 +74,7 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
     template = samples / ("shoal" if lathe else "quarry" if paged else "prism" if model else starter or "relay")
     payload = blood.model_bytes(model) if model else None
     config = manifest(template)
+    walk = blood.model_bytes(template / config["walk_model"]) if "walk_model" in config else None
     if seed is not None:
         if starter != "frontier" or not 0 <= seed < 2**64:
             raise ValueError("--seed needs --template frontier and an unsigned 64-bit integer")
@@ -95,6 +96,8 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
             (dest / "actor.glb").write_bytes(actor)
         for source in template.glob("*.blood"):
             shutil.copyfile(source, dest / source.name)
+        if walk is not None:
+            (dest / config["walk_model"]).write_bytes(walk)
         if payload is not None:
             (dest / "model.obj").write_bytes(payload)
         (dest / "game.json").write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n",
@@ -141,7 +144,7 @@ def main(argv):
     effects.add_argument("--ready", action="store_true", help="show only callable Blood implementations")
     new = commands.add_parser("new", help="create a project from a starter client, GLB or OBJ")
     source = new.add_mutually_exclusive_group()
-    source.add_argument("--template", choices=("arcana", "relay", "spectrum", "kinetic", "silk", "crowd", "lantern", "frontier", "patrol", "crossing"), help="starter client (default: relay)")
+    source.add_argument("--template", choices=("arcana", "relay", "spectrum", "kinetic", "silk", "crowd", "lantern", "frontier", "patrol", "crossing", "terrace"), help="starter client (default: relay)")
     source.add_argument("--lathe", type=Path, help="copy an embedded Bloodlathe GLB into a Shoal game")
     new.add_argument("--clip", help="animation to package (default: first)")
     source.add_argument("--model", type=Path, help="copy an OBJ and start a Prism viewer project")

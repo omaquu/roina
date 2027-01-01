@@ -1,5 +1,7 @@
 # ROINA ENGINE
 
+**[Terrace · Sky Gardens](docs/WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer.
+
 **[Crossing · River Post](docs/NAVIGATION.md)** · Create a delivery route with `./roina new myport --template crossing`. Close a bridge to reroute the courier using NavMesh and A*. Compare [simulation LOD](docs/SIMLOD.md) with `crossing-full`.
 
 **[Patrol · Lantern Market](docs/PATROL.md)** · Try `./roina new mymarket --template patrol`. The [Hi-Z pass](docs/HIZ.md) skips fully hidden couriers while the simulation keeps them moving. Agents can call `routes` and `hiz` independently.

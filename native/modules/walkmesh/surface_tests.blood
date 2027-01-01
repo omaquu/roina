@@ -1,0 +1,119 @@
+namespace walkmesh
+
+test "a 1 in 2 ramp connects both floors and rejects a lower grade cap" {
+    let v = [[-2000i32,0,-1000],[-2000,0,1000],[0,0,-1000],[0,0,1000],
+             [4000,2000,-1000],[4000,2000,1000],[6000,2000,-1000],[6000,2000,1000]]
+    let ids = [0u32,1,2,2,1,3,2,3,4,4,3,5,4,5,6,6,5,7]
+    let s = bake(v,ids,500)
+    let begin = [-1500i32,0,0]
+    let end = [5500i32,2000,0]
+    assert s.mesh.count==6 && s.mesh.links==5
+    let path = find(s,begin,end,0,2000,250)
+    assert path.count==7 && path.ticks==36
+    assert follow(path,18).pos==[2000,1000,0]
+    assert follow(path,35).pos==[5250,2000,0] && !follow(path,35).arrived
+    assert follow(path,std.u64.MAX).pos==end && follow(path,36).arrived
+    let steep = bake(v,ids,499)
+    assert steep.mesh.count==4
+    assert !follow(find(steep,begin,end,0,0,250),0).valid
+    assert find(s,begin,end,0,2001,250).count==0
+    s.mesh.blocked[3] = true
+    assert find(s,begin,end,0,0,250).count==0
+}
+
+test "two floors at identical XZ do not create an elevator or a cliff crossing" {
+    let v = [[0i32,0,0],[0,0,6000],[6000,0,0],[0,4000,0],[0,4000,6000],[6000,4000,0],[6000,4000,6000]]
+    let s = bake(v,[0,1,2,3,4,5,5,4,6],0)
+    assert s.mesh.count==3 && s.mesh.links==1
+    let goal = [5000i32,4000,5000]
+    assert find(s,[1000,0,1000],goal,100,0,50).count==0
+    assert find(s,[1000,3990,1000],goal,9,0,50).count==0
+    let upper = find(s,[1000,3990,1000],goal,10,0,50)
+    assert upper.count==3 && upper.points[0][1]==4000
+    assert find(s,[1000,2000,1000],goal,2000,0,50).count==0
+}
+
+test "exact slope limits hold even above the precision of binary64 squares" {
+    let v = [[0i32,0,0],[0,0,19491],[38982,19491,0]]
+    assert bake(v,[0,1,2],500).mesh.count==1
+    assert bake(v,[0,1,2],499).mesh.count==0
+    // Vector gradient 0.3, 0.4. Include equality in the two-axis case.
+    let p = [[-500000i32,-300000,-500000],[-500000,100000,500000],[500000,0,-500000]]
+    assert bake(p,[0,1,2],500).mesh.count==1
+    assert bake(p,[0,1,2],499).mesh.count==0
+    p[2][1] = 1
+    assert bake(p,[0,1,2],500).mesh.count==0
+    assert bake(p,[0,1,2],501).mesh.count==1
+}
+
+test "bad buffers and non-manifold input reject the region instead of returning a partial graph" {
+    let v = [[0i32,0,0],[0,0,2000],[2000,0,0],[0,1000,0]]
+    assert bake(v,[0,1,2,1],1000).mesh.count==0
+    assert bake(v,[0,1,2,1,2,std.u32.MAX],1000).mesh.count==0
+    assert bake(v,[0,1,2,2,0,1],1000).mesh.count==0
+    assert bake(v,[0,1,2],-1).mesh.count==0
+    assert bake(v,[0,1,2],4001).mesh.count==0
+    let s = bake(v,[0,1,3,0,0,2,0,2,1,0,1,2],4000)
+    assert s.mesh.count==1 && s.source[0]==3
+    assert locate(s,[400,0,400],-1).face== -1
+    assert find(s,[0,0,0],[0,0,0],0,0,0).count==0
+    assert follow(find(s,[0,0,0],[0,0,0],0,0,100),0).arrived
+    assert !follow(Path {count:66},0).valid
+    v[3][1] = std.i32.MIN
+    assert bake(v,[0,1,2,1,2,3],0).mesh.count==0
+}
+
+test "index seams are welded by XYZ with no link across a one millimetre ledge" {
+    let v = [[0i32,0,0],[0,0,2000],[2000,0,0],[0,0,2000],[2000,0,0],[2000,0,2000]]
+    assert bake(v,[0,1,2,4,3,5],500).mesh.links==1
+    v[3][1] = 1
+    assert bake(v,[0,1,2,4,3,5],500).mesh.links==0
+}
+
+test "all 64 faces fit and a 65th cannot silently truncate a route" {
+    let v = [[0i32;3];195]
+    let ids = [0u32;195]
+    for i in 0u64..65 {
+        let x = i.to_i32()*500
+        v[3*i] = [x,0,0]
+        v[3*i+1] = [x,0,200]
+        v[3*i+2] = [x+200,0,0]
+    }
+    for i in 0u64..195 { ids[i] = i.to_u32() }
+    assert bake(v,ids[..192],0).mesh.count==64
+    assert bake(v,ids,0).mesh.count==0
+}
+
+test "a generated ramp can be sampled at arbitrary ticks without accumulated position error" (seed:u64) {
+    let rise = (seed%100001).to_i32()-50000
+    let speed = 1+((seed>>32)%5000).to_i32()
+    let v = [[0i32,0,-1000],[0,0,1000],[100000,rise,-1000],[100000,rise,1000]]
+    let s = bake(v,[0,1,2,2,1,3],500)
+    let a = [0i32,0,0]
+    let b = [100000i32,rise,0]
+    let path = find(s,a,b,0,0,speed)
+    assert path.count==3
+    let tick = seed%path.ticks
+    let p = follow(path,tick)
+    assert p.valid && !p.arrived && follow(path,path.ticks).pos==b
+    let h = locate(s,p.pos,2)
+    assert h.face>=0
+    assert follow(path,0).pos==a && follow(path,tick).pos==p.pos
+}
+
+test "boundary samples stay in their own cell when replanning along a diagonal" {
+    let v = [[0i32,0,0],[0,0,2000],[2000,0,1000]]
+    let s = bake(v,[0,1,2],0)
+    let path = find(s,v[0],v[2],0,0,50)
+    for t in 0u64..path.ticks {
+        let pose = follow(path,t)
+        assert pose.valid && locate(s,pose.pos,0).face==0
+        assert find(s,pose.pos,v[1],0,0,50).count>0
+    }
+}
+
+test "a projected edge without an interior millimetre crossing is reported" {
+    let v = [[0i32,0,0],[0,0,2000],[2001,0,0],[2001,0,2000]]
+    let s = bake(v,[0,1,2,2,1,3],0)
+    assert s.mesh.count==2 && s.mesh.links==0 && s.skipped_seams==1
+}

@@ -16,7 +16,7 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitec
 $Game = $Game.ToLowerInvariant()
 $Target = $Target.ToLowerInvariant()
 $games = switch ($Game) {
-    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal', 'probe-adaptive', 'crowd', 'lantern', 'frontier', 'frontier-adaptive', 'patrol', 'patrol-control', 'crossing', 'crossing-full', 'quarry-hiz', 'quarry-hiz-control', 'atlas-ridge-hiz' }
+    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal', 'probe-adaptive', 'crowd', 'lantern', 'frontier', 'frontier-adaptive', 'patrol', 'patrol-control', 'crossing', 'crossing-full', 'terrace', 'quarry-hiz', 'quarry-hiz-control', 'atlas-ridge-hiz' }
     'both' { 'sund', 'probe' }
     default { $Game }
 }
