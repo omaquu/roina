@@ -30,6 +30,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 | Sample | What to exercise |
 |---|---|
 | [arcana](EFFECTS.md) · The Meridian Key | C selects dissolve, rim or portal. W/S adjusts strength and A/D turns the sword. Search with `./roina effects --ready`. |
+| [quarry](MESH-PAGES.md) · Azure reliquary | Orbit A/D and zoom W/S. C compares occlusion, reference rendering and an open view. Keep model.rgeo with the native executable. |
 | [prism](MESH-ASSETS.md) · Meridian | Orbit with A/D and zoom with W/S. C compares camera culling, full submission and an elevated view of an imported model. In HTML press Esc to try [WebGPU](WEBGPU.md). |
 | [relay](GAME-SDK.md) · Sun Circuit | Fly through seven gates. W/S drives and A/D slides. C changes the camera. |
 | [atlas-ridge](ATLAS.md#ridge-pass) · Ridge Pass | W/S along the shore, A/D to turn in low view. Press C for high, map and low views. Tests [adaptive terrain occlusion](ATLAS.md#adaptive-occlusion) with the same packs as Atlas. |

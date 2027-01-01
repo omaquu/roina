@@ -1,0 +1,65 @@
+namespace meshcook
+
+test "a planar fan loses its centre and preserves every oriented border edge" {
+    let data = parse_obj("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0.5 0.5 0\nf 1 2 5\nf 2 3 5\nf 3 4 5\nf 4 1 5")?
+    // The first three welded IDs are bottom left, bottom right and centre.
+    let boundary:[u16;4] = [0,1,3,4]
+    for x in 1..8 {
+        for y in 1..8 {
+            for j in 0u64..4 {
+                data[30*j+20] = x.to_f32()/8.0
+                data[30*j+21] = y.to_f32()/8.0
+            }
+            let bank = weld(data,[0,1,2,3])
+            let cut = coarse(bank,[4])
+            assert cut.ends[0] == 2 && cut.indices.len() == 12
+            let dx = std.num.min(x,8-x).to_f64()/8.0
+            let dy = std.num.min(y,8-y).to_f64()/8.0
+            let distance = std.f64.sqrt(dx*dx+dy*dy)
+            assert cut.errors[0] >= distance && cut.errors[0] < distance+1e-10
+            for i in 0u64..4 {
+                let hits = 0i32
+                for j in 0u64..2 {
+                    for k in 0u64..3 {
+                        let a = std.bytes.load_u16_le(cut.indices,6*j+2*k)
+                        let b = std.bytes.load_u16_le(cut.indices,6*j+2*((k+1)%3))
+                        assert a < 5 && a != 2 && a != b
+                        if a == boundary[i] && b == boundary[(i+1)%4] { hits += 1 }
+                    }
+                }
+                assert hits == 1
+            }
+        }
+    }
+}
+
+test "shared centres and attribute seams keep exact full-detail indices" {
+    let data = parse_obj("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0.5 0.5 0\nf 1 2 5\nf 2 3 5\nf 3 4 5\nf 4 1 5\nusemtl slot3\nf 1 2 5")?
+    let bank = weld(data,[0,1,2,3])
+    let split = coarse(bank,[2,4])
+    assert split.ends[0] == 2 && split.ends[1] == 4
+    assert split.errors[0] == 0.0 && split.errors[1] == 0.0
+    assert split.indices == bank.indices
+    let seam = weld(data,[0,1,2,3,4])
+    let full = coarse(seam,[4,5])
+    assert full.indices == seam.indices
+    assert full.errors[0] == 0.0 && full.errors[1] == 0.0
+}
+
+test "bow ties, overlapping triangles and inverted faces cannot collapse" {
+    let ring:[u64;32] = [0;32]
+    assert fan([[0,1,2],[0,2,3],[0,3,1],[0,4,5],[0,5,6],[0,6,4]],0,mut ring) == 0
+    let p:[[f64;3];4] = [[0.3,0.3,0.0],[0.0,0.0,0.0],[1.0,0.0,0.0],[0.0,1.0,0.0]]
+    let edge = MoveEdge {src:0,dst:1,cost:0.18}
+    assert !valid_move(p,[[0,1,2],[0,2,3],[0,3,1],[1,2,3]],edge,[1,2,3])
+    // A concave ring sees the centre, but a move toward corner 2
+    // would reverse triangle (0,3,4).
+    let q:[[f64;3];6] = [[0.0,0.0,0.0],[-1.0,-1.0,0.0],[1.0,-1.0,0.0],
+        [0.1,0.0,0.0],[1.0,1.0,0.0],[-1.0,1.0,0.0]]
+    let faces:[[u64;3];5] = [[0,1,2],[0,2,3],[0,3,4],[0,4,5],[0,5,1]]
+    assert !valid_move(q,faces,MoveEdge {src:0,dst:2,cost:2.0},[1,2,3,4,5])
+}
+
+test "page checksums use the 32-bit FNV-1a byte order" {
+    assert checksum("hello") == 0x4f9f2cab
+}

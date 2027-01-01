@@ -1,0 +1,8 @@
+namespace roina
+
+// Offline HTML has no sidecar or network dependency. Decode one requested
+// cluster, never the entire high-resolution index stream.
+priv fn read_detail(id: i32, offset: i32, size: i32) -> Vec<u8> {
+    if id < 0 || offset < 0 || size <= 0 || size > 1536 { return [] }
+    std.enc.base64_decode_vec(std.bytes.of_str(index_page_data(id)),.Standard) ?? []
+}

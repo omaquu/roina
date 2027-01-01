@@ -46,7 +46,11 @@ pub fn upload_asset(first: i32) -> bool needs { Host } {
 }
 
 priv fn upload_gl(first: i32, bank: Decoded, ends: [i32]) -> bool needs { Host } {
-    if Host.vertex_bank(bank.vertices,bank.indices.len().to_i32()) != 1 { return false }
+    upload_gl_reserved(first,bank,ends,0)
+}
+
+priv fn upload_gl_reserved(first: i32, bank: Decoded, ends: [i32], reserve: i32) -> bool needs { Host } {
+    if Host.vertex_bank(bank.vertices,bank.indices.len().to_i32()+reserve) != 1 { return false }
     let start = 0u64
     for i in 0u64..ends.len() {
         let next = ends[i].to_u64()*3

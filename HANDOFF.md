@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-035 · 2027-01-01** · Continue [dual-target GPU mesh selection](docs/WEBGPU.md) and [Spectrum](docs/EFFECTS.md) on `feature/r-035-blood-effects` until merged. Base develop 67cbd2d includes [#20](https://github.com/omaquu/roina/pull/20) and [#21](https://github.com/omaquu/roina/pull/21). Keep Forge separate. No deployment.
+**R-036 · 2027-01-01** · Continue [Quarry](docs/MESH-PAGES.md) on feature/r-036-blood-pages until merged. Base develop f74d36f includes [#22](https://github.com/omaquu/roina/pull/22). Keep Forge and the public site separate. See [release checks](docs/RELEASE.md).
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -14,18 +14,19 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
-Blood 0.0.28 check and lint passed with 35 Spectrum tests and 19 Prism tests. All 18 module tests passed. Invoked 54 headless effects. An independent Spectrum SDK project built both exports and passed native self-test. Linux llvmpipe and offline Chromium SwiftShader matched 96 frames of Spectrum ticks, draws, uploads and final state. The offline test checked 54 distinct nonblank scene regions, controls, pause and reset. The GL compute and WebGPU checks both matched CPU-selected Prism clusters, indirect arguments and compacted indices over the 96-frame route. Forced OpenGL 3.3 used the CPU path.
+Blood 0.0.28 check and lint, 22 Quarry tests, 19 Prism tests and 15 cooker tests. The Linux software GL and offline Chromium replays matched on 96 frames. Quarry reduced 1,400 triangles to 1,162 coarse. Verified all 347,817 emitted indices and 33 hidden cluster instances, nine loads and one eviction. OCC and REF matched outside the HUD on both browser paths. Missing and corrupt sidecars preserved the complete visible coarse surface.
 
 ## Limitations
 
-GPU selection is opt-in. The imported asset still fits a single resident bank. Automatic LOD, imported page streaming and GPU occlusion are pending. No physical GPU timing or interactive Windows evidence. The 51 new effects are original Blood fields with reusable helpers, including 2D technique previews. They do not reproduce the entire upstream scenes, editor or hardware postprocessing pipeline. The supplemental legacy Three.js Dune menu and subpath runs timed out in the local software browser on this unchanged lab build. Keep their results separate from the Blood clients.
+Two cuts, one paged draw, resident vertices and synchronous bounded reads. Occlusion needs a known opaque XY rectangle. No general Hi-Z or physical GPU timings. See [the contract](docs/MESH-PAGES.md). Windows graphics require a separate interactive test.
 
 ## Rollback
 
-Unset ROINA_GPU and omit ?webgpu for CPU cluster selection. Use the existing Arcana template or leave the fx packs and Host.pixels calls out of other games. Preserve custom project sources and the notice for the original three adapted modules.
+Remove the cover to disable occlusion, omit the GPU options for CPU selection, or choose the resident Prism template without --paged. Preserve the source OBJ.
 
 ## History of SDK work
 
+- **R-035** brought the original 54 [Spectrum effects](docs/EFFECTS.md) and opt-in desktop compute alongside WebGPU. [#22](https://github.com/omaquu/roina/pull/22) merged into develop at f74d36f.
 - **R-034** adds [searchable effect metadata](native/api/effects.json), pure Blood and shader modules for [rim light](native/modules/fresnel/), [dissolve](native/modules/dissolve/) and [portal flow](native/modules/vortex/), plus the [Arcana template](native/samples/arcana/). Keep R-020 next.
 - **R-033** adds the [WebGPU backend](native/modules/meshasset/webgpu/), [device bridge](native/platform/mesh-gpu.js) and [offline readback check](tools/qa-blood-webgpu.mjs). It implements part of R-024. Keep R-020 next.
 - **R-032** adds the [Blood importer](native/modules/meshasset/cook/), [indexed asset module](native/modules/meshasset/asset.blood), [Prism client](native/samples/prism/) and SDK option to create an editable viewer from a model.

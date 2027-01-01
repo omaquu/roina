@@ -32,6 +32,8 @@ The browser runs the compiled Blood game in WebAssembly. A device adapter binds 
 
 Use `./roina new gallery --model model.obj` to create a Prism viewer project. The [import guide](MESH-ASSETS.md) covers supported faces, palette slots, the shared index buffer, cluster visibility and limits. Use `./roina test gallery` to validate the copied model.
 
+Add the --paged option for the [Quarry viewer](MESH-PAGES.md) with an automatically simplified mesh, streamed indices and optional GPU occlusion. Preserve model.rgeo in the native game folder.
+
 ## Start with visual effects
 
 Use `./roina new showcase --template spectrum` followed by `./roina build showcase both` for [54 Blood previews](EFFECTS-CATALOG.md). The [agent guide](EFFECTS.md) covers the field and material APIs. For GPU mesh selection on an imported project, see [native and browser GPU paths](WEBGPU.md).

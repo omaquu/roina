@@ -20,8 +20,11 @@ extern service Host {
     // cluster, eight 32-bit words. GPU API calls use the device owner.
     fn gpu_shaders(render: [u8], compute: [u8]) -> () = "roina_gpu_shaders"
     fn gpu_enabled() -> i32 = "roina_gpu_enabled"
-    fn gpu_bank(first: i32, vertices: [f32], indices: [u32], records: [u32]) -> i32 = "roina_gpu_bank"
-    fn gpu_draw(first: i32, model: [f32], all: i32) -> i32 = "roina_gpu_draw"
+    fn gpu_bank(first: i32, vertices: [f32], indices: [u32], records: [u32], reserve: i32) -> i32 = "roina_gpu_bank"
+    fn gpu_draw(first: i32, model: [f32], mode: i32, planes: [f32]) -> i32 = "roina_gpu_draw"
+    fn detail_page(id: i32, slot: i32, indices: [u16]) -> i32 = "roina_detail_page"
+    fn detail_records(records: [u32]) -> i32 = "roina_detail_records"
+    fn page_read(offset: i32, mut bytes: [u8]) -> i32 = "roina_page_read"
     fn mesh_flags(mut ready: [u8]) -> () = "roina_mesh_flags"
     fn mesh_release(id: i32) -> () = "roina_mesh_release"
     fn begin(frame: [f32]) -> () = "roina_begin"

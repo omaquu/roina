@@ -1,0 +1,8 @@
+namespace roina
+
+priv fn read_detail(id: i32, offset: i32, size: i32) -> Vec<u8> needs { Host } {
+    if id < 0 || offset < 0 || size <= 0 || size > 1536 { return [] }
+    let bytes = Vec.filled<u8>(size.to_u64(),0)
+    if Host.page_read(offset,mut bytes) != 1 { return [] }
+    move bytes
+}

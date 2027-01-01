@@ -450,6 +450,29 @@ int32_t roina_indexed(int32_t id, const uint16_t *data, size_t n) {
     return 1;
 }
 
+#ifdef ROINA_COMPUTE
+int32_t roina_detail_page(int32_t id, int32_t slot, const uint16_t *data, size_t n) {
+    if (slot < 0 || slot >= 8 || id < 0 || id >= 255 || !data || !n || n > GPU_PAGE || n % 3) return 0;
+    size_t offset = (size_t)slot * GPU_PAGE;
+    if (roina_gpu_enabled()) {
+        if (!mesh_gpu.reserve) return 0;
+        uint32_t words[GPU_PAGE];
+        for (size_t i = 0; i < n; ++i) {
+            if (data[i] >= mesh_gpu.vertices) return 0;
+            words[i] = data[i];
+        }
+        return mesh_update(GPU_SOURCE, mesh_gpu.base + offset, words, n);
+    }
+    if (!host.bank || host.capacity != host.used + GPU_RESERVE) return 0;
+    size_t start = host.used + offset;
+    if (host.mesh[id].vao && (!host.mesh[id].indexed || host.mesh[id].offset != start * 2)) return 0;
+    if (!upload_indices(start, data, n)) return 0;
+    index_range(id, start, n);
+    host.paged = 1;
+    return 1;
+}
+#endif
+
 #ifdef ROINA_GEO
 // One contiguous transfer publishes four draws. The first page fixes the
 // correspondence between IDs and offsets, even if it arrives out of order.

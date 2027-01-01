@@ -82,6 +82,8 @@ def source_set(name):
 
 
 def model_options(config):
+    if "meshpages" in config["modules"] and not supports_webgpu(config):
+        raise ValueError("meshpages needs meshasset + pbr and an exclusive vertex bank")
     if "meshasset" not in config["modules"]:
         if "model" in config or "cluster_triangles" in config:
             raise ValueError("Select meshasset to import a model")
@@ -146,7 +148,17 @@ def stage(folder, name, target):
             files.extend(sorted((SRC / "modules/meshasset" / backend).glob("*.blood")))
             filename, limit = model
             data = model_bytes(SRC / "samples" / name / filename)
-            (folder / "cooked-model.blood").write_bytes(cook_model(data, limit))
+            cooked = cook_model(data, limit)
+            if "meshpages" in config["modules"]:
+                files.append(SRC / "modules/meshpages" / backend / "payload.blood")
+                if target == "native":
+                    # Exact bytes emitted by Blood. The executable only references
+                    # the coarse data, bounds, range directory and checksums.
+                    payload = re.search(rb'fn index_data\(\) -> str \{ "([A-Za-z0-9+/=]+)"', cooked)
+                    if not payload:
+                        raise ValueError("Missing full-resolution mesh stream")
+                    (folder / "model.rgeo").write_bytes(base64.b64decode(payload[1], validate=True))
+            (folder / "cooked-model.blood").write_bytes(cooked)
     except ValueError as exc:
         raise SystemExit(f"{name}: {exc}") from exc
     native = target == "native"
@@ -281,6 +293,10 @@ def build(name, target, test, pack=None):
                 shutil.copyfile(fx_notice, dest / "LICENSE-GameDev-AI.txt")
             else:
                 (dest / "LICENSE-GameDev-AI.txt").unlink(missing_ok=True)
+            if "meshpages" in config["modules"]:
+                shutil.copyfile(folder / "model.rgeo", dest / "model.rgeo")
+            else:
+                (dest / "model.rgeo").unlink(missing_ok=True)
             if pack is not None:
                 (dest / "atlas.rsvt").write_bytes(pack)
             if pages is not None:
