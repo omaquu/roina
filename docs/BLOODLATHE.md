@@ -31,7 +31,7 @@ This returns row 8, column 4 and phase 0.5. The caller owns texture loading and 
 
 ## Import limits
 
-- Binary glTF 2.0 with embedded data, one selected scene and at most one skin. Up to 512 rigid TR nodes, 256 joints, 65,535 vertices and 65,536 triangles. Files up to 32 MiB, packed bank up to 8 MiB. Bake matrix transforms and non-unit scale before export.
+- Binary glTF 2.0 with embedded data, one selected scene and at most one skin. Up to 512 rigid TR nodes, 256 joints, 65,535 vertices and 65,536 triangles. Files up to 32 MiB, packed bank up to 8 MiB. Bake matrix transforms and non-unit scale before export. Components within 0.000002 of unit scale are treated as float32 rounding noise.
 - Triangle positions and normals, optional RGB(A), normalized weights, inverse bind matrices and LINEAR translation or rotation channels. No compression, morphs, sparse accessors, animation blending, cloth, hit events or automatic movement from path metadata. The preview respects the Bloodlathe loop flag.
 - Opaque surfaces. Up to six distinct roughness/metallic pairs. Embedded RGB(A)8 PNG base colour is sampled at vertices in linear colour space, with repeat, mirror or clamp. No per-pixel maps, alpha, normal layers or skin scattering. Images share a 16-megapixel budget.
 - To remove the module, remove its calls, asset and manifest fields. The normal PBR, Prism and Quarry paths do not require a GLB.
@@ -46,6 +46,15 @@ python3 tools/test-bloodlathe.py
 mkdir -p checks
 dist-native/shoal/Roina --benchmark > checks/shoal.jsonl
 node tools/qa-blood-dynamics.mjs shoal
+```
+
+For broader manual coverage, use a checkout at the pinned upstream revision from the [agent workflow](LATHE-AGENT.md). The following two projects exercise float32 joint scale roundoff, a 51-joint walking rig and a stationary 65-joint mannequin. The model files remain in your own projects.
+
+```sh
+./roina new scout --lathe "$LATHE/library/parts/animals/fox/fox.glb" --clip Walk
+./roina new mannequin --lathe "$LATHE/library/parts/humanoid/mannequin-m.glb"
+./roina build scout both
+./roina build mannequin both
 ```
 
 [Quaternius Animated Fish](https://quaternius.com/packs/animatedfish.html) is CC0. The sample contains a base64 copy of [fish-finned.glb](https://github.com/Sstobo/bloodlathe/blob/8864552388465d9bc22cf5c5f23a01956e9171c6/library/parts/fish/fish-finned/fish-finned.glb) with 8 joints and 502 triangles. See [notices](../native/notices/Bloodlathe.txt) and the [upstream credits](https://github.com/Sstobo/bloodlathe/blob/8864552388465d9bc22cf5c5f23a01956e9171c6/THIRD-PARTY.md). Check distribution rights for your own imported art.

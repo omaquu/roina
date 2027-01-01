@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-038 · 2027-01-01** · Continue [Bloodlathe](docs/BLOODLATHE.md) on feature/r-038-blood-lathe until merged. Stacked on [#24](https://github.com/omaquu/roina/pull/24) at 79d2b1e. Keep the public site separate.
+**R-038 · 2027-01-01** · Continue [Bloodlathe](docs/BLOODLATHE.md) on feature/r-038-blood-lathe until merged. Based on develop at 96b11ed after [#24](https://github.com/omaquu/roina/pull/24). Keep the public site separate.
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -14,7 +14,7 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
-Blood 0.0.28 check, clean lint, 22 Shoal tests, five asset tests and three authoring adapter tests. Native Linux and offline Chromium matched on 96 frames of the Quaternius swim clip. All eight question schemas ran through the pinned upstream scripts.
+Blood 0.0.28 check, clean lint, 22 Shoal tests, six asset tests and three authoring adapter tests. Native Linux and offline Chromium matched on 96 frames each for the bundled Quaternius swim clip, an upstream walking fox and a stationary mannequin. All eight question schemas ran through the pinned upstream scripts.
 
 ## Limitations
 

@@ -185,7 +185,11 @@ class Asset:
         require(0 < len(nodes) <= 512 and len(self.doc.get("skins", [])) <= 1, "expected ≤512 nodes and one rig")
         parent = {}
         for i, node in enumerate(nodes):
-            require("matrix" not in node and node.get("scale", [1]*3) == [1]*3, "bake scale/matrix to rigid TR")
+            # Joint decomposition in Blender can round mathematical unit
+            # scales by a few float32 ulps. Do not lose genuine scale.
+            scale = vector(node.get("scale", [1]*3), 3)
+            require("matrix" not in node and all(abs(v-1) <= 2e-6 for v in scale),
+                    "bake scale/matrix to rigid TR")
             for child in node.get("children", []):
                 index(nodes, child)
                 require(child not in parent, "two parents for one node")
