@@ -12,6 +12,12 @@ extern service Host {
     // the static prefix, which is sealed when the first page is installed.
     fn index_page(first: i32, offset: i32, indices: [u16]) -> i32 = "roina_index_page"
     fn draw_group(ids: [i32], model: [f32]) -> i32 = "roina_draw_group"
+    // Optional browser-only compute + indirect draw. One record per
+    // cluster, eight 32-bit words. GPU API calls use the device owner.
+    fn gpu_shaders(render: [u8], compute: [u8]) -> () = "roina_gpu_shaders"
+    fn gpu_enabled() -> i32 = "roina_gpu_enabled"
+    fn gpu_bank(first: i32, vertices: [f32], indices: [u32], records: [u32]) -> i32 = "roina_gpu_bank"
+    fn gpu_draw(first: i32, model: [f32], all: i32) -> i32 = "roina_gpu_draw"
     fn mesh_flags(mut ready: [u8]) -> () = "roina_mesh_flags"
     fn mesh_release(id: i32) -> () = "roina_mesh_release"
     fn begin(frame: [f32]) -> () = "roina_begin"

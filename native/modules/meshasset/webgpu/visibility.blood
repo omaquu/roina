@@ -1,0 +1,83 @@
+namespace roina
+
+// The first five output words are WebGPU's DrawIndexedIndirect arguments.
+// Each following word gives the exclusive end of that cluster's output.
+// Hidden clusters have zero length. Keep source order even for coplanar faces.
+priv fn visibility_wgsl() -> str {
+    r#"
+struct Cluster {
+    sphere: vec4f,
+    span: vec4u,
+}
+struct Draw {
+    model: mat4x4f,
+    bypass: u32,
+}
+@group(0) @binding(0) var<uniform> vp: mat4x4f;
+@group(0) @binding(1) var<uniform> draw: Draw;
+@group(0) @binding(2) var<storage, read> clusters: array<Cluster>;
+@group(0) @binding(3) var<storage, read_write> args: array<u32>;
+@group(0) @binding(4) var<storage, read> source: array<u32>;
+@group(0) @binding(5) var<storage, read_write> compact: array<u32>;
+
+fn outside(plane: vec4f, sphere: vec4f, epsilon: f32) -> bool {
+    return dot(plane, vec4f(sphere.xyz, 1.0)) < -sphere.w * length(plane.xyz) - epsilon;
+}
+
+fn visible(s: vec4f) -> bool {
+    // Pull the six WebGPU clip planes back to model space. Include
+    // rounding error even if large terms in the transform cancel out.
+    let m = draw.model;
+    let planes = transpose(vp * m);
+    let extent = abs(s.xyz) + vec3f(s.w);
+    let world = abs(m[0])*extent.x + abs(m[1])*extent.y + abs(m[2])*extent.z + abs(m[3]);
+    let clip = abs(vp[0])*world.x + abs(vp[1])*world.y + abs(vp[2])*world.z + abs(vp[3]);
+    let pad = 0.000004 * (1.0 + dot(clip, vec4f(1.0)));
+    let w = planes[3];
+    return !(outside(w + planes[0], s, pad) || outside(w - planes[0], s, pad) ||
+             outside(w + planes[1], s, pad) || outside(w - planes[1], s, pad) ||
+             outside(planes[2], s, pad) || outside(w - planes[2], s, pad));
+}
+
+var<workgroup> prefix: array<u32, 128>;
+
+@compute @workgroup_size(128)
+fn selectClusters(@builtin(local_invocation_index) i: u32) {
+    var count = 0u;
+    if i < arrayLength(&clusters) {
+        let c = clusters[i];
+        if draw.bypass != 0u || visible(c.sphere) { count = c.span.y; }
+    }
+    prefix[i] = count;
+    workgroupBarrier();
+    for (var stride = 1u; stride < 128u; stride *= 2u) {
+        var add = 0u;
+        if i >= stride { add = prefix[i - stride]; }
+        workgroupBarrier();
+        prefix[i] += add;
+        workgroupBarrier();
+    }
+    if i == 0u {
+        args[0] = prefix[127];
+        args[1] = 1u;
+        args[2] = 0u;
+        args[3] = 0u;
+        args[4] = 0u;
+    }
+    args[5u+i] = prefix[i];
+}
+
+// A second dispatch observes the completed scan, one workgroup per leaf.
+@compute @workgroup_size(64)
+fn gather(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
+    let i = group.x;
+    var start = 0u;
+    if i != 0u { start = args[4u+i]; }
+    let count = args[5u+i] - start;
+    let base = clusters[i].span.x;
+    for (var j = lane; j < count; j += 64u) {
+        compact[start+j] = source[base+j];
+    }
+}
+"#
+}

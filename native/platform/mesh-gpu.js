@@ -1,0 +1,363 @@
+// Included inside createHost only for meshasset + PBR. The device bridge
+// owns buffers and command encoding. Blood supplies both shader programs,
+// cluster layout, draw order and the UI, including the ALL comparison mode.
+let renderSource, computeSource;
+imports.roina_gpu_shaders = (v, nv, c, nc) => {
+  renderSource = text(v, nv);
+  computeSource = text(c, nc);
+};
+imports.roina_gpu_enabled = () => Number(!!gpu);
+imports.roina_gpu_bank = (...args) => gpu?.bank(...args) ?? 0;
+imports.roina_gpu_draw = (...args) => gpu?.indirect(...args) ?? 0;
+
+// Wasm links imports before async device preparation. Preserve the existing
+// fallback functions and never request two context types on the same canvas.
+for (const name of [
+  "open",
+  "mesh",
+  "mesh_release",
+  "mesh_flags",
+  "begin",
+  "draw",
+  "present",
+  "profile_begin",
+  "vertex_bank",
+  "indexed",
+  "draw_group",
+]) {
+  const key = "roina_" + name;
+  const fallback = imports[key];
+  imports[key] = (...args) => (gpu ? gpu[name](...args) : fallback(...args));
+}
+
+prepareGPU = async (exports) => {
+  const requested = new URLSearchParams(location.search).has("webgpu");
+  const tools = document.getElementById("tools");
+  let link = document.getElementById("renderer");
+  if (!link) {
+    link = document.createElement("a");
+    link.id = "renderer";
+    tools.append(link);
+  }
+  const params = new URLSearchParams(location.search);
+  if (requested) params.delete("webgpu");
+  else params.set("webgpu", "1");
+  link.href = "?" + params;
+  link.textContent = requested ? "WebGPU active · Use WebGL 2" : "Try WebGPU";
+  document.body.dataset.renderer = "webgl2";
+  if (!requested) return;
+  let device, context;
+  try {
+    const adapter = await navigator.gpu?.requestAdapter();
+    if (!adapter) throw Error("No WebGPU adapter");
+    device = await adapter.requestDevice();
+    if (!memory) {
+      device.destroy();
+      return;
+    }
+    exports.roina_gpu_prepare();
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    const render = device.createShaderModule({ code: renderSource });
+    const compute = device.createShaderModule({ code: computeSource });
+    const [pipeline, select, gather] = await Promise.all([
+      device.createRenderPipelineAsync({
+        layout: "auto",
+        vertex: {
+          module: render,
+          entryPoint: "vs",
+          buffers: [
+            {
+              arrayStride: 40,
+              attributes: [
+                { shaderLocation: 0, offset: 0, format: "float32x3" },
+                { shaderLocation: 1, offset: 12, format: "float32x3" },
+                { shaderLocation: 2, offset: 24, format: "float32x4" },
+              ],
+            },
+          ],
+        },
+        fragment: { module: render, entryPoint: "fs", targets: [{ format }] },
+        depthStencil: {
+          format: "depth24plus",
+          depthWriteEnabled: true,
+          depthCompare: "less-equal",
+        },
+      }),
+      ...["selectClusters", "gather"].map((entryPoint) =>
+        device.createComputePipelineAsync({
+          layout: "auto",
+          compute: { module: compute, entryPoint },
+        }),
+      ),
+    ]);
+    if (!memory) {
+      device.destroy();
+      return;
+    }
+    context = canvas.getContext("webgpu");
+    if (!context) throw Error("WebGPU canvas unavailable");
+    context.configure({ device, format, alphaMode: "opaque" });
+    gpu = meshDevice(device, context, pipeline, select, gather);
+    document.body.dataset.renderer = "webgpu";
+    for (const a of tools.querySelectorAll("a:not(#renderer)")) {
+      const url = new URL(a.href);
+      url.searchParams.set("webgpu", "1");
+      a.href = url.href;
+    }
+  } catch (error) {
+    device?.destroy();
+    if (context && memory) canvas = freshCanvas();
+    console.warn("WebGPU unavailable. Using WebGL 2.", error.message);
+    link.textContent = "WebGPU unavailable · WebGL 2 active";
+  }
+};
+
+function meshDevice(device, context, pipeline, select, gather) {
+  const U = GPUBufferUsage;
+  const buffer = (size, usage, label) =>
+    device.createBuffer({ size, usage, label });
+  const uniform = (size) => buffer(size, U.UNIFORM | U.COPY_DST);
+  const frameData = uniform(192);
+  // Reserve space beyond a full 256-command Queue for assets and overlays.
+  const slotCount = 512;
+  const transforms = uniform(slotCount * 256);
+  const slots = [];
+  const bypass = [new Uint32Array([0]), new Uint32Array([1])];
+  // A HUD update or mesh release may follow a reference to the old
+  // buffer in this frame. Retire only after command submission.
+  const retired = [];
+  let depth, encoder, pass, target, cursor, clear;
+  let asset,
+    closed = false,
+    fault;
+  device.lost.then((info) => {
+    if (!closed)
+      fault = "WebGPU device lost. Restart or use WebGL 2. " + info.message;
+  });
+  device.addEventListener("uncapturederror", (event) => {
+    if (!closed) fault = event.error.message;
+  });
+  function upload(array, usage, label) {
+    const result = buffer(array.byteLength, usage | U.COPY_DST, label);
+    device.queue.writeBuffer(result, 0, array);
+    if (stats) stats[0] += array.byteLength;
+    return result;
+  }
+  function bind(pipe, entries) {
+    return device.createBindGroup({
+      layout: pipe.getBindGroupLayout(0),
+      entries: entries.map(([binding, buffer, offset = 0, size]) => ({
+        binding,
+        resource: { buffer, offset, size },
+      })),
+    });
+  }
+  // queue.writeBuffer is ordered before the whole submission. Each draw
+  // must retain a separate matrix until that command buffer has executed.
+  function transformSlot(ptr, n) {
+    if (!encoder || n !== 16 || cursor >= slotCount)
+      throw Error("Invalid WebGPU draw");
+    const i = cursor++;
+    const offset = i * 256;
+    device.queue.writeBuffer(
+      transforms,
+      offset,
+      new Float32Array(memory.buffer, ptr >>> 0, 16),
+    );
+    return (slots[i] ??= {
+      offset,
+      render: bind(pipeline, [
+        [0, frameData],
+        [1, transforms, offset, 64],
+      ]),
+    });
+  }
+  function endPass() {
+    pass?.end();
+    pass = null;
+  }
+  function renderPass() {
+    if (!pass) {
+      const loadOp = clear ? "clear" : "load";
+      pass = encoder.beginRenderPass({
+        colorAttachments: [
+          { view: target, loadOp, storeOp: "store", clearValue: [0, 0, 0, 1] },
+        ],
+        depthStencilAttachment: {
+          view: depth.createView(),
+          depthLoadOp: loadOp,
+          depthStoreOp: "store",
+          depthClearValue: 1,
+        },
+      });
+      pass.setPipeline(pipeline);
+      clear = false;
+    }
+    return pass;
+  }
+  function releaseMesh(id) {
+    const mesh = meshes.get(id);
+    if (!mesh) return;
+    if (encoder) retired.push(mesh.buffer);
+    else mesh.buffer.destroy();
+    meshes.delete(id);
+  }
+  function reserved(id) {
+    return asset && id >= asset.first && id < asset.first + asset.count;
+  }
+  return {
+    open() {
+      resize();
+      listen();
+      return 1;
+    },
+    profile_begin() {
+      stats = [0, 0, 0, -1, -1, 0, 0, 0, 0, 0, 0];
+    },
+    mesh(id, ptr, n) {
+      if (id < 0 || id >= 256 || reserved(id) || n <= 0 || n % 30) return 0;
+      const start = stats && performance.now();
+      releaseMesh(id);
+      const vertices = new Float32Array(memory.buffer, ptr >>> 0, n);
+      meshes.set(id, {
+        buffer: upload(vertices, U.VERTEX, "mesh"),
+        count: n / 10,
+      });
+      if (stats) stats[1] += (performance.now() - start) / 1000;
+      return 1;
+    },
+    mesh_release: releaseMesh,
+    mesh_flags(ptr, n) {
+      if (n < 0 || n > 256) return;
+      const ready = new Uint8Array(memory.buffer, ptr >>> 0, n);
+      for (let i = 0; i < n; i++)
+        ready[i] = Number(meshes.has(i) || !!reserved(i));
+    },
+    // The device bank is exclusively reserved for the clustered asset.
+    vertex_bank: () => 0,
+    indexed: () => 0,
+    draw_group: () => 0,
+    bank(first, v, nv, idx, ni, records, nr) {
+      const count = nr / 8;
+      if (
+        asset ||
+        first < 0 ||
+        count < 1 ||
+        nr % 8 ||
+        count > 128 ||
+        first + count > 255 ||
+        nv < 30 ||
+        nv % 10 ||
+        nv > 491520 ||
+        ni < 3 ||
+        ni % 3 ||
+        ni > 49152
+      )
+        return 0;
+      for (let i = first; i < first + count; i++) if (meshes.has(i)) return 0;
+      const start = stats && performance.now();
+      asset = {
+        first,
+        count,
+        vertex: upload(
+          new Float32Array(memory.buffer, v >>> 0, nv),
+          U.VERTEX,
+          "asset",
+        ),
+        source: upload(
+          new Uint32Array(memory.buffer, idx >>> 0, ni),
+          U.STORAGE,
+          "indices",
+        ),
+        clusters: upload(
+          new Uint32Array(memory.buffer, records >>> 0, nr),
+          U.STORAGE,
+          "clusters",
+        ),
+        args: buffer(
+          (5 + 128) * 4,
+          U.STORAGE | U.INDIRECT,
+          "cluster arguments",
+        ),
+        output: buffer(ni * 4, U.STORAGE | U.INDEX, "visible indices"),
+      };
+      asset.copy = bind(gather, [
+        [2, asset.clusters],
+        [3, asset.args],
+        [4, asset.source],
+        [5, asset.output],
+      ]);
+      if (stats) stats[1] += (performance.now() - start) / 1000;
+      return 1;
+    },
+    begin(ptr, n) {
+      if (fault) throw Error(fault);
+      if (n !== 48) throw Error("Invalid WebGPU frame");
+      device.queue.writeBuffer(
+        frameData,
+        0,
+        new Float32Array(memory.buffer, ptr >>> 0, n),
+      );
+      target = context.getCurrentTexture().createView();
+      if (depth?.width !== canvas.width || depth?.height !== canvas.height) {
+        depth?.destroy();
+        depth = device.createTexture({
+          size: [canvas.width, canvas.height],
+          format: "depth24plus",
+          usage: GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+      }
+      encoder = device.createCommandEncoder();
+      cursor = 0;
+      clear = true;
+    },
+    draw(id, ptr, n) {
+      const mesh = meshes.get(id);
+      if (!mesh) return;
+      const slot = transformSlot(ptr, n);
+      renderPass().setBindGroup(0, slot.render);
+      pass.setVertexBuffer(0, mesh.buffer);
+      pass.draw(mesh.count);
+      if (stats) stats[2]++;
+    },
+    indirect(first, ptr, n, all) {
+      if (!asset || asset.first !== first) return 0;
+      const slot = transformSlot(ptr, n);
+      device.queue.writeBuffer(transforms, slot.offset + 64, bypass[all]);
+      slot.select ??= bind(select, [
+        [0, frameData],
+        [1, transforms, slot.offset, 80],
+        [2, asset.clusters],
+        [3, asset.args],
+      ]);
+      endPass();
+      const compute = encoder.beginComputePass();
+      compute.setPipeline(select);
+      compute.setBindGroup(0, slot.select);
+      compute.dispatchWorkgroups(1);
+      compute.setPipeline(gather);
+      compute.setBindGroup(0, asset.copy);
+      compute.dispatchWorkgroups(asset.count);
+      compute.end();
+      renderPass().setBindGroup(0, slot.render);
+      pass.setVertexBuffer(0, asset.vertex);
+      pass.setIndexBuffer(asset.output, "uint32");
+      pass.drawIndexedIndirect(asset.args, 0);
+      if (stats) stats[2]++;
+      return 1;
+    },
+    present() {
+      if (clear) renderPass();
+      endPass();
+      device.queue.submit([encoder.finish()]);
+      encoder = target = null;
+      while (retired.length) retired.pop().destroy();
+    },
+    close() {
+      closed = true;
+      meshes.clear();
+      context.unconfigure();
+      device.destroy();
+    },
+  };
+}

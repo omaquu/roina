@@ -136,6 +136,7 @@ jobs:
           node tools/qa-blood.mjs
           node tools/qa-blood-sdk.mjs
           node tools/qa-blood-mesh.mjs
+          node tools/qa-blood-webgpu.mjs
           node tools/qa-water.mjs
           node tools/qa-blood-svt.mjs
           node tools/qa-blood-atlas.mjs
@@ -152,6 +153,7 @@ jobs:
         with:
           name: roina-profiles
           path: |
+            checks/prism-webgpu.png
             checks/prism.png
             checks/prism.jsonl
             checks/relay.png

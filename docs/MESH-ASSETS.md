@@ -13,6 +13,8 @@ On Windows use `./roina.cmd` with the same arguments. Creating the project copie
 
 For a ready-made example run `./roina run prism`. A/D orbits, W/S changes the lens, P pauses, R resets. C cycles **CULL** (test each cluster against the camera), **ALL** (same view with everything submitted) and **HIGH** (elevated camera). Zoom in to see savings in the profiler. The HUD shows the total number of clusters.
 
+In the HTML export press Esc and choose [Try WebGPU](WEBGPU.md) to move cluster culling and index compaction onto the GPU. Use WebGL 2 for the default reference.
+
 ## Asset contract
 
 The [Prism manifest](../native/samples/prism/game.json) selects API 2, pbr, hud and meshasset. The model field is a filename in the project directory with an ASCII letter, digit, underscore or hyphen stem and an .obj extension. No links. The optional cluster_triangles field accepts integers 1–256 and defaults to 128. Prism uses 16 to exercise visibility on a small object. Increase it if the model would exceed 128 clusters.
@@ -33,8 +35,8 @@ Triangulate curved or concave polygons before export. Recenter before export. Fo
 1. The SDK builds a temporary native [Blood tool](../native/modules/meshasset/cook/pack.blood) with the pinned compiler. Its entry point supplies the filesystem. [Parsing](../native/modules/meshasset/cook/obj.blood), [partitioning](../native/modules/meshasset/cook/partition.blood) and packing are pure. Each split uses the widest centroid axis. Every triangle belongs to exactly one balanced leaf, with a sphere enclosing its corners.
 2. Identical position, normal, colour and material records share an index. The generated module holds little-endian ten-float vertices and 16-bit indices in base64, exclusive triangle ends, local spheres and a whole-model sphere. Both targets share the same data in one build. Source filenames and user strings stay out of generated Blood.
 3. In setup call [upload_asset(first)](../native/modules/meshasset/asset.blood) once on the render thread. Abort setup on failure. Reserve asset_clusters() consecutive free IDs from first through at most 254. The device owns one shared indexed bank until shutdown. Do not combine with another bank owner such as Atlas. Regular meshes and the HUD can coexist.
-4. After submit, call draw_asset(first, camera, model, all, work.enabled) with the same camera and a column-major affine transform. Use the same first ID for every instance. For PBR use rotation, translation and uniform positive scale. The CPU transforms the bounds, tests the frustum and passes visible IDs to the existing indexed group draw. WebGL 2 falls back to separate draws without WEBGL_multi_draw. The asset trace reports selected IDs, submitted triangles and full reference cost.
-5. The entire asset stays resident at full detail. This is separate from [Relay's authored LOD pages](GAME-SDK.md#virtual-mesh-pages). There is no automatic simplification, occlusion pass, animation, GPU visibility selection or texture-map import here. To opt out, omit --model when creating a game or remove the module, both model fields and its calls.
+4. After submit, call draw_asset(first, camera, model, all, work.enabled) with the same camera and a column-major affine transform. Use the same first ID for every instance. For PBR use rotation, translation and uniform positive scale. On desktop and WebGL 2 the CPU transforms the bounds, tests the frustum and passes visible IDs to the existing indexed group draw. WebGL 2 falls back to separate draws without WEBGL_multi_draw. The asset trace reports selected IDs, submitted triangles and full reference cost.
+5. The entire asset stays resident at full detail. This is separate from [Relay's authored LOD pages](GAME-SDK.md#virtual-mesh-pages). There is no automatic simplification, occlusion pass, animation or texture-map import here. To opt out, omit --model when creating a game or remove the module, both model fields and its calls.
 
 ## Reproduce
 
