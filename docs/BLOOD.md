@@ -25,7 +25,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 
 | Sample | What to exercise |
 |---|---|
-| [atlas-ridge](ATLAS.md#ridge-pass) · Ridge Pass | W/S along the shore, A/D to turn in low view. Press C for high, map and low views. Tests terrain occlusion with the same packs as Atlas. |
+| [atlas-ridge](ATLAS.md#ridge-pass) · Ridge Pass | W/S along the shore, A/D to turn in low view. Press C for high, map and low views. Tests [adaptive terrain occlusion](ATLAS.md#adaptive-occlusion) with the same packs as Atlas. |
 | [atlas](../native/samples/atlas/game.json) · Glacial Reach | Pan with WASD, switch camera with C and watch visible UDIM pages enter the 48-slot cache. |
 | [sand](../native/samples/sand/game.json) · Sand Hopper | W hops, S slides backwards and A/D turn. Inspect the depressions, rims and settling on a 65×65 bed. C cycles overview, detail and overhead. This uses the same [sand kernel](../engine/sand/sand.blood) as the earlier Dune experiment. |
 | [sund](../native/samples/sund/game.json) · Sund Passage | W/S forward and reverse, A/D steering. Sail through five gates toward negative Z. It exercises three travelling waves, normals, floating transforms and hull collision. |
@@ -37,6 +37,7 @@ All accept arrow keys, C for view or help, P or Space for pause, R for reset and
 ## Call a module from an agent
 
 ```sh
+python3 tools/modules.py call adaptive '{"patch":118,"frames":8}'
 python3 tools/modules.py call occlusion '{"patch":118,"eye_y":1.9}'
 python3 tools/modules.py call occlusion '{"patch":118,"eye_y":33}'
 python3 tools/modules.py call clusterpages '{"resident_mask":3,"wanted_mask":14,"priority":0}'
@@ -50,7 +51,7 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 python3 tools/modules.py call audio '{"kind":0,"gain":0.5,"pan":-1}'
 ```
 
-The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the nine headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
+The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the ten headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
 
 The clusterpages probe uses a bit for each of the 32 sibling groups. A mask can contain up to 16 groups. The example starts with groups 0 and 1 resident and requests groups 1, 2 and 3. It retains group 1 and schedules 2 and 3 in one upload frame (24,576 bytes). Priority chooses the first group to consider, wrapping after 31. The estimate excludes read latency.
 
@@ -115,6 +116,8 @@ node tools/qa-blood-workers.mjs
 node tools/qa-water.mjs
 node tools/qa-audio.mjs
 python3 tools/blood.py build atlas-static both
+python3 tools/qa-blood-occlusion.py
+python3 tools/blood.py build atlas-ridge-full both
 python3 tools/blood.py build atlas-ridge-control both
 python3 tools/blood.py build atlas-reference both
 BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py

@@ -17,7 +17,8 @@ SRC = ROOT / "native"
 HOST = SRC / "platform"
 NOTICE = ROOT / "engine/voxel/LICENSE-Blood"
 VERSION = "0.0.28"
-RIDGE = ("atlas-ridge", "atlas-ridge-control")
+# 0 = frustum only, 1 = every patch, 2 = adaptive
+RIDGE = {"atlas-ridge-control": 0, "atlas-ridge-full": 1, "atlas-ridge": 2}
 ATLAS = ("atlas", "atlas-static", "atlas-reference", *RIDGE)
 PORTABLE = {"voxel": "faces", "pacing": "pacing", "sight": "sight", "descent": "descent",
             "sand": "sand", "anime": "anime"}
@@ -41,7 +42,7 @@ def source_set(name):
         if not {"clusterlod", "clusterpages", "vtlive"} <= set(config["modules"]):
             raise SystemExit("The ridge comparison needs the streamed Atlas hierarchy")
         config["title"] = "Atlas · Ridge Pass"
-        if name == "atlas-ridge" and "occlusion" not in config["modules"]:
+        if RIDGE[name] and "occlusion" not in config["modules"]:
             config["modules"].append("occlusion")
     if name == "atlas-reference":
         config["modules"] = [m for m in config["modules"] if m != "clusterlod"]
@@ -70,7 +71,7 @@ def source_set(name):
         views = sample / "views"
         files.append(views / ("ridge.blood" if name in RIDGE else "survey.blood"))
         if name in RIDGE:
-            files.append(views / ("active.blood" if name == "atlas-ridge" else "control.blood"))
+            files.append(views / ("active.blood" if RIDGE[name] else "control.blood"))
         variant = "reference"
         if "clusterlod" in config["modules"]:
             files.append(sample / "geometry/detail.blood")
@@ -108,8 +109,11 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
+    if name in RIDGE:
+        (folder / "ridge-mode.blood").write_text(
+            f"namespace roina\n\npriv const RIDGE_MODE: i32 = {RIDGE[name]}\n", encoding="utf-8")
     if name in ATLAS and "clusterlod" in config["modules"]:
-        patterns, pages = cook_grid(folder if name == "atlas-ridge" else None)
+        patterns, pages = cook_grid(folder if RIDGE.get(name) else None)
         (folder / "atlas-patterns.blood").write_bytes(patterns)
         if "clusterpages" in config["modules"]:
             if len(pages) != 32 * 12288:

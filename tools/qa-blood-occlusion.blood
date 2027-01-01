@@ -1,0 +1,86 @@
+namespace workload
+
+// Independent local terrain cells. The centre ridge is a continuous line
+// through 33 seeded heights. The other X sections lie at sea level.
+priv fn ridge(mut rng: std.rand.Rng) -> [u16;2080] {
+    let sections: [u16;2080] = [0;2080]
+    let left = rng.range_i32(55,100).to_u16()
+    for strip in 0u64..32 {
+        let right = rng.range_i32(55,100).to_u16()
+        sections[32*32+strip] = std.num.min(left,right) | (std.num.max(left,right)<<8)
+        left = right
+    }
+    sections
+}
+
+// Sixteen rows of boxes on both sides of the ridge. A camera jump from
+// one bank to the other reverses which IDs must be kept.
+priv fn patch(id: i32) -> [f64;6] {
+    let x = (id%16*6-48).to_f64()+(if id%16 < 8 { -8.0 } else { 8.0 })
+    let z = (id/16*4-32).to_f64()
+    [x,0.0,z,x+6.0,3.0,z+4.0]
+}
+
+test "adaptive workload retains every visible patch across independent terrain cells" {
+    let candidates = 0i32
+    let tests = 0i32
+    let reused = 0i32
+    let culled = 0i32
+    let cooldown = 0i32
+    let elevated = 0i32
+    for seed in 0u64..64 {
+        let rng = std.rand.seeded(19000+seed)
+        let state = occlusion.History {}
+        let sections = ridge(mut rng)
+        let eye = rng.range_f64(14.0,26.0)
+        let z = rng.range_f64(-10.0,10.0)
+        let step = rng.range_f64(0.1,0.8)
+        for frame in 1i32..25 {
+            // Change the field under a stationary eye. Then move slowly
+            // over flat ground until the policy suspends testing.
+            if frame == 9 { sections = [0;2080] }
+            if frame == 16 { sections = ridge(mut rng) }
+            let revision = if frame < 9 { 1i32 } else if frame < 16 { 2 } else { 3 }
+            let high = frame >= 19 && frame <= 22
+            let x = if frame < 7 { -eye } else { eye }
+            let y = if high { 33.0 } else { 2.0 }
+            if (frame >= 4 && frame <= 6) || (frame >= 10 && frame < 16) { z += step }
+            let camera: [f64;10] = [x,y,z,0.0,2.0,z,0.43,1.77,0.2,400.0]
+            occlusion.begin(mut state,camera,frame,revision)
+            let count = if frame == 17 { 0i32 } else { 256 }
+            let hidden = 0i32
+            // Visit each ID exactly once, in a different order each frame.
+            let offset = rng.range_i32(0,256)
+            for i in 0i32..count {
+                let id = (i*37+offset)%256
+                let box = patch(id)
+                let full = occlusion.hidden(camera,sections,box)
+                let adaptive = occlusion.classify(mut state,id,sections,box)
+                assert !adaptive || full
+                if state.reason == 0 { assert adaptive == full }
+                if adaptive { hidden += 1 }
+            }
+            occlusion.finish(mut state,hidden)
+            if frame == 2 { assert state.reused == count && hidden >= 100 }
+            if frame == 7 || frame == 16 || frame == 23 {
+                assert state.reused == 0 && hidden >= 100
+            }
+            if revision == 2 || high { assert hidden == 0 }
+            if frame == 9 { assert state.reused == 0 }
+            if high || count == 0 { assert state.tests == 0 && state.reused == 0 }
+            if state.reason == 2 { cooldown += count }
+            if high { elevated += count }
+            candidates += count
+            tests += state.tests
+            reused += state.reused
+            culled += hidden
+        }
+    }
+    assert cooldown > 0 && reused > 0 && tests > 0
+    assert tests+reused+cooldown+elevated == candidates
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("CPU visibility across 64 cells with 256 boxes each and 24 frames per cell\n")?
+        std.sys.Stdio.write_out("full=$candidates adaptive=$tests avoided=${candidates-tests}\n")?
+        std.sys.Stdio.write_out("reused=$reused cooldown=$cooldown high=$elevated hidden=$culled\n")?
+    }
+}

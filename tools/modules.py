@@ -21,16 +21,32 @@ def number(default, low, high, description, kind="number"):
 
 
 # The field order here is also the argument and result order of each wrapper.
+ATLAS_INPUTS = {
+    "eye_x": number(3, -64, 64, "Eye X in metres"),
+    "eye_y": number(1.9, 0, 10000, "Eye height above sea level in metres"),
+    "eye_z": number(5, -32, 32, "Eye Z in metres"),
+    "patch": number(118, 0, 167, "Row-major patch ID, levels start at 0, 8 and 40", "integer"),
+}
 MODULES = {
+    "adaptive": {
+        "source": "native/modules/occlusion/adaptive.blood",
+        "description": "Follow one Atlas patch along a linear camera path with fresh occlusion history.",
+        "inputs": {
+            **ATLAS_INPUTS,
+            "frames": number(8, 1, 96, "Frames including the initial eye position", "integer"),
+            "step_z": number(0, -64, 64, "Metres per frame along Z. Entire path must stay in [-32,32]."),
+        },
+        "outputs": {
+            "tests": "Frames with a fresh occlusion test",
+            "reused": "Frames reusing an exact camera match",
+            "skipped": "Frames bypassed by the height or cooldown policy",
+            "hidden_frames": "Frames with proven occlusion, including cache hits",
+        },
+    },
     "occlusion": {
         "source": "native/modules/occlusion/horizon.blood",
         "description": "Probe one Atlas terrain patch for occlusion, independent of frustum and LOD selection.",
-        "inputs": {
-            "eye_x": number(3, -64, 64, "Eye X in metres"),
-            "eye_y": number(1.9, 0, 10000, "Eye height above sea level in metres"),
-            "eye_z": number(5, -32, 32, "Eye Z in metres"),
-            "patch": number(118, 0, 167, "Row-major patch ID, levels start at 0, 8 and 40", "integer"),
-        },
+        "inputs": ATLAS_INPUTS,
         "outputs": {
             "hidden": "1 for proven occlusion, 0 to keep the patch",
             "saved_triangles": "Potential triangles saved per terrain pass if selected",
@@ -176,7 +192,10 @@ def stage(folder, name):
     else:
         source = blood.ROOT / MODULES[name]["source"]
         shutil.copyfile(source, folder / source.name)
-    if name == "occlusion":
+    if name in ("occlusion", "adaptive"):
+        shutil.copyfile(API / "atlas-box.blood", folder / "atlas-box.blood")
+        if name == "adaptive":
+            shutil.copyfile(blood.SRC / "modules/occlusion/horizon.blood", folder / "horizon.blood")
         patterns, _ = blood.cook_grid(folder)
         (folder / "atlas-patterns.blood").write_bytes(patterns)
     if name == "clusterlod":
@@ -206,6 +225,10 @@ def arguments(name, payload):
         if "max_set_bits" in spec and value.bit_count() > spec["max_set_bits"]:
             raise ValueError(f"Expected at most {spec['max_set_bits']} set bits in {field}")
         values.append(value)
+    if name == "adaptive":
+        _, _, z, _, frames, step = values
+        if not -32 <= z + (frames - 1) * step <= 32:
+            raise ValueError("The camera path must stay in [-32,32] along Z")
     return values
 
 

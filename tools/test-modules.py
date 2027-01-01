@@ -34,7 +34,7 @@ class HeadlessModules(unittest.TestCase):
         catalog = json.loads(run.stdout)
         # Stateless spatial queries have their own source isolation checks.
         for name, kernel in (("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
-                             ("clusterpages", "pool"), ("occlusion", "horizon")):
+                             ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
             with tempfile.TemporaryDirectory() as directory:
@@ -49,8 +49,11 @@ class HeadlessModules(unittest.TestCase):
                     files.add("indices.blood")
                     self.assertEqual((dest / "indices.blood").read_bytes(),
                                      (blood.SRC / "modules/clusterpages/indices.blood").read_bytes())
-                if name == "occlusion":
-                    files.update({"atlas-patterns.blood", "atlas-sections.blood"})
+                if name in ("occlusion", "adaptive"):
+                    files.update({"atlas-patterns.blood", "atlas-sections.blood", "atlas-box.blood",
+                                  "horizon.blood"})
+                    self.assertEqual((dest / "horizon.blood").read_bytes(),
+                                     (blood.SRC / "modules/occlusion/horizon.blood").read_bytes())
                 self.assertEqual({p.name for p in dest.iterdir()}, files)
                 self.assertEqual((dest / (kernel + ".blood")).read_bytes(),
                                  (blood.ROOT / spec["source"]).read_bytes())
@@ -95,6 +98,19 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("occlusion", patch=7), dict(hidden=0, saved_triangles=0, size_m=32))
         self.assertEqual(self.invoke("occlusion", eye_y=33), dict(hidden=0, saved_triangles=0, size_m=8))
 
+    def test_adaptive_stationary_and_high_pass(self):
+        self.assertEqual(self.invoke("adaptive"), dict(tests=1, reused=7, skipped=0, hidden_frames=8))
+        self.assertEqual(self.invoke("adaptive", eye_y=33, frames=96, eye_z=-32, step_z=0.5),
+                         dict(tests=0, reused=0, skipped=96, hidden_frames=0))
+
+    def test_adaptive_movement_and_cooldown(self):
+        # Patch 2 spans the eye's X coordinate. Three unproductive tests
+        # trigger a four-frame break. A large jump always retests.
+        self.assertEqual(self.invoke("adaptive", patch=2, step_z=0.25),
+                         dict(tests=4, reused=0, skipped=4, hidden_frames=0))
+        self.assertEqual(self.invoke("adaptive", patch=2, step_z=-2),
+                         dict(tests=8, reused=0, skipped=0, hidden_frames=0))
+
     def test_clusterpages_priorities_and_limits(self):
         self.assertEqual(self.invoke("clusterpages"),
                          dict(missing=2, retained=1, first=2, second=3, minimum_frames=1, bytes=24576))
@@ -137,6 +153,10 @@ class HeadlessModules(unittest.TestCase):
                 ("occlusion", {"eye_x": -65}), ("occlusion", {"eye_y": math.nan}),
                 ("occlusion", {"eye_z": 33}), ("occlusion", {"patch": -1}),
                 ("occlusion", {"patch": 168}), ("occlusion", {"patch": 7.5}),
+                ("adaptive", {"patch": 168}), ("adaptive", {"frames": 0}),
+                ("adaptive", {"frames": 97}), ("adaptive", {"frames": 3.5}),
+                ("adaptive", {"step_z": math.inf}), ("adaptive", {"step_z": 4}),
+                ("adaptive", {"eye_z": -32, "step_z": -0.01}),
                 ("stream", {"previous_z": -2048}), ("stream", {"previous_x": 2048}),
                 ("stream", {"x": -2048}), ("stream", {"z": 1.5}),
                 ("stream", {"uploads": 0}), ("stream", {"uploads": True}),

@@ -12,7 +12,7 @@ For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describ
 
 ## Blood engine roadmap
 
-R-011 adds [frame traces and deterministic replay](PROFILER.md) and the first repeated parallel terrain job. R-012 adds [bounded live streaming](BLOOD-STREAMING.md) and GPU resource eviction. Remaining milestones follow. Compare the same recorded inputs, device, resolution, quality and build flags. Publish raw timings and correctness results together.
+R-011 adds [frame traces and deterministic replay](PROFILER.md) and the first repeated parallel terrain job. R-012 adds [bounded live streaming](BLOOD-STREAMING.md) and GPU resource eviction. After R-019, prioritize measured worker sizing (R-020), crowd simulation and queries (R-021), then a procedural world with a bounded moving window (R-022). The proposed rendering sequence is hierarchical depth (R-023), GPU submission (R-024) and virtualized mesh clusters (R-025). Physics, materials and lighting, animation, scene editing and packaging follow as R-026 through R-030. These are planned milestones. The table below lists acceptance examples across those systems. Compare the same recorded inputs, device, resolution, quality and build flags. Publish raw timings and correctness results together.
 
 | Priority | Deliverable | Acceptance example |
 |---|---|---|
@@ -26,6 +26,8 @@ R-011 adds [frame traces and deterministic replay](PROFILER.md) and the first re
 A possible 60 Hz target is 16.67 ms per presented frame on a named reference machine. Collect actual p95 and p99 results before setting a performance gate. A startup geometry digest or software-rendered screenshot is insufficient for a frame rate claim.
 
 ## Spatial module contracts
+
+[R-019](ATLAS.md#adaptive-occlusion) adds bounded per-scene visibility history. Keep one history per immutable height field. Use stable logical box IDs and advance the revision on any terrain or bound change. A cache miss or bypass never suppresses a draw without a current proof. A prior proof for the same view may move a hidden parent's page behind other groups without changing membership. All policy decisions are deterministic and independent of profiler clocks.
 
 [R-018](ATLAS.md#ridge-pass) adds a pure Blood test for occlusion by opaque, continuous terrain. A client supplies the current camera, bounds on the terrain along cross sections and a target box. The optional Ridge Pass client filters the ready terrain list before translating logical IDs to GPU slots. Both colour and virtual texture feedback use the result. The ordinary Atlas client keeps its original cameras and frustum selection.
 
