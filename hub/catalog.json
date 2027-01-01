@@ -140,6 +140,23 @@
     ]
   },
   {
+    "id": "yieldway",
+    "category": "npc",
+    "title": "Yieldway",
+    "fi": "Seuraa 20 kuriiria, jotka väistävät toisiaan torilla.",
+    "en": "Follow 20 couriers as they weave past each other in the square.",
+    "controlsFi": "Pidä S pohjassa lähdössä, niin kultainen kuriiri kiertää pohjoisen kautta. C vaihtaa kameraa.",
+    "controlsEn": "Hold S at departure to send the gold courier north. C switches cameras.",
+    "modules": [
+      "hud",
+      "pbr",
+      "couriers",
+      "navmesh",
+      "spatial",
+      "avoidance"
+    ]
+  },
+  {
     "id": "atlas",
     "category": "world",
     "title": "Atlas",
@@ -319,6 +336,27 @@
     "parent": "patrol"
   },
   {
+    "id": "frontier-partition",
+    "category": "world",
+    "title": "Outposts",
+    "fi": "Palaa retkeltä ja tarkista, miten vartijat etenivät poissa ollessasi.",
+    "en": "Return from a trip to see where the outpost patrols moved while you were away.",
+    "controlsFi": "Liiku WASD-näppäimillä. A+D vie kauas, uusi painallus tuo takaisin. Seuraa oikean reunan ruudukkoa.",
+    "controlsEn": "Move with WASD. Press A+D to warp away, release and repeat to return. Watch the grid on the right.",
+    "modules": [
+      "world",
+      "spatial",
+      "population",
+      "jobs",
+      "streaming",
+      "region",
+      "hud",
+      "pbr",
+      "lighting",
+      "partition"
+    ]
+  },
+  {
     "id": "prism",
     "category": "graphics",
     "title": "Prism",
@@ -429,5 +467,38 @@
       "hiz"
     ],
     "parent": "quarry"
+  },
+  {
+    "id": "quarry-many",
+    "category": "graphics",
+    "title": "Quarry Many",
+    "fi": "Näe, miten kolme pintaa peittää mallia ja niiden väliset aukot pysyvät avoimina.",
+    "en": "Inspect the gaps between three surfaces at different depths.",
+    "controlsFi": "A/D kiertää kameraa ja W/S zoomaa. C poistaa ensin peittotestin ja sitten seinät. Esc avaa WebGPU-valinnan.",
+    "controlsEn": "A/D orbits, W/S zooms. C disables culling and then hides the panels. Esc opens the WebGPU option.",
+    "modules": [
+      "pbr",
+      "hud",
+      "meshasset",
+      "meshpages",
+      "hiz"
+    ]
+  },
+  {
+    "id": "quarry-many-control",
+    "category": "graphics",
+    "title": "Quarry Many Control",
+    "fi": "Katso samaa mallia ilman seinien aiheuttamaa karsintaa.",
+    "en": "Compare the same model without panel occlusion.",
+    "controlsFi": "A/D kiertää kameraa ja W/S zoomaa. C poistaa ensin peittotestin ja sitten seinät. Esc avaa WebGPU-valinnan.",
+    "controlsEn": "A/D orbits, W/S zooms. C disables culling and then hides the panels. Esc opens the WebGPU option.",
+    "modules": [
+      "pbr",
+      "hud",
+      "meshasset",
+      "meshpages",
+      "hiz"
+    ],
+    "parent": "quarry-many"
   }
 ]

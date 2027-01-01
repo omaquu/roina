@@ -1,0 +1,111 @@
+namespace roina
+
+@repr(C)
+pub struct Outposts {
+    cells:partition.State = partition.State {}
+    revision:u64 = 0
+    shown:u64 = 0
+    full:i32 = 0
+    sentries:[world.Position;9] = [world.Position {key:world.Key {x:0,z:0}};9]
+}
+
+// Each outpost has a patrolling lantern. Visiting a cell lights it and
+// starts a faster patrol. Evaluate once at the absolute time of activation,
+// including after a long absence. Never replay a backlog of skipped ticks.
+priv fn sentry(c:partition.Cell) -> world.Position {
+    let k = c.edit.key
+    let speed = if c.edit.value!=0 { 53u64 } else { 23u64 }
+    let distance = ((c.last-c.edit.stamp)%16000*speed)%16000
+    let x = if distance<=8000 { distance } else { 16000-distance }
+    world.Position {key:k,x_mm:12000+x.to_i32(),z_mm:10500+(k.z%5).to_i32()*640}
+}
+
+priv fn outpost_tick(mut s:Scene) {
+    if s.camps.cells.tick==18446744073709551615u64 { return }
+    let now = s.camps.cells.tick+1
+    let k = s.player.key
+    // At the last playable cell one preload ring no longer fits.
+    let edge = k.x==REGION_MAX || k.x== -REGION_MAX || k.z==REGION_MAX || k.z== -REGION_MAX
+    let r = partition.Radii {load:if edge { 1 } else { 2 }}
+    if !partition.step(mut s.camps.cells,WORLD_SEED,k,now,r) { return }
+    let token = s.camps.cells.revision
+    s.camps.revision = token
+    if partition.lookup(s.camps.cells,k).edit.value==0 && s.camps.full==0 {
+        if !partition.record(mut s.camps.cells,k,token,1) { s.camps.full = 1 }
+    }
+    for i in 0i64..9 {
+        let key = world.Key {x:k.x+i%3-1,z:k.z+i/3-1}
+        s.camps.sentries[i.to_u64()] = sentry(partition.lookup(s.camps.cells,key))
+    }
+}
+
+priv fn outpost_setup() -> bool needs { Host } {
+    let mesh = Vec.with_capacity<f32>(1920)
+    spindle(mut mesh,[0.0,0.0,0.0],[0.44,0.73,0.44],[0.01,0.89,0.86],5)
+    spindle(mut mesh,[0.0,-0.43,0.0],[0.28,0.27,0.28],BRASS,2)
+    spindle(mut mesh,[0.0,0.42,0.0],[0.42,0.33,0.42],BRASS,2)
+    spindle(mut mesh,[0.0,0.73,0.0],[0.14,0.32,0.14],FLAME,4)
+    for x in [-0.46f64,0.46] {
+        spindle(mut mesh,[x,0.12,0.0],[0.22,0.083,0.09],BRASS,2)
+    }
+    Host.mesh(5,mesh)==1
+}
+
+priv fn outpost_draw(s:Scene,mut q:Queue) {
+    if s.camps.revision==0 { return }
+    for p in s.camps.sentries {
+        let dx = (p.key.x-s.player.key.x).to_i32()
+        let dz = (p.key.z-s.player.key.z).to_i32()
+        if region_mesh(s.terrain,dx,dz)<0 { continue }
+        let x = dx.to_f64()*32.0+p.x_mm.to_f64()*0.001
+        let z = dz.to_f64()*32.0+p.z_mm.to_f64()*0.001
+        let size = if partition.lookup(s.camps.cells,p.key).edit.value!=0 { 1.0 } else { 0.6 }
+        q.add(5,transform(x,frontier_height(WORLD_SEED,p)+1.9,z,0.0,size),1.1)
+    }
+}
+
+priv fn outpost_map(s:Scene,mut hud:Hud,x:i32) {
+    hud.panel(x,56,125,49)
+    for i in 0i32..49 {
+        let k = world.Key {x:s.player.key.x+(i%7-3).to_i64(),z:s.player.key.z+(i/7-3).to_i64()}
+        let c = partition.lookup(s.camps.cells,k)
+        let tint = if !c.loaded { 0x1c2b43u32 } else if c.edit.value!=0 { 0xffc767 }
+            else if c.active { 0x7affed } else { 0x467785 }
+        hud.rect(x+8+i%7*5,64+i/7*5,4,4,tint)
+    }
+    let n = s.camps.cells.active
+    let sleepy = s.camps.cells.resident-n
+    hud.label(x+49,64,1,"$n ACTIVE",0x7affed)
+    hud.label(x+49,77,1,"$sleepy ASLEEP",0x93c6dc)
+    hud.label(x+49,90,1,if s.camps.full!=0 { "MAP FULL" } else { "${s.camps.cells.saved} LIT" },0xffc767)
+}
+
+priv fn outpost_trace(s:Scene) needs { Host } {
+    let c = partition.lookup(s.camps.cells,s.player.key)
+    let sum = 0i32
+    for p in s.camps.sentries { sum += p.x_mm }
+    Host.trace("{\"type\":\"partition\",\"revision\":${s.camps.revision},\"active\":${s.camps.cells.active},\"resident\":${s.camps.cells.resident},\"loaded\":${s.camps.cells.arrived},\"woke\":${s.camps.cells.woke},\"evicted\":${s.camps.cells.evicted},\"lit\":${s.camps.cells.saved},\"since\":${c.edit.stamp},\"elapsed\":${c.elapsed},\"tick\":${c.last},\"x_mm\":${s.camps.sentries[4].x_mm},\"sum_mm\":$sum}")
+}
+
+test "active patrols keep time after unloading the entire layer" {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    game_tick(mut s,keys)
+    assert s.camps.cells.saved==1 && s.camps.sentries[4].x_mm==12000
+    keys[5] = 1
+    keys[6] = 1
+    game_tick(mut s,keys)
+    assert s.camps.cells.evicted==25 && s.camps.cells.saved==2
+    assert s.camps.sentries[4].key.x==9007199254740993
+    keys[5] = 0
+    keys[6] = 0
+    game_tick(mut s,keys)
+    keys[5] = 1
+    keys[6] = 1
+    game_tick(mut s,keys)
+    assert s.camps.cells.saved==2 && s.camps.sentries[4].x_mm==12000+3*53
+    assert s.camps.sentries[4].key.x==0
+    s.player.key.x = REGION_MAX
+    outpost_tick(mut s)
+    assert s.camps.cells.resident==9 && s.camps.sentries[4].key.x==REGION_MAX
+}

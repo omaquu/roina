@@ -75,6 +75,10 @@ class Projects(unittest.TestCase):
             self.assertFalse((self.samples / "invalid").exists())
         with self.assertRaises(ValueError):
             sdk.main(["new", "frontier-adaptive"])
+        with self.assertRaisesRegex(ValueError, "Reserved"):
+            sdk.main(["new", "frontier-partition"])
+        with self.assertRaisesRegex(ValueError, "partition needs world"):
+            sdk.blood.model_options(dict(spec, modules=["partition"]))
         for seed in (True, 1.0, "123", -1, 2**64):
             with self.assertRaises(ValueError):
                 sdk.blood.model_options(dict(spec, world_seed=seed))
@@ -108,7 +112,8 @@ class Projects(unittest.TestCase):
             sdk.blood.model_options(dict(spec, modules=[]))
 
     def test_comparison_variants_cannot_shadow_authored_projects(self):
-        for name in ("crossing-full", "patrol-control", "quarry-hiz", "quarry-hiz-control", "atlas-ridge-hiz"):
+        for name in ("crossing-full", "patrol-control", "quarry-hiz", "quarry-hiz-control",
+                     "quarry-many", "quarry-many-control", "atlas-ridge-hiz"):
             with self.assertRaisesRegex(ValueError, "Reserved"):
                 sdk.main(["new", name])
             self.assertFalse((self.samples / name).exists())
@@ -224,12 +229,39 @@ class Projects(unittest.TestCase):
                 sdk.main(["run", "relay"])
             run.assert_called_once()
 
+    def test_yieldway_requires_the_spatial_index(self):
+        src = self.samples / "yieldway"
+        src.mkdir()
+        (src / "game.blood").touch()
+        for module in ("spatial", "avoidance"):
+            root = self.root / "native/modules" / module
+            root.mkdir()
+            (root / f"{module}.blood").touch()
+        spec = dict(self.spec, modules=["spatial", "avoidance"])
+        (src / "game.json").write_text(json.dumps(spec))
+        sdk.main(["new", "square", "--template", "yieldway"])
+        self.assertEqual(sdk.manifest(self.samples / "square")["modules"], spec["modules"])
+        with self.assertRaisesRegex(ValueError, "avoidance needs spatial"):
+            sdk.blood.model_options(dict(spec, modules=["avoidance"]))
+
     def test_module_catalog(self):
         self.assertEqual(sdk.modules(), set(sdk.blood.PORTABLE) | set(self.spec["modules"]))
 
 
 @unittest.skipUnless(os.environ.get("ROINA_SDK_ASAN") == "1", "requires native Blood and LeakSanitizer")
 class Memory(unittest.TestCase):
+    def test_partition(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sdk.blood.stage(Path(folder), "frontier-partition", "native")
+            subprocess.run(["blood", "test", "--engine", "native", "--release", "--asan",
+                            "-k", "partition."], cwd=folder, check=True)
+
+    def test_yieldway(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sdk.blood.stage(Path(folder), "yieldway", "native")
+            subprocess.run(["blood", "test", "--engine", "native", "--release", "--asan"],
+                           cwd=folder, check=True)
+
     def test_relay(self):
         with tempfile.TemporaryDirectory() as folder:
             sdk.blood.stage(Path(folder), "relay", "native")

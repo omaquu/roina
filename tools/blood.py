@@ -34,7 +34,8 @@ def pinned(module):
     return path
 
 
-QUARRY_HIZ = ("quarry-hiz", "quarry-hiz-control")
+QUARRY_MANY = ("quarry-many", "quarry-many-control")
+QUARRY_HIZ = ("quarry-hiz", "quarry-hiz-control", *QUARRY_MANY)
 
 
 def sample_name(name):
@@ -44,6 +45,8 @@ def sample_name(name):
         return "crossing"
     if name == "patrol-control":
         return "patrol"
+    if name == "frontier-partition":
+        return "frontier"
     if name in ("probe-adaptive", "frontier-adaptive"):
         return name.removesuffix("-adaptive")
     return "atlas" if name in ATLAS else name
@@ -54,6 +57,9 @@ def source_set(name):
         raise SystemExit("Invalid sample name")
     sample = SRC / "samples" / sample_name(name)
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
+    if name == "frontier-partition":
+        config["title"] = "Frontier · Outposts"
+        config["modules"].append("partition")
     if name in QUARRY_HIZ or name == "atlas-ridge-hiz":
         config["modules"].append("hiz")
     if name in RIDGE:
@@ -89,6 +95,9 @@ def source_set(name):
     if "pbr" in config["modules"] and "lighting" not in config["modules"]:
         files.append(SRC / "modules/pbr/default/palette.blood")
     files.extend(sorted(sample.glob("*.blood")))
+    if config.get("frontier_outposts"):
+        hook = "outposts_active.blood" if "partition" in config["modules"] else "outposts_control.blood"
+        files.append(SRC / "samples/frontier/outposts" / hook)
     if sample.name == "probe":
         policy = "adaptive.blood" if name == "probe-adaptive" else "fixed.blood"
         files.append(sample / "policy" / policy)
@@ -118,6 +127,8 @@ def model_options(config):
         if "walkmesh" not in selected or not isinstance(level, str) or not re.fullmatch(
                 r"[a-zA-Z0-9_-]+\.obj", level, re.ASCII | re.I):
             raise ValueError("walk_model needs walkmesh and an OBJ filename in the game folder")
+    if "partition" in selected and "world" not in selected:
+        raise ValueError("partition needs world")
     if "population" in selected and not {"spatial", "world"} <= selected:
         raise ValueError("population needs spatial and world")
     if "region" in selected and not {"world", "streaming", "jobs"} <= selected:
@@ -126,6 +137,8 @@ def model_options(config):
         seed = config["world_seed"]
         if "world" not in selected or type(seed) is not int or not 0 <= seed < 2**64:
             raise ValueError("world_seed needs world and an unsigned 64-bit integer")
+    if "avoidance" in selected and "spatial" not in selected:
+        raise ValueError("avoidance needs spatial")
     if "lighting" in config["modules"] and "pbr" not in config["modules"]:
         raise ValueError("lighting needs the pbr material module")
     if "meshpages" in config["modules"] and not supports_webgpu(config):
@@ -213,7 +226,8 @@ def stage(folder, name, target):
         if "hiz" in config["modules"]:
             (folder / "depth-config.blood").write_text(
                 "namespace roina\n"
-                f"priv const QUARRY_HIZ: bool = {str(name != 'quarry-hiz-control').lower()}\n"
+                f"priv const QUARRY_HIZ: bool = {str(name not in ('quarry-hiz-control', 'quarry-many-control')).lower()}\n"
+                f"priv const QUARRY_MANY: bool = {str(name in QUARRY_MANY).lower()}\n"
                 f"priv const PATROL_HIZ: bool = {str(name != 'patrol-control').lower()}\n", encoding="utf-8")
         if "world_seed" in config:
             budget = 600 if name == "frontier-adaptive" else 0

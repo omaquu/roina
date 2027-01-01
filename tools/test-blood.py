@@ -12,13 +12,14 @@ import blood
 
 class Packages(unittest.TestCase):
     def test_frontier_policy_and_module_isolation(self):
-        for name, budget in (("frontier", 0), ("frontier-adaptive", 600), ("probe", None)):
+        for name, budget in (("frontier", 0), ("frontier-adaptive", 600), ("frontier-partition", 0), ("probe", None)):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
                 folder = Path(tmp)
                 blood.stage(folder, name, "html")
                 config = folder / "world-config.blood"
                 for source in (config, folder / "field.blood", folder / "region.blood"):
                     self.assertEqual(source.is_file(), budget is not None)
+                self.assertEqual((folder / "cells.blood").is_file(), name == "frontier-partition")
                 if budget is not None:
                     text = config.read_text()
                     self.assertIn("WORLD_SEED: u64 = 731u64", text)
@@ -178,13 +179,15 @@ pub fn fragment_shader() -> str { "" }
 
     def test_depth_and_routes_are_opt_in(self):
         for name in ("patrol", "patrol-control", "quarry-hiz", "quarry-hiz-control", "atlas-ridge-hiz",
+                     "quarry-many", "quarry-many-control",
                      "quarry", "prism", "atlas-ridge", "atlas-ridge-control", "frontier"):
             with self.subTest(name=name):
                 config, files = blood.source_set(name)
-                enabled = name.startswith("patrol") or "hiz" in name
+                enabled = name.startswith(("patrol", "quarry-many")) or "hiz" in name
                 self.assertEqual(enabled, "hiz" in config["modules"])
                 self.assertEqual(enabled, "pyramid.blood" in {f.name for f in files})
-                self.assertEqual(name.startswith("quarry-hiz"), blood.SRC / "modules/hiz/gpu/packet.blood" in files)
+                self.assertEqual(name.startswith(("quarry-hiz", "quarry-many")),
+                                 blood.SRC / "modules/hiz/gpu/packet.blood" in files)
                 self.assertEqual(name.startswith("patrol"), "routes" in config["modules"])
                 self.assertTrue(all(f.exists() for f in files))
                 if "meshpages" in config["modules"]:

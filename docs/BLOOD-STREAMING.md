@@ -51,4 +51,4 @@ node tools/qa-stream-blood.mjs
 python3 tools/qa-profile.py --compare-stream
 ```
 
-For larger traversals see the [Frontier recordings](FRONTIER-QA.md).
+For larger traversals see the [Frontier recordings](FRONTIER-QA.md) and [simulation partition](PARTITION.md).

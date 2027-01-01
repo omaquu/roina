@@ -14,11 +14,11 @@ Extend the [paged model](docs/MESH-PAGES.md) beyond two levels. Start with a bou
 
 ## Verified
 
-The alpha uses Blood 0.0.28. All 27 standalone exports built from source and rendered offline in Chromium. The gallery launched Sund Passage, changed language and filters and supported return from the game. New projects copied from Sund, Sand and Echo passed 22, 33 and 18 native Blood tests respectively. All three built both outputs, passed packaged Linux self-tests and rendered offline. The [worked agent tutorial](docs/AGENT-GAME.md) passed 29 tests. See [Actions](https://github.com/omaquu/roina/actions) for the checks on each published revision.
+The alpha uses Blood 0.0.28. All 31 standalone exports built from source and rendered offline in Chromium. The gallery launched Sund Passage, changed language and filters and supported return from the game. New projects copied from Sund, Sand and Echo passed 22, 33 and 18 native Blood tests respectively. All three built both outputs, passed packaged Linux self-tests and rendered offline. The [worked agent tutorial](docs/AGENT-GAME.md) passed 29 tests. See [Actions](https://github.com/omaquu/roina/actions) for the checks on each published revision.
 
 ## Limitations
 
-Use a keyboard for the games. Mobile gallery layout tests cover navigation. Physical GPU performance, controller and device audio checks remain open. The browser build needs a device adapter. The optional GPU depth path accepts a single known occluder. Keep authored scope and per-scene budgets explicit.
+Use a keyboard for the games. Mobile gallery layout tests cover navigation. Physical GPU performance, controller and device audio checks remain open. The browser build needs a device adapter. The optional GPU depth path accepts specific occluders and the world edit store is in memory. Keep authored scope and per-scene budgets explicit.
 
 ## Rollback
 
@@ -29,7 +29,23 @@ A project can run its standalone export without the gallery. Use the [release re
 - **R-045** replaced the former gallery with compiled Blood clients, introduced searchable SDK examples and three new starter templates, and kept portable Blood modules and their ABI tests. [Earlier handoff and original lab history](https://github.com/omaquu/roina/blob/048c0b82af4dd9609f0b84a7a84786e8e5258c32/HANDOFF.md) include R-001 through R-012. The notes below record decisions and test results at the time of each change.
 - [R-041 · 3D walkmesh](https://github.com/omaquu/roina/pull/31) landed in develop at 048c0b8 after [GPU Hi-Z](https://github.com/omaquu/roina/pull/29) and [navigation](https://github.com/omaquu/roina/pull/30).
 
-The separate crowd, world partition and multi-surface GPU work is tracked in [#32](https://github.com/omaquu/roina/pull/32), [#33](https://github.com/omaquu/roina/pull/33) and [#34](https://github.com/omaquu/roina/pull/34). Integrate their gallery entries alongside those features.
+## R-042 · Crowd avoidance · 2027-01-01
+
+[PR #32](https://github.com/omaquu/roina/pull/32) · [Yieldway](docs/AVOIDANCE.md) exercises the headless avoidance module after A* waypoint selection. Stable IDs resolve competing moves and separate floors never collide. The same 20 deliveries continue during camera culling.
+
+Blood 0.0.28 check and lint passed with 31 tests, including ID permutation, sub-tick crossings and a sparse 4096-agent snapshot. 128 generated crossings passed in both guarded and UBSan builds. All 96 presentations agreed across Linux and offline Chromium, with 448 diverted actor ticks, 20 arrivals by tick 79 and 9 couriers in the last camera view. The independent replay checked 17,100 swept pairs. The open square permits lateral steering. Tight corridors may require game-specific priority changes or replanning. Use Crossing or omit avoidance to retain the original navigation path.
+
+## R-043 · World partition · 2027-01-01
+
+[PR #33](https://github.com/omaquu/roina/pull/33) · [Partition](docs/PARTITION.md) adds active, preloaded and retained cells to simulation layers. Frontier Outposts reconstructs patrols from absolute ticks across travel and eviction. Call partition.reset before reusing a layer with outstanding requests. Discard old tasks when destroying the whole layer.
+
+Blood 0.0.28 check and lint passed with 57 tests including a same-key restart. Two 96-frame routes across three Frontier variants and four device modes checked exact keys, patrols, stale jobs and the terrain baseline. One center per layer, 81 resident cells and 256 session edits. Disk saves are separate work. Omit partition or choose frontier to use only the existing region and wisp systems.
+
+## R-044 · Multiple GPU occluders · 2027-01-01
+
+[PR #34](https://github.com/omaquu/roina/pull/34) · [Quarry Many](docs/MULTI-HIZ.md) extends R-024 with one to eight independently projected solid rectangles at different depths. The program still needs opaque geometry supplied by the caller. It cannot infer full-scene depth or holes within a face.
+
+Blood 0.0.28 check and lint passed with 33 tests for each Hi-Z variant. In the 96-frame three-panel recording GL 4.3 submitted 292,692 of 355,836 indices. With the detail sidecar absent it submitted 264,888 of 323,184. The browser comparison matched all 96 presentations and 45 active depth chains on WebGPU. These software tests verify visibility and draw work only. Use quarry-many-control to keep all in-frustum geometry or quarry-hiz for the earlier single face.
 
 ## History of SDK work
 

@@ -44,13 +44,21 @@ class HeadlessModules(unittest.TestCase):
                     self.assertIn("pub fn " + spec["function"] + "(",
                                   (dest / Path(spec["source"]).name).read_text(encoding="utf-8"))
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
+        spec = catalog["modules"].pop("avoidance")
+        self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments("avoidance", {}))
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory)
+            modules.stage(dest, "avoidance")
+            self.assertEqual({p.name for p in dest.iterdir()},
+                             {"package.blood", "call.blood", "grid.blood", "steer.blood"})
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
                              ("routes", "routes"), ("hiz", "pyramid"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("symplect", "rigid"), ("strands", "strands"),
-                             ("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
+                             ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
+                             ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
@@ -62,6 +70,8 @@ class HeadlessModules(unittest.TestCase):
                     files.add("navgraph.blood")
                     self.assertEqual((dest / "navgraph.blood").read_bytes(),
                                      (blood.SRC / "modules/navmesh/navgraph.blood").read_bytes())
+                if name == "partition":
+                    files.add("world_grid.blood")
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
                 if name == "clusterlod":
@@ -160,6 +170,15 @@ class HeadlessModules(unittest.TestCase):
                          dict(row=24, column=4, phase=.5))
         self.assertEqual(self.invoke("bloodlathe", time=1, loops=0)["column"], 7)
 
+    def test_avoidance(self):
+        pair = self.invoke("avoidance")
+        self.assertGreater(pair["turns"], 0)
+        self.assertGreaterEqual((pair["x"] - pair["other_x"])**2 + (pair["z"] - pair["other_z"])**2, 920**2)
+        floors = self.invoke("avoidance", layout=2)
+        self.assertFalse(any(floors.values()))
+        self.assertEqual(self.invoke("avoidance", layout=1, ticks=90)["arrived"], 2)
+        self.assertNotEqual(cli("call", "avoidance", '{"radius":0}').returncode, 0)
+
     def test_navigation_and_simulation_lod(self):
         direct = self.invoke("navmesh")
         self.assertEqual((direct["ticks"], direct["cost"], direct["bridge_z"]), (54, 12000, 0))
@@ -241,6 +260,14 @@ class HeadlessModules(unittest.TestCase):
         for key, value in (("symplect", {"height": 0.24}), ("strands", {"tie": 2})):
             with self.assertRaises(ValueError):
                 modules.arguments(key, value)
+
+    def test_partition_rings_and_return(self):
+        self.assertEqual(self.invoke("partition"),
+                         dict(active=9, dormant=21, loaded=5, evicted=0, reloaded=0, woke=3, elapsed=119, mark=1))
+        self.assertEqual(self.invoke("partition", cx=1-2**53, cz=2**53-1, distance=9, tick=300),
+                         dict(active=9, dormant=16, loaded=25, evicted=25, reloaded=25, woke=0, elapsed=300, mark=1))
+        with self.assertRaisesRegex(ValueError, "active <= load <= keep"):
+            modules.arguments("partition", dict(active=3, load=2))
 
     def test_spatial_queries(self):
         self.assertEqual(self.invoke("svt", udim=1002, v=0.5),

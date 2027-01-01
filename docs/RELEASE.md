@@ -2,7 +2,7 @@
 
 [Gallery](https://omaquu.github.io/roina/) · [SDK](GAME-SDK.md) · [Agent tutorial](AGENT-GAME.md) · [Main builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The [catalog](../hub/catalog.json) lists 20 playable examples and seven alternate builds. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
+This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The [catalog](../hub/catalog.json) lists 23 playable examples and eight alternate builds. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
 
 ## What to download
 
@@ -27,7 +27,7 @@ GitHub Actions retains the export artifacts for 14 days. Sign in to GitHub to do
 
 CI checks Windows x64 startup in self-test mode, Linux x64 software graphics, offline HTML and the individual regression recordings. Software graphics can establish output parity. It cannot establish physical GPU throughput, power use, input or audio latency. Check a real controller, headphones, resize, context recovery, a clean install and both rendering paths on target hardware before shipping a game.
 
-[GPU occlusion](GPU-HIZ.md) uses one caller-supplied opaque rectangle. Indexed geometry can fall back to a coarse cut. General scene depth, streamed vertices, unrestricted LOD trees, persistent world saves and stable cross-version APIs remain open. No Steam deployment or redistributable installer is included. Review asset rights and [notices](../native/notices/) per package.
+[GPU occlusion](MULTI-HIZ.md) needs caller-supplied opaque rectangles. Indexed geometry can fall back to a coarse cut. General scene depth, streamed vertices, unrestricted LOD trees, persistent world saves and stable cross-version APIs remain open. No Steam deployment or redistributable installer is included. Review asset rights and [notices](../native/notices/) per package.
 
 ## Migration and rollback
 

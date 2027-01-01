@@ -24,6 +24,13 @@ struct Draw {
 // Match the GL 4.3 layout. The prefix contains nine consecutive mip
 // levels. The immutable local AABBs start immediately after the prefix.
 @group(0) @binding(6) var<storage, read_write> bank: array<f32>;
+// Same offset as Draw.cover, with room for eight faces. Only buildDepth
+// sees this larger uniform, leaving regular selection and gather unchanged.
+struct Occluders {
+    prefix: array<vec4f,5>,
+    cover: array<vec4f,40>,
+}
+@group(0) @binding(7) var<uniform> batch: Occluders;
 const widths = array<u32,9>(161u,81u,41u,21u,11u,6u,3u,2u,1u);
 const offsets = array<u32,9>(0u,14651u,18377u,19320u,19572u,19638u,19656u,19662u,19664u);
 
@@ -38,11 +45,19 @@ fn buildDepth(@builtin(num_workgroups) groups: vec3u, @builtin(workgroup_id) col
     let dst = offsets[level] + y*widths[level] + x;
     if level == 0u {
         let center = (vec2f(f32(x), f32(y))*2.0 + 1.0) / vec2f(161.0,91.0) - 1.0;
-        var inside = true;
-        for (var i = 0u; i < 4u; i++) {
-            inside = inside && dot(draw.cover[i].xy,center) > draw.cover[i].z;
+        // Each candidate must cover the whole cell by itself.
+        var nearest = 1.0;
+        let count = min(u32(batch.cover[4].y),8u);
+        for (var q = 0u; q < count; q++) {
+            let k = q * 5u;
+            var inside = true;
+            for (var i = 0u; i < 4u; i++) {
+                let edge = batch.cover[k+i];
+                inside = inside && dot(edge.xy,center) > edge.z;
+            }
+            if inside { nearest = min(nearest,batch.cover[k+4u].x); }
         }
-        bank[dst] = select(1.0,draw.cover[4].x,inside);
+        bank[dst] = nearest;
         return;
     }
     let w = widths[level-1u];

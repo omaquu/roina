@@ -4,6 +4,70 @@ export function depthProbe() {
   const create = GPUDevice.prototype.createComputePipelineAsync;
   GPUDevice.prototype.createComputePipelineAsync = async function (opts) {
     const pipe = await create.call(this, opts);
+    if (opts.compute.entryPoint === "buildDepth") {
+      const device = this;
+      // Use all eight records, then update only the first one in place.
+      // Previously nearer surfaces must stop occluding on the next draw.
+      window.batchReuse = async () => {
+        const U = GPUBufferUsage;
+        const size = 19665 * 4;
+        const uniform = device.createBuffer({
+          size: 720,
+          usage: U.UNIFORM | U.COPY_DST,
+        });
+        const bank = device.createBuffer({
+          size,
+          usage: U.STORAGE | U.COPY_SRC,
+        });
+        const read = device.createBuffer({
+          size,
+          usage: U.MAP_READ | U.COPY_DST,
+        });
+        const bind = device.createBindGroup({
+          layout: pipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 6, resource: { buffer: bank } },
+            { binding: 7, resource: { buffer: uniform } },
+          ],
+        });
+        const faces = new Float32Array(160);
+        for (let i = 0; i < 8; i++) {
+          const offset = i * 20;
+          faces.set(
+            [1, 0, -1, 0, -1, 0, -1, 0, 0, 1, -1, 0, 0, -1, -1, 0],
+            offset,
+          );
+          faces[offset + 16] = (8 - i) / 16;
+        }
+        try {
+          for (const count of [8, 1]) {
+            faces[17] = count;
+            device.queue.writeBuffer(
+              uniform,
+              80,
+              faces.subarray(0, 20 * count),
+            );
+            const enc = device.createCommandEncoder();
+            const pass = enc.beginComputePass();
+            pass.setPipeline(pipe);
+            pass.setBindGroup(0, bind);
+            for (const w of [161, 81, 41, 21, 11, 6, 3, 2, 1])
+              pass.dispatchWorkgroups(w);
+            pass.end();
+            enc.copyBufferToBuffer(bank, 0, read, 0, size);
+            device.queue.submit([enc.finish()]);
+            await read.mapAsync(GPUMapMode.READ);
+            const z = new Float32Array(read.getMappedRange());
+            const correct = z.every((d) => d === faces[(count - 1) * 20 + 16]);
+            read.unmap();
+            if (!correct) throw Error("Stale depth after batch size " + count);
+          }
+          return true;
+        } finally {
+          for (const b of [uniform, bank, read]) b.destroy();
+        }
+      };
+    }
     if (opts.compute.entryPoint === "selectClusters") {
       const device = this;
       window.boundaries = async () => {

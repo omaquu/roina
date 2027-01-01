@@ -111,7 +111,7 @@ jobs:
           python3 tools/qa-terrain.py
           BLOOD_THREADS=1 python3 tools/blood.py test sand
           BLOOD_THREADS=1 python3 tools/blood.py test probe
-          for game in sund probe sand echo atlas atlas-ridge relay prism quarry arcana spectrum kinetic silk shoal probe-adaptive crowd lantern frontier frontier-adaptive patrol patrol-control crossing crossing-full terrace quarry-hiz quarry-hiz-control atlas-ridge-hiz; do
+          for game in sund probe sand echo atlas atlas-ridge relay prism quarry arcana spectrum kinetic silk shoal probe-adaptive crowd lantern frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -146,6 +146,7 @@ jobs:
           xvfb-run -a python3 tools/qa-blood-hiz.py
           xvfb-run -a python3 tools/qa-blood-crossing.py
           xvfb-run -a python3 tools/qa-blood-terrace.py
+          xvfb-run -a python3 tools/qa-blood-avoidance.py
           cmp native/notices/Bloodlathe.txt dist-native/shoal/LICENSE-Bloodlathe.txt
           cmp native/notices/symplect3d.txt dist-native/kinetic/LICENSE-symplect3d.txt
           cmp native/notices/wobble-fx.txt dist-native/spectrum/LICENSE-wobble-fx.txt
@@ -159,7 +160,7 @@ jobs:
           xvfb-run -a python3 tools/qa-blood-gpu-hiz.py
           xvfb-run -a sh -c 'MESA_GL_VERSION_OVERRIDE=3.3 ROINA_GPU=1 dist-native/prism/Roina --benchmark > checks/fallback.jsonl'
           grep -q '"type":"asset"' checks/fallback.jsonl
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay prism quarry arcana spectrum kinetic silk shoal probe-adaptive crowd lantern frontier frontier-adaptive patrol patrol-control crossing crossing-full terrace quarry-hiz quarry-hiz-control atlas-ridge-hiz
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay prism quarry arcana spectrum kinetic silk shoal probe-adaptive crowd lantern frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci
@@ -183,6 +184,8 @@ jobs:
           python3 tools/qa-blood-crossing.py --compare
           node tools/qa-blood-terrace.mjs
           python3 tools/qa-blood-terrace.py --compare
+          node tools/qa-blood-avoidance.mjs
+          python3 tools/qa-blood-avoidance.py --compare
           node tools/qa-blood-crowd.mjs
           cp "$RUNNER_TEMP/lantern.ppm" dist-native/lantern/roina.ppm
           node tools/qa-blood-lighting.mjs
@@ -208,6 +211,8 @@ jobs:
             checks/shoal.jsonl
             checks/crossing.png
             checks/terrace.png
+            checks/partition.png
+            checks/yieldway.png
             checks/patrol.png
             checks/frontier*.png
             checks/crowd*.png

@@ -10,7 +10,7 @@ layout(std140, binding = 0) uniform Frame { mat4 vp; };
 uniform mat4 model;
 uniform int bypass;
 uniform int phase;
-uniform vec4 cover[5];
+uniform vec4 cover[40];
 
 struct Cluster {
     vec4 sphere;
@@ -35,11 +35,19 @@ void buildDepth(uint x, uint y) {
     uint dst = offsets[level] + y*widths[level] + x;
     if (level == 0u) {
         vec2 center = (vec2(x,y)*2.0 + 1.0) / vec2(161.0,91.0) - 1.0;
-        bool inside = true;
-        for (int i = 0; i < 4; ++i) {
-            inside = inside && dot(cover[i].xy,center) > cover[i].z;
+        // Each candidate must cover the whole cell by itself.
+        float nearest = 1.0;
+        int count = clamp(int(cover[4].y),0,8);
+        for (int q = 0; q < count; ++q) {
+            int k = q * 5;
+            bool inside = true;
+            for (int i = 0; i < 4; ++i) {
+                vec4 edge = cover[k+i];
+                inside = inside && dot(edge.xy,center) > edge.z;
+            }
+            if (inside) nearest = min(nearest,cover[k+4].x);
         }
-        bank[dst] = inside ? cover[4].x : 1.0;
+        bank[dst] = nearest;
         return;
     }
     uint w = widths[level-1u];

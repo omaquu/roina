@@ -6,6 +6,10 @@ Create an editable Blood client in a source checkout. Each game selects its own 
 
 ## Choose a starting point
 
+**[Yieldway · Night Exchange](AVOIDANCE.md)** · Try `./roina new mysquare --template yieldway` to combine local avoidance with A* waypoints. Test head-on traffic, crossings and floor separation with the `avoidance` call.
+
+**[Frontier · Outposts](PARTITION.md)** · Copy Frontier with `./roina new valley --template frontier --seed 731` and add `partition` to its manifest modules to enable the outpost layer. The separate `frontier-partition` build demonstrates this configuration.
+
 **[Terrace · Sky Gardens](WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer.
 
 **[Crossing · River Post](NAVIGATION.md)** · Create a delivery route with `./roina new myport --template crossing`. Close a bridge to reroute the courier using NavMesh and A*. Compare [simulation LOD](SIMLOD.md) with `crossing-full`.
@@ -98,7 +102,7 @@ The 48-word frame carries the view projection at 0–15, eye and time at 16–19
 
 Give each [stream](../native/modules/vmesh/residency.blood) its own DetailCache, fixed configuration and eight exclusive device IDs. Keep 255 free for the optional profiler. Invalidate the cache on asset, configuration or context changes. Call queue_stream once per frame. It ranks requests by projected error, builds at most one detail page on the owner thread and publishes it only after all four uploads succeed. A missing or failed page keeps the whole parent drawable. Two winners can remain resident. Repeated instances of an asset share the same page. Hold the queue and cache on the rendering thread.
 
-Relay reserves 11–18 for detail. Each gate costs 192 or 1,536 triangles. Two pages hold at most 368,640 bytes of vertex payload. The gate budget is 4,032 triangles and 13 draws, excluding the track, sky, craft and HUD. These are geometry counts only. Selection and generation run on the CPU. For OBJ import, simplified detail pages and GPU-driven selection use [Quarry](MESH-PAGES.md). Its [multi-panel test](GPU-HIZ.md) uses up to eight caller-supplied opaque rectangles. Deeper hierarchies remain open.
+Relay reserves 11–18 for detail. Each gate costs 192 or 1,536 triangles. Two pages hold at most 368,640 bytes of vertex payload. The gate budget is 4,032 triangles and 13 draws, excluding the track, sky, craft and HUD. These are geometry counts only. Selection and generation run on the CPU. For OBJ import, simplified detail pages and GPU-driven selection use [Quarry](MESH-PAGES.md). Its [multi-panel test](MULTI-HIZ.md) uses up to eight caller-supplied opaque rectangles. Deeper hierarchies remain open.
 
 ## Reproduce
 

@@ -16,7 +16,7 @@ import bloodlathe
 
 
 STARTERS = ("relay", "arcana", "spectrum", "kinetic", "silk", "crowd", "lantern",
-            "frontier", "patrol", "crossing", "terrace", "sund", "sand", "echo")
+            "frontier", "patrol", "crossing", "terrace", "yieldway", "sund", "sand", "echo")
 
 
 def examples(query):

@@ -116,10 +116,17 @@ priv fn refill(mut c: MeshCache, q: Requests, first: i32, full: [i32]) -> Transf
     result
 }
 
-// The scheduler evaluates the same frustum in both comparison modes.
-// Exact compaction and occlusion stay on the GPU in normal GPU play.
 pub fn draw_pages(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
         height: i32, threshold: f64, wall: Cover, profile: i32) -> bool needs { Host } {
+    draw_pages_batch(mut c,first,camera,model,height,threshold,[wall],profile)
+}
+
+// Supply zero to eight opaque rectangles already drawn for this view.
+// Multi-panel occlusion requires hiz. Other builds retain all candidates
+// except for the original analytic test when given exactly one wall.
+// Visibility never influences prefetch, residency or the per-cluster LOD.
+pub fn draw_pages_batch(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
+        height: i32, threshold: f64, walls: [Cover], profile: i32) -> bool needs { Host } {
     let coarse = coarse_ends()
     let full = cluster_ends()
     let errors = cluster_errors()
@@ -131,9 +138,6 @@ pub fn draw_pages(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
        threshold < 0.0 || !world_spheres(model,local,mut bounds[0..local.len()]) { return false }
     let stop = plan(camera,bounds[0..4*n],mut out[0..16+n]).to_u64()
     if stop < 16 { return false }
-    let p: [f32;20] = [0.0;20]
-    let front = eye_planes(wall,camera,out,mut p)
-    let analytic = front && !PAGE_EXPERIMENT
     let q = Requests {}
     let focal = height.to_f64()/(2.0*camera[6])
     for j in 16u64..stop {
@@ -173,35 +177,39 @@ pub fn draw_pages(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
         if Host.detail_records(records[0..8*n]) != 1 { return false }
         c.synced = true
     }
-    let usable = front && height>=48 && camera[7]*height.to_f64()>=48.0
+    let before = clock_if(profile)
+    let p: [f32;160] = [0.0;160]
+    let accepted = [Cover {};8]
+    let analytic = !PAGE_EXPERIMENT && walls.len()==1 && eye_planes(walls[0],camera,out,mut p[..20])
+    let occluders = if PAGE_HIZ && height>=48 && camera[7]*height.to_f64()>=48.0 {
+        depth_packets(walls,camera,out[..16],mut p,mut accepted)
+    } else { 0u64 }
+    let active = occluders>0
     if gpu {
-        let before = clock_if(profile)
-        let active = PAGE_HIZ && usable && depth_packet(wall,out[..16],mut p)
         let mode = if active { 3i32 } else if analytic { 2 } else { 0 }
-        if Host.gpu_draw(first,model,mode,p) != 1 { return false }
+        let words = if active { 20*occluders } else { 20u64 }
+        if Host.gpu_draw(first,model,mode,p[..words]) != 1 { return false }
         if profile == 0 { return true }
         if PAGE_EXPERIMENT {
             let submit_us = us(Host.now()-before)
             let bytes = if active { 78660i32 } else { 0 }
             let levels = if active { 9i32 } else { 0 }
             let reserved = if PAGE_HIZ { 78660+24*n.to_i32() } else { 0 }
-            Host.trace("{\"type\":\"gpu_hiz\",\"active\":$active,\"bytes\":$bytes,\"levels\":$levels,\"reserved\":$reserved,\"capacity\":196608,\"submit_us\":$submit_us}")
+            Host.trace("{\"type\":\"gpu_hiz\",\"active\":$active,\"occluders\":$occluders,\"bytes\":$bytes,\"levels\":$levels,\"reserved\":$reserved,\"capacity\":196608,\"submit_us\":$submit_us}")
         }
     }
     // A profiled run computes an independent CPU reference below.
     // Its result never controls device compaction or the indirect draw.
-    // Visibility cannot change prefetch priorities, cache residency or
-    // per-cluster LOD. Compare against exactly the same active page cut.
     let rejected: [u8;128] = [0;128]
     if PAGE_EXPERIMENT {
-        rejected = page_hiz(wall,usable,out[..stop],model,c.active,coarse,full,profile)
+        rejected = page_hiz(accepted[..occluders],out[..stop],model,c.active,coarse,full,profile)
     }
     let ids: [i32;128] = [0;128]
     let sizes: [i32;128] = [0;128]
     let count = 0u64
     for j in 16u64..stop {
         let i = out[j].to_u64()
-        if rejected[i]!=0 || (analytic && covered(p,bounds[4*i..4*i+4])) { continue }
+        if rejected[i]!=0 || (analytic && covered(p[..20],bounds[4*i..4*i+4])) { continue }
         let slot = page_slot(c.active,i.to_i32()+1)
         if slot < 0 {
             ids[count] = first+i.to_i32()
@@ -214,7 +222,7 @@ pub fn draw_pages(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
     }
     if !gpu && count > 0 && Host.draw_group(ids[0..count],model) != 1 { return false }
     if profile != 0 {
-        let occ = analytic || (usable && PAGE_HIZ)
+        let occ = analytic || active
         let row = "{\"type\":\"pages\",\"cover\":$occ,\"frustum\":${stop-16},\"attempts\":${transfers.attempts},\"loaded\":${transfers.loaded},\"evicted\":${transfers.evicted},\"cut\":["
         for i in 0u64..n {
             if i != 0 { row.push(",") }

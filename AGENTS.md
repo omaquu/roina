@@ -25,10 +25,11 @@ Roina is a Blood game engine. Read [the current handoff](HANDOFF.md) and [the ar
 | Change | Regression coverage |
 | --- | --- |
 | Navigation and simulation | [Crossing](docs/NAVIGATION.md), [simulation LOD](docs/SIMLOD.md), [Terrace](docs/WALKMESH.md) and [Patrol](docs/PATROL.md). Compare routes, arrivals and culled actors. |
-| Streaming and world cells | [Frontier recordings](docs/FRONTIER-QA.md) and [Probe](docs/BLOOD-STREAMING.md). Preserve exact keys, stale-result rejection and bounded residency. |
+| Crowd steering | [Yieldway](docs/AVOIDANCE.md). Check swept pairs, stable IDs and separate floors. |
+| Streaming and world cells | [Frontier recordings](docs/FRONTIER-QA.md), [partition](docs/PARTITION.md) and [Probe](docs/BLOOD-STREAMING.md). Preserve exact keys, stale-result rejection and bounded residency. |
 | Parallel jobs, spatial queries and light | [Dispatch](docs/DISPATCH.md), [Crowd](docs/SPATIAL.md) and [Lantern](docs/LIGHTING.md). Compare both input tapes before changing dispatch. |
 | Terrain and virtual textures | [Atlas](docs/ATLAS.md) and [SVT](docs/BLOOD-SVT.md). Compare streamed, preloaded and flat builds, then all Ridge Pass controls. |
-| Imported meshes and GPU visibility | [Prism](docs/WEBGPU.md), [Quarry](docs/MESH-PAGES.md) and [GPU depth](docs/GPU-HIZ.md). Run `python3 tools/qa-blood-gpu-hiz.py` before `node tools/qa-blood-gpu-hiz.mjs`. Verify device indices independently of CPU rows. |
+| Imported meshes and GPU visibility | [Prism](docs/WEBGPU.md), [Quarry](docs/MESH-PAGES.md) and [multi-panel depth](docs/MULTI-HIZ.md). Run `python3 tools/qa-blood-gpu-hiz.py` before `node tools/qa-blood-gpu-hiz.mjs`. Verify device indices independently of CPU rows. |
 | Rigid bodies and hair | [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md). Run `node tools/qa-blood-dynamics.mjs` after recording both packaged benchmarks. |
 
 ## Integrate and hand off

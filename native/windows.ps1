@@ -16,16 +16,16 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitec
 $Game = $Game.ToLowerInvariant()
 $Target = $Target.ToLowerInvariant()
 $games = switch ($Game) {
-    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal', 'probe-adaptive', 'crowd', 'lantern', 'frontier', 'frontier-adaptive', 'patrol', 'patrol-control', 'crossing', 'crossing-full', 'terrace', 'quarry-hiz', 'quarry-hiz-control', 'atlas-ridge-hiz' }
+    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal', 'probe-adaptive', 'crowd', 'lantern', 'frontier', 'frontier-adaptive', 'frontier-partition', 'patrol', 'patrol-control', 'crossing', 'crossing-full', 'terrace', 'yieldway', 'quarry-hiz', 'quarry-hiz-control', 'quarry-many', 'quarry-many-control', 'atlas-ridge-hiz' }
     'both' { 'sund', 'probe' }
     default { $Game }
 }
 foreach ($name in $games) {
     $folder = switch ($name) {
-        { $_ -in 'quarry-hiz', 'quarry-hiz-control' } { 'quarry' }
+        { $_ -in 'quarry-hiz', 'quarry-hiz-control', 'quarry-many', 'quarry-many-control' } { 'quarry' }
         'patrol-control' { 'patrol' }
         'crossing-full' { 'crossing' }
-        'frontier-adaptive' { 'frontier' }
+        { $_ -in 'frontier-adaptive', 'frontier-partition' } { 'frontier' }
         'probe-adaptive' { 'probe' }
         { $_ -in 'atlas-static', 'atlas-reference', 'atlas-ridge', 'atlas-ridge-full', 'atlas-ridge-control', 'atlas-ridge-hiz' } { 'atlas' }
         default { $name }
