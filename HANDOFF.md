@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-037 · 2027-01-01** · Continue [Wobble](docs/WOBBLE.md), [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md) on feature/r-037-blood-dynamics until merged. Stacked on [#23](https://github.com/omaquu/roina/pull/23) at 8f208b7. Keep the public site separate. See [release checks](docs/RELEASE.md).
+**R-038 · 2027-01-01** · Continue [Bloodlathe](docs/BLOODLATHE.md) on feature/r-038-blood-lathe until merged. Based on develop at 96b11ed after [#24](https://github.com/omaquu/roina/pull/24). Keep the public site separate.
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -14,18 +14,19 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
-Blood 0.0.28 check, lint and native tests passed for Kinetic (27), Silk (22) and Spectrum (40). Native Linux and offline Chromium matched on the 96-frame input recording for all three clients. The dynamics tests compare actual player and strand positions alongside ticks, draws, uploads and final metrics. Spectrum showed 58 distinct previews. The headless catalog exposes 70 calls including four Wobble kernels, symplect and strands.
+Blood 0.0.28 check, clean lint, 22 Shoal tests, six asset tests and three authoring adapter tests. Native Linux and offline Chromium matched on 96 frames each for the bundled Quaternius swim clip, an upstream walking fox and a stationary mannequin. All eight question schemas ran through the pinned upstream scripts. Keep the JSONL redirection inside the Xvfb command so SDL diagnostics stay on the CI log.
 
 ## Limitations
 
-The Wobble fields preview individual techniques. Games supply scene data. Symplect covers discrete spheres and planes in small groups. Silk uses scalp constraints and paired locks. See the module guides for unsupported cases. No general self-collision, physical GPU timings or interactive Windows results. For paged rendering, the [Quarry limits](docs/MESH-PAGES.md) still apply.
+The [agent tool](docs/LATHE-AGENT.md) requires an explicitly trusted authoring checkout. An end-to-end drawing job remains untested. Shoal loads one rigid TR clip with vertex colours. Tests used software rendering. See [import limits](docs/BLOODLATHE.md#import-limits).
 
 ## Rollback
 
-Omit the optional module entries and their callers. Use the previous Spectrum on the parent branch for a 54-slot baseline. Preserve user-created games and license notices.
+Omit the bloodlathe module, caller and asset fields or use the parent SDK. Preserve user projects, assets and notices.
 
 ## History of SDK work
 
+- **R-037** adds [Wobble](docs/WOBBLE.md), [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md) in [#24](https://github.com/omaquu/roina/pull/24), with 96-frame parity for all three clients.
 - **R-036** adds [Quarry](docs/MESH-PAGES.md) in [#23](https://github.com/omaquu/roina/pull/23), two LOD cuts, index page fallback and GPU occlusion behind a known solid rectangle. 96-frame desktop and HTML tests checked 347,817 indices. Omit --paged for the resident importer.
 - **R-035** brought the original 54 [Spectrum effects](docs/EFFECTS.md) and opt-in desktop compute alongside WebGPU. [#22](https://github.com/omaquu/roina/pull/22) merged into develop at f74d36f.
 - **R-034** adds [searchable effect metadata](native/api/effects.json), pure Blood and shader modules for [rim light](native/modules/fresnel/), [dissolve](native/modules/dissolve/) and [portal flow](native/modules/vortex/), plus the [Arcana template](native/samples/arcana/). Keep R-020 next.

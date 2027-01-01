@@ -139,6 +139,11 @@ def supports_webgpu(config):
 def stage(folder, name, target):
     config, files = source_set(name)
     try:
+        import bloodlathe
+        lathe = bloodlathe.filename(config)
+        if lathe:
+            data = bloodlathe.read(SRC / "samples" / name / lathe)
+            (folder / "actor.blood").write_bytes(bloodlathe.source(data, config.get("clip")))
         model = model_options(config)
         if model:
             backend = "cpu"
@@ -282,7 +287,7 @@ def build(name, target, test, pack=None):
         if "vtlive" in config["modules"] and pack is None:
             pack = cook_atlas()
         pages = (folder / "atlas.rgeo").read_bytes() if name in ATLAS and "clusterpages" in config["modules"] else None
-        licenses = {"GameDev-AI": {"fresnel", "vortex", "dissolve"},
+        licenses = {"Bloodlathe": {"bloodlathe"}, "GameDev-AI": {"fresnel", "vortex", "dissolve"},
                     "wobble-fx": {"wobble"}, "symplect3d": {"symplect"}}
         notices = {key: SRC / f"notices/{key}.txt" for key, sources in licenses.items()
                    if sources.intersection(config["modules"])}

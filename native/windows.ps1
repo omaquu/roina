@@ -16,7 +16,7 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitec
 $Game = $Game.ToLowerInvariant()
 $Target = $Target.ToLowerInvariant()
 $games = switch ($Game) {
-    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk' }
+    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal' }
     'both' { 'sund', 'probe' }
     default { $Game }
 }

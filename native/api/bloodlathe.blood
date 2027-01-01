@@ -1,0 +1,15 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=6 || output.len()!=3 ||
+       !(args[0]>=0.0 && args[0]<=86400.0 && args[1]>=0.001 && args[1]<=3600.0 &&
+         std.f64.abs(args[2])<=10000.0 && args[3]>=1.0 && args[3]<=8192.0 &&
+         args[4]>=1.0 && args[4]<=8192.0 && args[5]>=0.0 && args[5]<=1.0) { return 0 }
+    for i in 3u64..6 { if std.f64.floor(args[i])!=args[i] { return 0 } }
+    let frames = lathe.far_frame(args[0],args[1],args[2],args[3].to_i32(),args[4].to_i32(),args[5]>0.0)
+    output[0] = frames[0].to_f64()
+    output[1] = frames[1].to_f64()
+    output[2] = lathe.phase(args[0],args[1],args[5]>0.0)
+    3
+}

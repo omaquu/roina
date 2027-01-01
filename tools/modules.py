@@ -122,6 +122,19 @@ def find_effects(query, ready):
 
 MODULES = {
     **EFFECTS,
+    "bloodlathe": {
+        "source": "native/modules/bloodlathe/rig.blood",
+        "description": "Choose a Bloodlathe far.json atlas frame. For animated GLB use roina lathe inspect and roina new --lathe.",
+        "inputs": {
+            "time": number(0, 0, 86400, "Elapsed seconds"),
+            "seconds": number(1, .001, 3600, "Move duration in seconds"),
+            "yaw": number(0, -10000, 10000, "Camera radians from forward towards the actor's left"),
+            "sides": number(32, 1, 8192, "View rows", "integer"),
+            "shots": number(8, 1, 8192, "Frames per row", "integer"),
+            "loops": number(1, 0, 1, "Wrap at the end", "integer"),
+        },
+        "outputs": {"row": "View index", "column": "Frame index", "phase": "Normalized time"},
+    },
     "symplect": {
         "source": "native/modules/symplect/rigid.blood",
         "description": "Follow a 1 kg solid sphere of radius 0.25 m over a horizontal plane.",
