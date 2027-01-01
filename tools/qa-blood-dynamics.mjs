@@ -1,4 +1,4 @@
-// Run after the Kinetic and Silk native --benchmark traces have been written.
+// Run after the Kinetic, Silk and Shoal native --benchmark traces have been written.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -57,7 +57,7 @@ async function matchNative(name) {
       .map((r) => [r.ticks, r.draws, r.upload_bytes]);
   assert.equal(frames(web).length, 96);
   assert.deepEqual(frames(web), frames(native));
-  // Sample an actual moving point, independent of the control-state metric.
+  // Compare a moving point or the Shoal weighted vertex sums across backends.
   const path = (rows) =>
     rows.filter((r) => r.type === "position").map((r) => r.xyz);
   const a = path(native),
@@ -84,6 +84,20 @@ async function matchNative(name) {
         "Copyright (c) 2026 tuzumi minami",
       ),
     );
+  if (name === "shoal") {
+    assert.ok((await page.textContent("main")).includes("Bloodlathe authors"));
+    const rows = (r) =>
+      r.filter((x) => x.type === "position").map((x) => x.far_row);
+    assert.deepEqual(rows(web), rows(native));
+    // Independent glTF reference, computed directly from the source fish
+    // using SciPy Slerp and its original joint order and inverse binds.
+    for (const [i, expected] of [
+      [20, [-69.793012, 1082.427309, -690.086336]],
+      [45, [0.051874, 1108.961478, -695.688812]],
+    ]) {
+      expected.forEach((v, k) => assert.ok(Math.abs(a[i][k] - v) < 0.001));
+    }
+  }
   console.log(name, "96 matching native and browser frames", web.at(-1));
   await page.close();
 }
@@ -131,6 +145,17 @@ async function play(name) {
       1,
       "Duplicate contact scored",
     );
+  } else if (name === "shoal") {
+    assert.equal(initial, 4800);
+    await advance(16);
+    const swimming = await pixels();
+    assert.ok(
+      base.filter((v, k) => Math.abs(v - swimming[k]) > 8).length > 500,
+      "static rig",
+    );
+    assert.ok((await advance(12, "d")) > initial);
+    await reset();
+    assert.ok((await advance(8, "w")) > initial);
   } else {
     assert.equal(initial, 110);
     assert.ok((await advance(8, "w")) > initial);
@@ -166,9 +191,11 @@ async function play(name) {
 
 try {
   const names =
-    process.argv.length > 2 ? process.argv.slice(2) : ["kinetic", "silk"];
+    process.argv.length > 2
+      ? process.argv.slice(2)
+      : ["kinetic", "silk", "shoal"];
   for (const name of names) {
-    assert.ok(["kinetic", "silk"].includes(name));
+    assert.ok(["kinetic", "silk", "shoal"].includes(name));
     await matchNative(name);
     await play(name);
   }

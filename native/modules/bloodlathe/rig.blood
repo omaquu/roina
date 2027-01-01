@@ -1,0 +1,56 @@
+namespace lathe
+
+// Bloodlathe far.json: +Z is the front. Repeating rows wrap in yaw.
+// A one-shot strip includes its last frame, a loop omits the duplicate.
+pub fn phase(time:f64,seconds:f64,loops:bool) -> f64 {
+    if !(seconds > 0.0 && time > 0.0) { return 0.0 }
+    let at = time/seconds
+    if loops { at-std.f64.floor(at) } else { std.f64.min(1.0,at) }
+}
+
+pub fn far_frame(time:f64,seconds:f64,yaw:f64,sides:i32,shots:i32,loops:bool) -> [i32;2] {
+    if sides < 1 || shots < 1 || sides > 8192 || shots > 8192 || !std.f64.is_finite(yaw) ||
+       !std.f64.is_finite(time) || !std.f64.is_finite(seconds) || seconds <= 0.0 { return [-1,-1] }
+    let turn = yaw/6.283185307179586
+    let row = std.f64.floor((turn-std.f64.floor(turn))*sides.to_f64()+0.5).to_i32()%sides
+    let span = if loops { shots } else { shots-1 }
+    let col = std.f64.floor(phase(time,seconds,loops)*span.to_f64()+0.5).to_i32()
+    [row,col%shots]
+}
+
+test "rear left, wrap and last pose" {
+    assert far_frame(1.0,1.0,-1.57079632679,8,4,true)[0] == 6
+    assert far_frame(1.0,1.0,0.0,8,4,true)[1] == 0
+    assert far_frame(1.1,1.0,0.0,8,4,false)[1] == 3
+    assert far_frame(1.0,0.0,0.0,8,4,true)[0] == -1
+}
+
+// Interpolate glTF LINEAR rotations on the shortest arc, including antipodes.
+pub fn slerp(a:[f64;4],b:[f64;4],u:f64) -> [f64;4] {
+    let d = 0.0f64
+    for i in 0u64..4 { d += a[i]*b[i] }
+    let sign = if d < 0.0 { -1.0f64 } else { 1.0f64 }
+    let left = 1.0-u
+    let right = u
+    if std.f64.abs(d) < 0.9995 {
+        let angle = std.f64.acos(std.f64.abs(d))
+        left = std.f64.sin(left*angle)/std.f64.sin(angle)
+        right = std.f64.sin(right*angle)/std.f64.sin(angle)
+    }
+    let result:[f64;4] = [0.0;4]
+    let length = 0.0f64
+    for i in 0u64..4 {
+        result[i] = left*a[i]+right*sign*b[i]
+        length += result[i]*result[i]
+    }
+    if length <= 0.0 { return [0.0,0.0,0.0,1.0] }
+    for i in 0u64..4 { result[i] /= std.f64.sqrt(length) }
+    result
+}
+
+test "quaternion antipodes and a quarter turn" {
+    let a:[f64;4] = [0.0,0.0,0.0,1.0]
+    assert slerp(a,[0.0,0.0,0.0,-1.0],0.5)[3] == 1.0
+    let b = slerp(a,[0.0,1.0,0.0,0.0],0.5)
+    assert std.f64.abs(b[1]*b[3]-0.5) < 1e-8
+}

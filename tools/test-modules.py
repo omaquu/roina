@@ -45,7 +45,7 @@ class HeadlessModules(unittest.TestCase):
                                   (dest / Path(spec["source"]).name).read_text(encoding="utf-8"))
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
         # Simulation and spatial queries have their own source isolation checks.
-        for name, kernel in (("symplect", "rigid"), ("strands", "strands"),
+        for name, kernel in (("bloodlathe", "rig"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
@@ -144,6 +144,11 @@ class HeadlessModules(unittest.TestCase):
         for name, arg in (("vortex", {"depth":2}), ("dissolve", {"width":-1}),
                           ("fresnel", {"cosine":True})):
             self.assertNotEqual(cli("call", name, json.dumps(arg)).returncode, 0)
+
+    def test_lathed_actor(self):
+        self.assertEqual(self.invoke("bloodlathe", time=1.5, yaw=-1.57079632679),
+                         dict(row=24, column=4, phase=.5))
+        self.assertEqual(self.invoke("bloodlathe", time=1, loops=0)["column"], 7)
 
     def test_sphere_and_strand_calls(self):
         start = self.invoke("symplect", steps=0)

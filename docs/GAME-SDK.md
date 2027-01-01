@@ -1,5 +1,7 @@
 # Roina Game SDK · source preview
 
+Use the [Bloodlathe agent workflow](LATHE-AGENT.md) to create a model. [Shoal](BLOODLATHE.md) imports a GLB with `./roina new actor --lathe model.glb` and runs skeletal animation in Blood on both targets.
+
 Use the repository root and the [pinned tools](BLOOD.md#build-from-source). No global install of Roina is needed. The SDK builds an editable, playable Blood client. Work in a feature branch. Commit your game's source directory and keep the output folders out of Git.
 
 ## First game
