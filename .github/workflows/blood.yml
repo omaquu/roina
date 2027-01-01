@@ -137,9 +137,9 @@ jobs:
           xvfb-run -a sh -c 'dist-native/spectrum/Roina --benchmark > checks/spectrum.jsonl'
           xvfb-run -a sh -c 'dist-native/kinetic/Roina --benchmark > checks/kinetic.jsonl'
           xvfb-run -a sh -c 'dist-native/silk/Roina --benchmark > checks/silk.jsonl'
-          for game in shoal crowd lantern; do
-            xvfb-run -a dist-native/$game/Roina --benchmark > checks/$game.jsonl
-          done
+          xvfb-run -a sh -c 'dist-native/shoal/Roina --benchmark > checks/shoal.jsonl'
+          xvfb-run -a sh -c 'dist-native/crowd/Roina --benchmark > checks/crowd.jsonl'
+          xvfb-run -a sh -c 'dist-native/lantern/Roina --benchmark > checks/lantern.jsonl'
           xvfb-run -a python3 tools/qa-blood-dispatch.py
           cmp native/notices/Bloodlathe.txt dist-native/shoal/LICENSE-Bloodlathe.txt
           cmp native/notices/symplect3d.txt dist-native/kinetic/LICENSE-symplect3d.txt

@@ -68,6 +68,15 @@ class TestAssets(unittest.TestCase):
         self.assertEqual((info["joints"], info["tracks"], info["selected"]), (0, 0, None))
         self.assertEqual(struct.unpack_from("<3f", bank, 36), (2, 1, 0))
 
+    def test_exporter_scale_roundoff(self):
+        # Real unit scales from the Bloodlathe mannequin and fox exports.
+        self.doc["nodes"][0]["scale"] = [1, 0.9999996423721313, 1.0000014305114746]
+        self.assertEqual(glb.prepare(encode(self.doc, self.payload)), glb.prepare(self.data))
+        for scale in ([1, 1, 1.0001], [1, .99, 1], [1, 1], [0, 0, 0]):
+            self.doc["nodes"][0]["scale"] = scale
+            with self.assertRaises(ValueError):
+                glb.prepare(encode(self.doc, self.payload))
+
     def test_selected_scene(self):
         self.doc["nodes"].append(dict(mesh=0, skin=0))
         self.assertEqual(glb.prepare(encode(self.doc, self.payload))[0]["triangles"], 502)

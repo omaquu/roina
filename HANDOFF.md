@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-039 · 2027-01-01** · Continue on feature/r-039-blood-runtime until merged. Stacked on [#25](https://github.com/omaquu/roina/pull/25) at 0baa343. [#23](https://github.com/omaquu/roina/pull/23) and [#24](https://github.com/omaquu/roina/pull/24) merged into develop at 96b11ed. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
+**R-039 · 2027-01-01** · Continue on feature/r-039-blood-runtime until merged. Stacked on [#25](https://github.com/omaquu/roina/pull/25) at 63a7971. [#23](https://github.com/omaquu/roina/pull/23) and [#24](https://github.com/omaquu/roina/pull/24) merged into develop at 96b11ed. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
 
 ## Next task: R-022 — stream a bounded world with persistent populations
 
@@ -14,7 +14,7 @@ Bring the [spatial index](docs/SPATIAL.md) and [terrain scheduler](docs/DISPATCH
 
 ## Verified
 
-Blood 0.0.28 checks, clean lint, 35 tests for each Probe variant, 23 Crowd tests and 21 Lantern tests. All 18 dispatch traces matched settled geometry and gameplay. The first Crowd replay frame tested 400 of 4096 centres and retained 90 after frustum tests. Native Linux and offline Chromium matched on 96 frames in each new client. [Lighting QA](docs/LIGHTING.md) also compares rendered pixels across GL and WebGL. The 74-call catalog includes dispatch, spatial, lighting and bloodlathe. The existing browser lab passed npm run verify.
+Blood 0.0.28 checks, clean lint, 35 tests for each Probe variant, 23 Crowd tests and 21 Lantern tests. All 18 dispatch traces matched settled geometry and gameplay. The first Crowd replay frame tested 400 of 4096 centres and retained 90 after frustum tests. Native Linux and offline Chromium matched on 96 frames in each new client. [Lighting QA](docs/LIGHTING.md) also compares rendered pixels across GL and WebGL. The 74-call catalog includes dispatch, spatial, lighting and bloodlathe. The existing browser lab passed npm run verify. Redirect JSONL files inside the Xvfb shell so SDL diagnostics stay on the CI log.
 
 ## Limitations
 
@@ -26,7 +26,7 @@ Return to probe or zero the owner target. Omit spatial and its callers. Remove l
 
 ## History of SDK work
 
-- **R-038** adds [Bloodlathe](docs/BLOODLATHE.md) in [#25](https://github.com/omaquu/roina/pull/25). Shoal passed 22 Blood tests and 96 offline replay frames. The eight upstream authoring schemas were exercised. Complete image-to-model generation remains untested.
+- **R-038** adds [Bloodlathe](docs/BLOODLATHE.md) in [#25](https://github.com/omaquu/roina/pull/25). Shoal passed 22 Blood tests. The fish, walking fox and 65-joint mannequin each passed 96 offline replay frames, including float32 scale rounding on the latter two rigs. The eight upstream authoring schemas were exercised. Complete image-to-model generation remains untested.
 - **R-037** adds [Wobble](docs/WOBBLE.md), [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md) in [#24](https://github.com/omaquu/roina/pull/24), with 96-frame parity for all three clients.
 - **R-036** adds [Quarry](docs/MESH-PAGES.md) in [#23](https://github.com/omaquu/roina/pull/23), two LOD cuts, index page fallback and GPU occlusion behind a known solid rectangle. 96-frame desktop and HTML tests checked 347,817 indices. Omit --paged for the resident importer.
 - **R-035** brought the original 54 [Spectrum effects](docs/EFFECTS.md) and opt-in desktop compute alongside WebGPU. [#22](https://github.com/omaquu/roina/pull/22) merged into develop at f74d36f.
