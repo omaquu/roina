@@ -61,11 +61,13 @@ EFFECTS = {
     },
 }
 
+WOBBLE_REF = "e0d4f9c363c3f3f4b617d8ed5cc71d0ea4950ecf"
 EFFECTS_REF = "7fed1ab6d3352e03a2fd4d4890074145889b2e53"
 
 
 # Public call names are distinct from the composable game.json packages.
 EFFECT_PACKS = {
+    "wobble": "wobble/wobble.blood",
     "combat": "fxcombat/combat.blood", "magic": "fxmagic/magic.blood",
     **dict.fromkeys(("camera", "color", "rendering"), "fxoptics/optics.blood"),
     **dict.fromkeys(("particles", "environment", "materials", "tools"), "fxworld/world_fx.blood"),
@@ -105,9 +107,12 @@ def find_effects(query, ready):
         text = " ".join(fields).casefold()
         if not all(term in text for term in terms):
             continue
+        upstream = (f"https://github.com/dxu/wobble-fx/tree/{WOBBLE_REF}/{item['id']}"
+                    if item["category"] == "wobble" else
+                    f"https://github.com/csdjk/GameDev-AI/tree/{EFFECTS_REF}/skills/{item['id']}")
         row = dict(item, status="blood", source=spec["source"], manifest=spec["manifest"],
                    slot=spec["slot"], sample="spectrum" if "function" in spec else "arcana",
-                   upstream=f"https://github.com/csdjk/GameDev-AI/tree/{EFFECTS_REF}/skills/{item['id']}",
+                   upstream=upstream,
                    example=["python3", "tools/modules.py", "call", name, "{}"])
         if "function" in spec:
             row["function"] = spec["function"]
@@ -117,6 +122,47 @@ def find_effects(query, ready):
 
 MODULES = {
     **EFFECTS,
+    "symplect": {
+        "source": "native/modules/symplect/rigid.blood",
+        "description": "Follow a 1 kg solid sphere of radius 0.25 m over a horizontal plane.",
+        "inputs": {
+            "height": number(2, 0.25, 100, "Initial centre height in metres"),
+            "vx": number(2, -20, 20, "Initial X velocity in m/s"),
+            "vy": number(0, -20, 20, "Initial Y velocity in m/s"),
+            "vz": number(0, -20, 20, "Initial Z velocity in m/s"),
+            "bounce": number(0.65, 0, 1, "Restitution coefficient"),
+            "friction": number(0.4, 0, 2, "Coulomb friction coefficient"),
+            "steps": number(60, 0, 600, "Ticks at 60 Hz", "integer"),
+        },
+        "outputs": {
+            "x": "Centre X (m)", "y": "Centre Y (m)", "z": "Centre Z (m)",
+            "vx": "Velocity X (m/s)", "vy": "Velocity Y (m/s)", "vz": "Velocity Z (m/s)",
+            "energy": "Linear and rotational kinetic energy (J)",
+            "impacts": "Contacts above 0.5 m/s closing speed", "peak": "Peak normal impulse (N s)",
+        },
+    },
+    "strands": {
+        "source": "native/modules/strands/strands.blood",
+        "description": "Simulate two hair locks with scalp contact, gravity, wind and optional tie.",
+        "inputs": {
+            "steps": number(120, 0, 600, "Ticks at 60 Hz", "integer"),
+            "wind": number(1.5, -8, 8, "Wind speed (m/s)"),
+            "gravity": number(9.81, 0, 30, "Downward acceleration (m/s²)"),
+            "mass": number(1, 0.1, 10, "Grams per node"),
+            "stiffness": number(0.28, 0, 1, "Bending stiffness"),
+            "curl": number(0.45, 0, 1, "Rest curl"),
+            "loss": number(0.07, 0, 1, "Damping"),
+            "charge": number(0.18, 0, 1, "Electrostatic repulsion"),
+            "oil": number(0.15, 0, 1, "Cohesion"),
+            "wetness": number(0, 0, 1, "Water saturation"),
+            "tie": number(0, 0, 1, "1 to bind the locks", "integer"),
+        },
+        "outputs": {
+            "tip_x": "Tip X (m)", "tip_y": "Tip Y (m)", "tip_z": "Tip Z (m)",
+            "stretch_max": "Largest segment length error (m)",
+            "clearance_min": "Smallest distance from scalp (m)",
+        },
+    },
     "adaptive": {
         "source": "native/modules/occlusion/adaptive.blood",
         "description": "Follow one Atlas patch along a linear camera path with fresh occlusion history.",

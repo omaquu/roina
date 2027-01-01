@@ -1,0 +1,356 @@
+namespace strands
+
+@repr(C)
+pub struct Lock {
+    p: [[f64;3];17] = [[0.0;3];17]
+    old: [[f64;3];17] = [[0.0;3];17]
+    link: f64 = 0.024
+    phase: f64 = 0.0
+    last: u64 = 16
+    wave: f64 = 1.0
+    pin: u64 = 0
+    clip: [f64;3] = [0.0;3]
+}
+
+// Head-local metres, Y up. Radius and segment length are fixed at planting.
+// Non-gravitational forces act on the specified dry mass in grams per node.
+pub struct Params {
+    wind: f64 = 1.5
+    gravity: f64 = 9.81
+    mass: f64 = 1.0
+    stiffness: f64 = 0.28
+    curl: f64 = 0.45
+    loss: f64 = 0.07
+    charge: f64 = 0.18
+    oil: f64 = 0.15
+    wetness: f64 = 0.0
+    tie: bool = false
+}
+
+priv const SCALP: f64 = 0.105
+
+priv fn dot(a:[f64;3],b:[f64;3]) -> f64 {
+    a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+}
+
+priv fn plus(a:[f64;3],b:[f64;3],scale:f64) -> [f64;3] {
+    [a[0]+scale*b[0],a[1]+scale*b[1],a[2]+scale*b[2]]
+}
+
+priv fn length(v:[f64;3]) -> f64 { std.f64.sqrt(dot(v,v)) }
+
+priv fn unit(v:[f64;3]) -> [f64;3] {
+    let n = length(v)
+    if n < 1.0e-12 { return [0.0,1.0,0.0] }
+    [v[0]/n,v[1]/n,v[2]/n]
+}
+
+// The angular limit is the tangent to the scalp when the contact can
+// occur inside the segment, and the intersection circle for shorter links.
+// Choosing a direction on this cone preserves link length exactly.
+priv fn project(parent:[f64;3],direction:[f64;3],link:f64) -> [f64;3] {
+    let axis = unit(direction)
+    let r = length(parent)
+    if r >= SCALP+link { return plus(parent,axis,link) }
+    let n = unit(parent)
+    let gap = std.f64.max(0.0,r*r-SCALP*SCALP)
+    let limit = if gap < link*link { -std.f64.sqrt(gap)/r }
+        else { -(gap+link*link)/(2.0*r*link) }
+    let incoming = dot(n,axis)
+    if incoming >= limit { return plus(parent,axis,link) }
+    let tangent = plus(axis,n,-incoming)
+    if dot(tangent,tangent) < 1.0e-14 {
+        tangent = if std.f64.abs(n[0])<0.7 { [0.0,-n[2],n[1]] } else { [-n[1],n[0],0.0] }
+    }
+    let side = link*std.f64.sqrt(std.f64.max(0.0,1.0-limit*limit))
+    plus(plus(parent,n,link*limit),unit(tangent),side)
+}
+
+priv fn rest(root:[f64;3],phase:f64,curl:f64,j:u64) -> [f64;3] {
+    let i = j.to_f64()
+    let falloff = 1.0/(0.55+0.12*i*i)
+    let radial = 10.0*falloff
+    let a = phase+1.23*i
+    let twist = curl*std.f64.min(1.0,i/4.0)
+    unit([root[0]*radial+twist*std.f64.cos(a),root[1]*radial-1.0,
+          (root[2]-0.069)*radial-0.15+twist*std.f64.sin(a)])
+}
+
+priv fn valid(p:Params) -> bool {
+    if !(p.mass>=0.1 && p.mass<=10.0 && std.f64.abs(p.wind)<=8.0 && p.gravity>=0.0 && p.gravity<=30.0) { return false }
+    for x in [p.stiffness,p.curl,p.loss,p.charge,p.oil,p.wetness] {
+        if !(x>=0.0 && x<=1.0) { return false }
+    }
+    true
+}
+
+pub fn plant(mut hair:Lock,normal:[f64;3],phase:f64,metres:f64,p:Params) -> bool {
+    if !valid(p) || !(metres>=0.04 && metres<=0.8 && std.f64.abs(phase)<=10000.0) { return false }
+    let n = length(normal)
+    if !(n>1.0e-9 && n<1.0e6) { return false }
+    hair = Lock { phase:phase,link:metres/16.0 }
+    let root = plus([0.0,0.0,0.0],normal,SCALP/n)
+    hair.p[0] = root
+    for j in 1u64..17 {
+        let v = rest(root,phase,p.curl,j)
+        hair.p[j] = project(hair.p[j-1],v,hair.link)
+    }
+    hair.old = hair.p
+    true
+}
+
+// One grooming pass. A zero cut index leaves the length unchanged. Clip is
+// a compliant pin in head-local space and remains active until released.
+pub struct Groom {
+    center: [f64;3] = [0.0;3]
+    radius: f64 = 0.0
+    stroke: [f64;3] = [0.0;3]
+    iron: f64 = 0.0
+    wash: bool = false
+    cut: u64 = 0
+    pin: u64 = 0
+    release: bool = false
+}
+
+priv fn ready(l:Lock) -> bool {
+    if l.last<1 || l.last>16 || l.pin>l.last || !(l.link>=0.0025 && l.link<=0.05 &&
+        std.f64.abs(length(l.p[0])-SCALP)<1.0e-7 && std.f64.abs(l.phase)<=10000.0 &&
+        l.wave>=0.0 && l.wave<=1.0 && length(l.clip)<=2.0) { return false }
+    for j in 1u64..l.last+1 {
+        if !(length(l.p[j])<2.0 && length(l.old[j])<2.0) { return false }
+    }
+    true
+}
+
+pub fn groom(mut hair:Lock,tool:Groom) -> bool {
+    if !ready(hair) || !(tool.cut<=hair.last && tool.pin<=hair.last &&
+         tool.radius>=0.0 && tool.radius<=1.0 && tool.iron>=0.0 && tool.iron<=1.0 &&
+         length(tool.center)<=2.0 && length(tool.stroke)<=0.25) { return false }
+    if tool.cut>0 && tool.pin>tool.cut { return false }
+    if tool.cut>0 { hair.last = tool.cut }
+    if tool.release || hair.pin>hair.last { hair.pin = 0 }
+    if tool.pin>0 {
+        hair.pin = tool.pin
+        hair.clip = tool.center
+    }
+    if tool.wash { hair.wave = 1.0 }
+    hair.wave *= 1.0-tool.iron
+    if tool.radius>0.0 && length(tool.stroke)>0.0 {
+        let touched = false
+        for j in 1u64..hair.last+1 {
+            let d = length(plus(hair.p[j],tool.center,-1.0))
+            let u = std.f64.max(0.0,1.0-d/tool.radius)
+            if u>0.0 { touched = true }
+            if !touched { continue }
+            let previous = hair.p[j]
+            let proposed = plus(previous,tool.stroke,u*u)
+            hair.p[j] = project(hair.p[j-1],plus(proposed,hair.p[j-1],-1.0),hair.link)
+            // A displaced parent can move the rest of the chain. Retain
+            // the local velocity where the brush never made contact.
+            if u>0.0 { hair.old[j] = hair.p[j] }
+            else { hair.old[j] = plus(hair.old[j],plus(hair.p[j],previous,-1.0),1.0) }
+        }
+    }
+    true
+}
+
+// Verlet prediction. Pair neighbouring locks in the caller's root order.
+// Equal and opposite pair forces give local cohesion and electrostatic
+// separation in linear time. Use the same old pose for both members.
+priv fn predict(mut hair:Lock,p:Params) {
+    let damping = std.f64.sqrt(1.0-p.loss)*(1.0-0.18*p.wetness)
+    let mass = p.mass*(1.0+1.8*p.wetness)
+    for j in 1u64..hair.last+1 {
+        let here = hair.p[j]
+        let step = plus(here,hair.old[j],-1.0)
+        let scale = std.f64.min(damping,0.023/std.f64.max(1.0e-9,length(step)))
+        let air = 2.9*(p.wind-120.0*step[0])/mass
+        let accel = [air,-p.gravity,-2.9*120.0*step[2]/mass]
+        hair.old[j] = here
+        hair.p[j] = plus(plus(here,step,scale),accel,1.0/14400.0)
+    }
+}
+
+priv fn style(mut hair:Lock,p:Params) {
+    // Compliant ties allow targets beyond the strand's reachable set.
+    let pin = if hair.pin>0 { hair.pin } else if p.tie { std.num.min(11u64,hair.last) } else { 0u64 }
+    // The reverse sweep transmits load from the tip towards the root.
+    for i in 0u64..hair.last-1 {
+        let j = hair.last-i
+        let d = plus(hair.p[j],hair.p[j-1],-1.0)
+        let gap = length(d)-hair.link
+        hair.p[j-1] = plus(hair.p[j-1],unit(d),0.49*gap)
+    }
+    // Bend towards the rest curvature (difference of adjacent tangents).
+    // Weaker shape memory keeps the lock oriented about its root. Water
+    // increases the mass while reducing both wave and bending response.
+    let curl = p.curl*(1.0-0.82*p.wetness)*hair.wave
+    let previous_goal: [f64;3] = [0.0;3]
+    for j in 1u64..hair.last+1 {
+        let a = hair.p[j-1]
+        let dir = unit(plus(hair.p[j],a,-1.0))
+        let goal = rest(hair.p[0],hair.phase,curl,j)
+        let bend = p.stiffness/(1.0+p.wetness)
+        let axis = plus(dir,plus(goal,dir,-1.0),0.29*bend)
+        if j>1 {
+            let previous = unit(plus(a,hair.p[j-2],-1.0))
+            let curve = plus(goal,previous_goal,-1.0)
+            let local = unit(plus(previous,curve,1.0))
+            axis = plus(axis,plus(local,axis,-1.0),0.24*bend)
+        }
+        previous_goal = goal
+        hair.p[j] = project(a,axis,hair.link)
+    }
+    if pin==0 { return }
+    // A short backward/forward reach solve spreads the correction through
+    // the whole prefix. A blocked or unreachable pin never stretches a link.
+    let target = if hair.pin>0 { hair.clip } else { [0.0f64,-0.067,-0.148] }
+    let delta = plus(target,hair.p[pin],-1.0)
+    let travel = std.f64.min(0.9,0.023/std.f64.max(1.0e-9,length(delta)))
+    let goal = plus(hair.p[pin],delta,travel)
+    for _ in 0..3 {
+        hair.p[pin] = goal
+        for i in 0u64..pin-1 {
+            let j = pin-i
+            let axis = unit(plus(hair.p[j-1],hair.p[j],-1.0))
+            hair.p[j-1] = plus(hair.p[j],axis,hair.link)
+        }
+        for j in 1u64..pin+1 {
+            let a = hair.p[j-1]
+            hair.p[j] = project(a,plus(hair.p[j],a,-1.0),hair.link)
+        }
+    }
+    for j in pin+1..hair.last+1 {
+        let a = hair.p[j-1]
+        hair.p[j] = project(a,plus(hair.p[j],a,-1.0),hair.link)
+    }
+}
+
+// One 60 Hz frame, two 120 Hz substeps. No allocation, I/O or global state.
+pub fn tick(mut batch:[Lock],p:Params) -> bool {
+    if !valid(p) { return false }
+    for l in batch { if !ready(l) { return false } }
+    for _ in 0..2 {
+        for i in 0u64..batch.len() { predict(mut batch[i],p) }
+        for pair in 0u64..batch.len()/2 {
+            let a = 2*pair
+            let b = a+1
+            let end = std.num.min(batch[a].last,batch[b].last)
+            for j in 1u64..end+1 {
+                let d = plus(batch[a].old[j],batch[b].old[j],-1.0)
+                let r = length(d)
+                if r < 0.000001 || r > 0.1 { continue }
+                let repel = p.charge*(1.0-p.wetness)*std.f64.max(0.0,0.034-r)
+                let pull = (p.oil+0.38*p.wetness)*std.f64.max(0.0,r-0.004)
+                let f = (0.08*repel-0.022*pull)/r
+                batch[a].p[j] = plus(batch[a].p[j],d,f)
+                batch[b].p[j] = plus(batch[b].p[j],d,-f)
+            }
+        }
+        for i in 0u64..batch.len() { style(mut batch[i],p) }
+    }
+    true
+}
+
+// Max absolute stretch and minimum signed clearance over the entire
+// polyline, including segment interiors. The root touches the sphere.
+pub fn errors(hair:Lock) -> [f64;2] {
+    let stretch = 0.0
+    let clearance = 1.0
+    for j in 1u64..std.num.min(16u64,hair.last)+1 {
+        let a = hair.p[j-1]
+        let d = plus(hair.p[j],a,-1.0)
+        let u = std.f64.clamp(-dot(a,d)/std.f64.max(1.0e-12,dot(d,d)),0.0,1.0)
+        stretch = std.f64.max(stretch,std.f64.abs(length(d)-hair.link))
+        clearance = std.f64.min(clearance,length(plus(a,d,u))-SCALP)
+    }
+    [stretch,clearance]
+}
+
+test "root and every segment stay outside the scalp under opposing gusts and an unreachable clip" {
+    let locks = [Lock {},Lock {}]
+    let p = Params {gravity:30.0,mass:0.1,wind:8.0,loss:0.0,stiffness:0.0,charge:1.0,oil:1.0}
+    assert plant(mut locks[0],[0.0,1.0,0.0],0.0,0.42,p)
+    assert plant(mut locks[1],[0.13,0.86,0.1],0.3,0.37,p)
+    let root = locks[0].p[0]
+    assert groom(mut locks[0],Groom {pin:3,center:[0.0,-0.75,0.0]})
+    for i in 0..180 {
+        if i%20 == 0 { p.wind = -p.wind }
+        assert tick(mut locks,p)
+        for l in locks {
+            let e = errors(l)
+            assert e[0] < 1.0e-9 && e[1] > -1.0e-9
+        }
+        assert length(plus(root,locks[0].p[0],-1.0)) == 0.0
+    }
+}
+
+test "ties gather the crown and stay compliant" {
+    let locks = [Lock {}]
+    let p = Params {tie:true}
+    assert plant(mut locks[0],[0.68,0.74,0.05],0.28,0.375,p)
+    let target: [f64;3] = [0.0,-0.067,-0.148]
+    assert length(plus(locks[0].p[11],target,-1.0)) > 0.09
+    for _ in 0..90 { assert tick(mut locks,p) }
+    assert length(plus(locks[0].p[11],target,-1.0)) < 0.01
+}
+
+test "grooming moves only free nodes, restores wave, shortens locks and drops stale pins" {
+    let locks = [Lock {}]
+    assert plant(mut locks[0],[0.9,0.08,-0.28],0.5,0.4,Params {})
+    let before = locks[0].p[16]
+    assert groom(mut locks[0],Groom {pin:13,center:before,radius:0.09,stroke:[0.04,0.0,0.0],iron:1.0})
+    assert locks[0].wave==0.0 && locks[0].pin==13 && locks[0].p[16][0]>before[0]
+    assert groom(mut locks[0],Groom {cut:7,wash:true})
+    assert locks[0].wave==1.0 && locks[0].pin==0 && locks[0].last==7
+    let tip = locks[0].p[7]
+    assert !groom(mut locks[0],Groom {pin:8})
+    assert tick(mut locks,Params {wetness:1.0})
+    assert tip[1]!=locks[0].p[7][1]
+    assert errors(locks[0])[0]<0.00000001
+}
+
+test "a rejected frame preserves every earlier lock" {
+    let batch = [Lock {},Lock {}]
+    assert !plant(mut batch[0],[0.0,0.0,0.0],0.0,0.4,Params {})
+    assert plant(mut batch[0],[0.8,0.1,-0.7],0.0,0.4,Params {})
+    let x = batch[0].p[16][0]
+    assert !tick(mut batch,Params {})
+    assert plant(mut batch[1],[0.6,0.4,-0.7],0.0,0.4,Params {})
+    assert !tick(mut batch,Params {mass:0.0})
+    assert !tick(mut batch,Params {wind:std.f64.NAN})
+    assert batch[0].p[16][0]==x
+}
+
+test "nearby locks separate under charge and clump with oil" {
+    let locks = [Lock {},Lock {}]
+    let p = Params {gravity:0.0,wind:0.0,stiffness:0.0,charge:1.0,oil:0.0}
+    assert plant(mut locks[0],[0.06,0.0,-1.0],0.0,0.33,p)
+    assert plant(mut locks[1],[-0.06,0.0,-1.0],0.0,0.33,p)
+    let before = length(plus(locks[0].p[16],locks[1].p[16],-1.0))
+    assert tick(mut locks,p)
+    let spread = length(plus(locks[0].p[16],locks[1].p[16],-1.0))
+    assert spread > before
+    p.charge = 0.0
+    p.oil = 1.0
+    for _ in 0..15 { assert tick(mut locks,p) }
+    assert length(plus(locks[0].p[16],locks[1].p[16],-1.0)) < spread
+}
+
+test "a distant or idle brush leaves position and velocity unchanged" {
+    let locks = [Lock {}]
+    let p = Params { wind:5.0 }
+    assert plant(mut locks[0],[0.68,0.74,0.05],0.28,0.375,p)
+    assert tick(mut locks,p)
+    let before = locks[0].p
+    let history = locks[0].old
+    assert length(plus(before[16],history[16],-1.0)) > 0.0
+    assert groom(mut locks[0],Groom {center:[1.0,0.0,0.0],radius:0.1,stroke:[0.02,0.0,0.0]})
+    assert groom(mut locks[0],Groom {center:before[16],radius:0.1})
+    for j in 0u64..17 {
+        for k in 0u64..3 {
+            assert locks[0].p[j][k] == before[j][k]
+            assert locks[0].old[j][k] == history[j][k]
+        }
+    }
+}

@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import sharp from "sharp";
 
+const effects = JSON.parse(await readFile("native/api/effects.json", "utf8"));
 const url = pathToFileURL("dist-web/spectrum.html").href;
 const native = (await readFile("checks/spectrum.jsonl", "utf8"))
   .trim()
@@ -64,6 +65,9 @@ try {
   assert.ok(
     (await replay.textContent("main")).includes("Copyright (c) 2026 csdjk"),
   );
+  assert.ok(
+    (await replay.textContent("main")).includes("Copyright (c) 2026 dxu"),
+  );
   await replay.close();
 
   const game = await open(false);
@@ -85,7 +89,7 @@ try {
   assert.equal(await game.evaluate(() => roina.test()), 1);
   const pictures = [];
   const unique = new Set();
-  for (let slot = 1; slot <= 54; slot++) {
+  for (let slot = 1; slot <= effects.length; slot++) {
     if (slot > 1) {
       await advance(2, "d");
       await advance(2);
@@ -94,11 +98,18 @@ try {
     assert.equal(metric, slot * 1000 + 85);
     const frame = await game.screenshot();
     if (slot === 1) await sharp(frame).png().toFile("checks/spectrum.png");
-    const centre = await sharp(frame)
-      .extract({ left: 80, top: 52, width: 480, height: 264 })
-      .removeAlpha()
-      .raw()
-      .toBuffer();
+    const region = (frame) =>
+      sharp(frame)
+        .extract({ left: 80, top: 52, width: 480, height: 264 })
+        .removeAlpha()
+        .raw()
+        .toBuffer();
+    const centre = await region(frame);
+    if (effects[slot - 1].category === "wobble") {
+      await advance(6);
+      const later = await region(await game.screenshot());
+      assert.ok(!centre.equals(later), "Frozen scene in gallery slot " + slot);
+    }
     let lo = 765,
       hi = 0;
     for (let i = 0; i < centre.length; i += 3) {
@@ -114,9 +125,14 @@ try {
       top: Math.floor((slot - 1) / 6) * 180,
     });
   }
-  assert.equal(unique.size, 54);
+  assert.equal(unique.size, effects.length);
   await sharp({
-    create: { width: 1920, height: 1620, channels: 3, background: "#0b1020" },
+    create: {
+      width: 1920,
+      height: Math.ceil(effects.length / 6) * 180,
+      channels: 3,
+      background: "#0b1020",
+    },
   })
     .composite(pictures)
     .png()
@@ -150,9 +166,13 @@ try {
       .isVisible(),
     true,
   );
+  assert.equal(
+    await game.locator("summary", { hasText: "wobble-fx license" }).isVisible(),
+    true,
+  );
   assert.deepEqual(errors, []);
   console.log(
-    "96 matching native and browser frames. 54 unique previews, controls, pause and reset passed.",
+    `96 matching native and browser frames. ${effects.length} unique previews, controls, pause and reset passed.`,
   );
 } finally {
   await browser.close();

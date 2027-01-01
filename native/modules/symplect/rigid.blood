@@ -1,0 +1,448 @@
+namespace symplect
+
+// Fixed-step adaptation of symplect3d's rigid contact model. MIT, copyright
+// (c) 2026 tuzumi minami. See docs/SYMPLECT.md. Coordinates in metres,
+// mass in kg, time in seconds. Analytic spheres have isotropic inertia.
+@repr(C)
+@derive(Copy)
+pub struct Surface {
+    bounce: f64 = 0.65
+    friction: f64 = 0.4
+    rolling: f64 = 0.0
+}
+
+@repr(C)
+pub struct Ball {
+    center: [f64;3] = [0.0;3]
+    velocity: [f64;3] = [0.0;3]
+    spin: [f64;3] = [0.0;3]
+    rotation: [f64;4] = [0.0,0.0,0.0,1.0]
+    radius: f64 = 0.25
+    mass: f64 = 1.0
+    surface: Surface = Surface {}
+}
+
+// A centre p belongs on the positive side of dot(p,normal) = offset.
+@repr(C)
+@derive(Copy)
+pub struct Plane {
+    normal: [f64;3] = [0.0,1.0,0.0]
+    offset: f64 = 0.0
+    surface: Surface = Surface {}
+}
+
+// a and b are ball indices. b = -1 - plane index for a static plane.
+// Normal points towards ball a. Speed is the initial closing speed in m/s.
+@derive(Copy)
+pub struct Contact {
+    a: i32
+    b: i32
+    substep: i32
+    normal: [f64;3]
+    speed: f64
+    impulse: f64
+}
+
+priv const DT: f64 = 1.0/480.0
+priv const BOUNCE_SPEED: f64 = 0.5
+
+priv fn dot(a:[f64;3],b:[f64;3]) -> f64 {
+    a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+}
+
+priv fn cross(a:[f64;3],b:[f64;3]) -> [f64;3] {
+    [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+}
+
+priv fn plus(a:[f64;3],b:[f64;3],s:f64) -> [f64;3] {
+    [a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]]
+}
+
+priv fn scale(a:[f64;3],s:f64) -> [f64;3] { [a[0]*s,a[1]*s,a[2]*s] }
+
+priv fn limit(a:[f64;3],maximum:f64) -> [f64;3] {
+    let n2 = dot(a,a)
+    if n2 <= maximum*maximum { return a }
+    scale(a,maximum/std.f64.sqrt(n2))
+}
+
+priv fn inv(b:Ball) -> f64 { if b.mass == 0.0 { 0.0 } else { 1.0/b.mass } }
+
+pub fn kinetic_energy(b:Ball) -> f64 {
+    b.mass*(0.5*dot(b.velocity,b.velocity)+0.2*b.radius*b.radius*dot(b.spin,b.spin))
+}
+
+priv fn surface_ok(s:Surface) -> bool {
+    s.bounce >= 0.0 && s.bounce <= 1.0 && s.friction >= 0.0 && s.friction <= 4.0 &&
+    s.rolling >= 0.0 && s.rolling <= 10.0
+}
+
+priv fn valid(b:Ball) -> bool {
+    if !surface_ok(b.surface) || !(b.radius >= 0.005 && b.radius <= 1000.0) { return false }
+    if !(b.mass == 0.0 || (b.mass >= 0.0001 && b.mass <= 1000000.0)) { return false }
+    let speed = dot(b.velocity,b.velocity)
+    let w = dot(b.spin,b.spin)
+    if b.mass == 0.0 && (speed != 0.0 || w != 0.0) { return false }
+    let q = b.rotation
+    let norm = q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]
+    norm >= 0.99999 && norm <= 1.00001 && speed <= 1.0e8 && w <= 1.0e14 &&
+    dot(b.center,b.center) <= 1.0e16
+}
+
+// Normalized quaternion update with world-space angular velocity.
+priv fn turn(mut b:Ball) {
+    let w2 = dot(b.spin,b.spin)
+    if w2 == 0.0 { return }
+    let w = std.f64.sqrt(w2)
+    let angle = 0.5*DT*w
+    let d = scale(b.spin,std.f64.sin(angle)/w)
+    let c = std.f64.cos(angle)
+    let q = b.rotation
+    let v:[f64;3] = [q[0],q[1],q[2]]
+    let xyz = plus(plus(scale(v,c),d,q[3]),cross(d,v),1.0)
+    let r = c*q[3]-dot(d,v)
+    let n = 1.0/std.f64.sqrt(dot(xyz,xyz)+r*r)
+    b.rotation = [n*xyz[0],n*xyz[1],n*xyz[2],n*r]
+}
+
+// One point per pair. Its two unknown impulses are clamped cumulatively,
+// not independently for every iteration of the contact solver.
+priv struct Pair {
+    a: u64
+    island: u64 = 0
+    b: i32
+    normal: [f64;3]
+    depth: f64
+    speed: f64
+    bounce: f64
+    friction: f64
+    rolling: f64
+    inv_mass_a: f64
+    inv_mass_b: f64
+    inv_inertia_a: f64
+    inv_inertia_b: f64
+    impulse: f64 = 0.0
+    drag: [f64;3] = [0.0;3]
+    torque: [f64;3] = [0.0;3]
+}
+
+priv fn add_pair(mut pairs:Vec<Pair>,balls:[Ball],a:u64,b:i32,n:[f64;3],depth:f64,other:Surface) {
+    let ma = inv(balls[a])
+    let ra = balls[a].radius
+    let sa = balls[a].surface
+    let mb = 0.0
+    let ib = 0.0
+    let v = balls[a].velocity
+    if b >= 0 {
+        let j = b.to_u64()
+        let rb = balls[j].radius
+        mb = inv(balls[j])
+        ib = 2.5*mb/(rb*rb)
+        v = plus(v,balls[j].velocity,-1.0)
+    }
+    pairs.push(Pair {
+        a:a,b:b,normal:n,depth:depth,speed:std.f64.max(0.0,-dot(v,n)),
+        bounce:std.f64.max(sa.bounce,other.bounce),
+        friction:std.f64.sqrt(sa.friction*other.friction),
+        rolling:std.f64.max(sa.rolling,other.rolling),
+        inv_mass_a:ma,inv_mass_b:mb,inv_inertia_a:2.5*ma/(ra*ra),inv_inertia_b:ib
+    })
+}
+
+priv fn detect(mut pairs:Vec<Pair>,balls:[Ball],planes:[Plane]) {
+    pairs.clear()
+    for i in 0u64..balls.len() {
+        let p = balls[i].center
+        let r = balls[i].radius
+        if balls[i].mass != 0.0 {
+            for j in 0u64..planes.len() {
+                let ground = planes[j]
+                let d = ground.offset+r-dot(p,ground.normal)
+                if d >= 0.0 { add_pair(mut pairs,balls,i,-1-j.to_i32(),ground.normal,d,ground.surface) }
+            }
+        }
+        for j in (i+1)..balls.len() {
+            if balls[i].mass == 0.0 && balls[j].mass == 0.0 { continue }
+            let delta = plus(p,balls[j].center,-1.0)
+            let sum = r+balls[j].radius
+            let d2 = dot(delta,delta)
+            if d2 > sum*sum { continue }
+            let length = std.f64.sqrt(d2)
+            let n:[f64;3] = if length <= 1.0e-12 { [1.0,0.0,0.0] } else { scale(delta,1.0/length) }
+            add_pair(mut pairs,balls,i,j.to_i32(),n,sum-length,balls[j].surface)
+        }
+    }
+}
+
+priv fn solve_one(mut balls:[Ball],mut p:Pair,elastic:bool) {
+    let n = p.normal
+    let i = p.a
+    let j = if p.b >= 0 { p.b.to_u64() } else { i }
+    let v = balls[i].velocity
+    let spin = scale(balls[i].spin,-balls[i].radius)
+    if p.b >= 0 {
+        v = plus(v,balls[j].velocity,-1.0)
+        spin = plus(spin,balls[j].spin,-balls[j].radius)
+    }
+    let closing = dot(v,n)
+    let target = if elastic && p.speed > BOUNCE_SPEED { p.bounce*p.speed } else { 0.0 }
+    let mobility = p.inv_mass_a+p.inv_mass_b
+    let push = std.f64.max(0.0,p.impulse+(target-closing)/mobility)
+    let force = scale(n,push-p.impulse)
+    p.impulse = push
+    // At the surface, v_t includes the motion from spin. A solid
+    // sphere contributes 1/m + r^2/I = 3.5/m to tangential mobility.
+    let tangent = plus(plus(v,n,-closing),cross(spin,n),1.0)
+    let drag = limit(plus(p.drag,tangent,-1.0/(3.5*mobility)),p.friction*push)
+    let change = plus(drag,p.drag,-1.0)
+    p.drag = drag
+    force = plus(force,change,1.0)
+    let torque = cross(change,n)
+    if p.inv_mass_a > 0.0 {
+        balls[i].velocity = plus(balls[i].velocity,force,p.inv_mass_a)
+        balls[i].spin = plus(balls[i].spin,torque,p.inv_inertia_a*balls[i].radius)
+    }
+    if p.inv_mass_b > 0.0 {
+        balls[j].velocity = plus(balls[j].velocity,force,-p.inv_mass_b)
+        balls[j].spin = plus(balls[j].spin,torque,p.inv_inertia_b*balls[j].radius)
+    }
+    if p.rolling == 0.0 { return }
+    let relative = balls[i].spin
+    if p.b >= 0 { relative = plus(relative,balls[j].spin,-1.0) }
+    let rolling = limit(plus(p.torque,relative,-1.0/(p.inv_inertia_a+p.inv_inertia_b)),p.rolling*push)
+    let delta = plus(rolling,p.torque,-1.0)
+    p.torque = rolling
+    if p.inv_mass_a > 0.0 { balls[i].spin = plus(balls[i].spin,delta,p.inv_inertia_a) }
+    if p.inv_mass_b > 0.0 { balls[j].spin = plus(balls[j].spin,delta,-p.inv_inertia_b) }
+}
+
+@derive(Copy)
+priv struct Motion { velocity:[f64;3], spin:[f64;3] }
+
+priv fn root(parent:[u64],start:u64) -> u64 {
+    let i = start
+    while parent[i] != i { i = parent[i] }
+    i
+}
+
+// Static shapes cannot transfer impulses between disconnected groups.
+// Check energy per island so an unrelated landing cannot mask a gain.
+priv fn solve(mut balls:[Ball],mut pairs:Vec<Pair>,mut before:Vec<Motion>) {
+    if pairs.is_empty() { return }
+    before.clear()
+    let parent:[u64;128] = [0;128]
+    for i in 0u64..balls.len() { parent[i] = i }
+    for p in pairs {
+        if p.inv_mass_a == 0.0 || p.inv_mass_b == 0.0 { continue }
+        let a = root(parent,p.a)
+        let b = root(parent,p.b.to_u64())
+        parent[std.num.max(a,b)] = std.num.min(a,b)
+    }
+    let start:[f64;128] = [0.0;128]
+    for i in 0u64..balls.len() {
+        parent[i] = root(parent,i)
+        before.push(Motion {velocity:balls[i].velocity,spin:balls[i].spin})
+        start[parent[i]] += kinetic_energy(balls[i])
+    }
+    for p in mut pairs {
+        p.island = if p.inv_mass_a == 0.0 { parent[p.b.to_u64()] } else { parent[p.a] }
+    }
+
+    // Retry an over-energetic island inelastically, then without friction.
+    let done:[bool;128] = [false;128]
+    for attempt in 0..3 {
+        if attempt != 0 {
+            for i in 0u64..balls.len() {
+                if done[parent[i]] { continue }
+                balls[i].velocity = before[i].velocity
+                balls[i].spin = before[i].spin
+            }
+            for p in mut pairs {
+                if done[p.island] { continue }
+                p.impulse = 0.0
+                p.drag = [0.0;3]
+                p.torque = [0.0;3]
+                if attempt == 2 {
+                    p.friction = 0.0
+                    p.rolling = 0.0
+                }
+            }
+        }
+        for _ in 0..16 {
+            for p in mut pairs {
+                if !done[p.island] { solve_one(mut balls,mut p,attempt == 0) }
+            }
+        }
+        let end:[f64;128] = [0.0;128]
+        for i in 0u64..balls.len() { end[parent[i]] += kinetic_energy(balls[i]) }
+        let retry = false
+        for i in 0u64..balls.len() {
+            done[i] = end[i] <= start[i]+1.0e-10*(1.0+start[i])
+            if !done[i] { retry = true }
+        }
+        if !retry { break }
+    }
+}
+
+priv fn separate(mut balls:[Ball],p:Pair) {
+    let shift = std.f64.min(DT,0.2*std.f64.max(0.0,p.depth-0.0005))/(p.inv_mass_a+p.inv_mass_b)
+    if p.inv_mass_a > 0.0 {
+        balls[p.a].center = plus(balls[p.a].center,p.normal,shift*p.inv_mass_a)
+    }
+    if p.inv_mass_b > 0.0 {
+        let j = p.b.to_u64()
+        balls[j].center = plus(balls[j].center,p.normal,-shift*p.inv_mass_b)
+    }
+}
+
+// One Roina tick. The caller owns every slice and the reusable event buffer.
+// Validate the whole world before changing a single body or clearing events.
+pub fn tick(mut balls:[Ball],planes:[Plane],gravity:[f64;3],mut events:Vec<Contact>) -> bool {
+    if balls.len() > 128 || planes.len() > 16 || !(dot(gravity,gravity) <= 1.0e8) { return false }
+    for b in balls { if !valid(b) { return false } }
+    for p in planes {
+        if !(std.f64.abs(dot(p.normal,p.normal)-1.0) <= 1.0e-10 &&
+            std.f64.abs(p.offset) <= 1.0e8 && surface_ok(p.surface)) { return false }
+    }
+    events.clear()
+    let pairs = Vec.with_capacity<Pair>(balls.len())
+    let before = Vec.with_capacity<Motion>(balls.len())
+    for substep in 0i32..8 {
+        for b in mut balls {
+            if b.mass == 0.0 { continue }
+            b.velocity = plus(b.velocity,gravity,DT)
+            b.center = plus(b.center,b.velocity,DT)
+        }
+        detect(mut pairs,balls,planes)
+        solve(mut balls,mut pairs,mut before)
+        for p in pairs {
+            separate(mut balls,p)
+            if p.impulse <= 0.0 { continue }
+            events.push(Contact { a:p.a.to_i32(),b:p.b,substep:substep,normal:p.normal,speed:p.speed,impulse:p.impulse })
+        }
+        for b in mut balls { if b.mass > 0.0 { turn(mut b) } }
+    }
+    true
+}
+
+test "free flight follows eight fixed semi-implicit steps" {
+    let bodies = [Ball {center:[0.5,2.0,-0.5],velocity:[3.0,0.0,1.0]}]
+    let events:Vec<Contact> = []
+    assert tick(mut bodies,[],[0.0,-9.81,0.0],mut events)
+    assert events.is_empty()
+    assert std.f64.abs(bodies[0].center[0]-0.55) < 1.0e-12
+    assert std.f64.abs(bodies[0].center[1]-(2.0-9.81*36.0*DT*DT)) < 1.0e-12
+    assert std.f64.abs(bodies[0].velocity[1]+9.81/60.0) < 1.0e-12
+}
+
+test "equal elastic spheres exchange velocity exactly once" {
+    let bodies = [
+        Ball {center:[-0.25,0.0,0.0],velocity:[2.0,0.0,0.0],surface:Surface {bounce:1.0}},
+        Ball {center:[0.25,0.0,0.0]}
+    ]
+    let events:Vec<Contact> = []
+    assert tick(mut bodies,[],[0.0;3],mut events)
+    assert bodies[0].velocity[0] == 0.0 && bodies[1].velocity[0] == 2.0
+    assert events.len() == 1 && events[0].a == 0 && events[0].b == 1
+    assert events[0].impulse == 2.0 && events[0].speed == 2.0
+}
+
+test "glancing hits conserve momentum and do not add kinetic energy" {
+    let events:Vec<Contact> = []
+    for trial in 0..96 {
+        let u = trial.to_f64()/95.0
+        let mat = Surface {bounce:u,friction:1.7*u,rolling:0.03*u}
+        let a = 0.3+2.5*u
+        let v:[f64;3] = [1.0+2.0*u,3.8*u-1.6,1.2-0.6*u]
+        let bodies = [
+            Ball {center:[-0.25,0.0,0.0],velocity:v,surface:mat,mass:a},
+            Ball {center:[0.25,0.0,0.0],surface:mat}
+        ]
+        let energy = kinetic_energy(bodies[0])
+        assert tick(mut bodies,[],[0.0;3],mut events)
+        let total = plus(bodies[1].velocity,bodies[0].velocity,a)
+        for k in 0u64..3 { assert std.f64.abs(total[k]-a*v[k]) < 1.0e-10 }
+        assert kinetic_energy(bodies[0])+kinetic_energy(bodies[1]) <= energy+1.0e-9
+        assert !events.is_empty()
+    }
+}
+
+test "a resting sphere's contact impulses support its weight without bounce" {
+    let bodies = [Ball {center:[0.0,0.25,0.0]}]
+    let events:Vec<Contact> = []
+    for _ in 0..60 {
+        assert tick(mut bodies,[Plane {}],[0.0,-9.81,0.0],mut events)
+    }
+    let pressure:f64 = 0.0
+    for hit in events {
+        assert hit.b == -1 && hit.a == 0 && hit.speed < BOUNCE_SPEED
+        pressure += hit.impulse
+    }
+    assert std.f64.abs(pressure*60.0-9.81) < 1.0e-10
+    assert bodies[0].velocity[1] == 0.0 && bodies[0].center[1] > 0.249
+}
+
+test "spinning sphere rolls through a frictional impact with normalized pose" {
+    let bodies = [Ball {center:[0.0,0.25,0.0],velocity:[1.0,-4.0,0.0]}]
+    let events:Vec<Contact> = []
+    assert tick(mut bodies,[Plane {}],[0.0;3],mut events)
+    assert std.f64.abs(bodies[0].velocity[0]-5.0/7.0) < 1.0e-12
+    assert std.f64.abs(bodies[0].velocity[0]+bodies[0].spin[2]*0.25) < 1.0e-12
+    let q = bodies[0].rotation
+    assert q[2] < 0.0 && std.f64.abs(q[3]*q[3]+q[2]*q[2]-1.0) < 1.0e-12
+    assert std.f64.abs(bodies[0].velocity[1]-2.6) < 1.0e-12
+}
+
+test "rolling resistance slows a sphere without reversing its direction" {
+    let bodies = [Ball {center:[0.0,0.25,0.0],velocity:[1.0,0.0,0.0],spin:[0.0,0.0,-4.0]}]
+    let events:Vec<Contact> = []
+    let floor = Plane {surface:Surface { rolling:0.04 }}
+    for _ in 0..10 { assert tick(mut bodies,[floor],[0.0,-9.81,0.0],mut events) }
+    assert bodies[0].velocity[0] < 0.9 && bodies[0].velocity[0] > 0.0
+}
+
+test "immovable and coincident balls separate without a singular impulse" {
+    let bodies = [Ball {mass:0.0},Ball {}]
+    let events:Vec<Contact> = []
+    assert tick(mut bodies,[],[0.0;3],mut events)
+    assert bodies[0].center[0] == 0.0 && bodies[1].center[0] < 0.0
+    assert kinetic_energy(bodies[1]) == 0.0 && events.is_empty()
+}
+
+test "invalid input leaves events and state intact" {
+    let bodies = [Ball {center:[0.0,0.25,0.0]}]
+    let events:Vec<Contact> = []
+    assert tick(mut bodies,[Plane {}],[0.0,-9.81,0.0],mut events)
+    let y = bodies[0].center[1]
+    let count = events.len()
+    assert !tick(mut bodies,[Plane {normal:[1.0,1.0,1.0]}],[0.0;3],mut events)
+    assert !tick(mut bodies,[],[0.0,std.f64.NAN,0.0],mut events)
+    bodies[0].surface.friction = -1.0
+    assert !tick(mut bodies,[],[0.0;3],mut events)
+    assert events.len() == count && bodies[0].center[1] == y
+}
+
+test "a dissipative impact elsewhere cannot hide energy gain in a three-body contact" {
+    let bodies = [
+        Ball {center:[-0.5,1.0,0.0],velocity:[1.0,0.0,0.0],surface:Surface {bounce:1.0}},
+        Ball {center:[0.0,1.0,0.0]},
+        Ball {center:[0.499,1.0,0.0],velocity:[0.1,0.0,0.0]},
+        Ball {center:[0.0,0.25,4.0],velocity:[0.0,-2.0,0.0]}
+    ]
+    let events:Vec<Contact> = []
+    assert tick(mut bodies,[Plane {}],[0.0;3],mut events)
+    let e = kinetic_energy(bodies[0])+kinetic_energy(bodies[1])+kinetic_energy(bodies[2])
+    assert e <= 0.505000001
+    assert std.f64.abs(bodies[3].velocity[1]-1.3) < 1.0e-12
+}
+
+test "inclined plane reflects normal velocity and preserves frictionless tangential motion" {
+    let n:[f64;3] = [0.0,0.8,0.6]
+    let bodies = [Ball {center:scale(n,0.25),velocity:[1.0,-1.6,-1.2]}]
+    let ramp = Plane {normal:n,surface:Surface {bounce:1.0,friction:0.0}}
+    let events:Vec<Contact> = []
+    assert tick(mut bodies,[Plane {offset:-5.0},ramp],[0.0;3],mut events)
+    assert events.len() == 1 && events[0].b == -2 && events[0].substep == 0
+    assert std.f64.abs(dot(n,bodies[0].velocity)-2.0) < 1.0e-12
+    assert bodies[0].velocity[0] == 1.0 && dot(bodies[0].spin,bodies[0].spin) == 0.0
+}

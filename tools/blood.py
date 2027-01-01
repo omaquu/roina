@@ -282,17 +282,22 @@ def build(name, target, test, pack=None):
         if "vtlive" in config["modules"] and pack is None:
             pack = cook_atlas()
         pages = (folder / "atlas.rgeo").read_bytes() if name in ATLAS and "clusterpages" in config["modules"] else None
-        fx_notice = SRC / "notices/GameDev-AI.txt" if set(config["modules"]) & {"fresnel", "vortex", "dissolve"} else None
+        licenses = {"GameDev-AI": {"fresnel", "vortex", "dissolve"},
+                    "wobble-fx": {"wobble"}, "symplect3d": {"symplect"}}
+        notices = {key: SRC / f"notices/{key}.txt" for key, sources in licenses.items()
+                   if sources.intersection(config["modules"])}
         if target == "native":
             dest = ROOT / "dist-native" / name
             dest.mkdir(exist_ok=True, parents=True)
             out = dest / ("Roina.exe" if os.name == "nt" else "Roina")
             blood("build", "roina.main", "--release", "-o", str(out))
             shutil.copyfile(NOTICE, dest / "LICENSE-Blood.txt")
-            if fx_notice:
-                shutil.copyfile(fx_notice, dest / "LICENSE-GameDev-AI.txt")
-            else:
-                (dest / "LICENSE-GameDev-AI.txt").unlink(missing_ok=True)
+            for key in licenses:
+                path = dest / f"LICENSE-{key}.txt"
+                if key in notices:
+                    shutil.copyfile(notices[key], path)
+                else:
+                    path.unlink(missing_ok=True)
             if "meshpages" in config["modules"]:
                 shutil.copyfile(folder / "model.rgeo", dest / "model.rgeo")
             else:
@@ -310,12 +315,12 @@ def build(name, target, test, pack=None):
             blood("build", "roina", "--emit", "cdylib", "--target", "wasm32-unknown",
                   "--release", "-o", str(wasm))
             page = (HOST / "index.html").read_text(encoding="utf-8")
-            if fx_notice:
-                notice = html.escape(fx_notice.read_text(encoding="utf-8"))
+            for key, path in notices.items():
+                notice = html.escape(path.read_text(encoding="utf-8"))
                 marker = "{{NOTICE}}</details>"
                 if page.count(marker) != 1:
                     raise SystemExit("Missing license panel")
-                page = page.replace(marker, marker + "\n        <details><summary>GameDev-AI license</summary>"
+                page = page.replace(marker, marker + f"\n        <details><summary>{key} license</summary>"
                                     + notice + "</details>")
             for key, value in {
                 "TITLE": html.escape(config["title"]),

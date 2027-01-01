@@ -92,7 +92,7 @@ priv fn gallery_hud(s:Scene,view:i32,paused:i32,w:i32,h:i32) -> Vec<f32> {
     hud.rect(0,0,right,41,0x0b1020)
     hud.rect(12,10,3,21,gold)
     hud.label(22,9,1,if paused != 0 { "PAUSED" } else { "SPECTRUM" },cyan)
-    hud.label(22,22,1,"${s.id} / 54",gold)
+    hud.label(22,22,1,"${s.id} / $PLATES",gold)
     hud.label(89,20-3*size,size,name,0xfff0d7)
     if right >= 425 {
         let x = right-101

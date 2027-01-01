@@ -1,6 +1,6 @@
 # Effect catalog
 
-The [local index](../native/api/effects.json) covers all 54 directories in the [GameDev-AI snapshot](https://github.com/csdjk/GameDev-AI/tree/7fed1ab6d3352e03a2fd4d4890074145889b2e53/skills). The category names and English and Finnish search tags are curated for Roina. Search by an effect ID or terms such as `reunavalo`, `liukeneminen` and `portaali`.
+The [local index](../native/api/effects.json) covers all 54 directories in the [GameDev-AI snapshot](https://github.com/csdjk/GameDev-AI/tree/7fed1ab6d3352e03a2fd4d4890074145889b2e53/skills) and all four [Wobble FX labs](https://github.com/dxu/wobble-fx/tree/e0d4f9c363c3f3f4b617d8ed5cc71d0ea4950ecf). The category names and English and Finnish search tags are curated for Roina. Search by an effect ID or terms such as `reunavalo`, `liukeneminen`, `portaali` and `jalanjäljet`.
 
 ## Available in both exports
 
@@ -62,3 +62,7 @@ Every entry has an offline agent call and a numbered preview in [Spectrum](../na
 | 52 | camera | vignette | [fxoptics](../native/modules/fxoptics/) | Dim the corners of the image |
 | 53 | combat | water-strike | [fxcombat](../native/modules/fxcombat/) | Three cuts ending in a water dragon |
 | 54 | color | white-balance | [fxoptics](../native/modules/fxoptics/) | Adjust colour temperature and tint |
+| 55 | wobble | realistic-water | [wobble](../native/modules/wobble/) | Pond with adjustable ripples and caustics |
+| 56 | wobble | stylized-water | [wobble](../native/modules/wobble/) | Water in nine styles selected by strength |
+| 57 | wobble | fireworks | [wobble](../native/modules/wobble/) | Rocket bursts with adjustable expansion speed |
+| 58 | wobble | snow | [wobble](../native/modules/wobble/) | Snowfall over a trail of footprints |

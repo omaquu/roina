@@ -1,7 +1,7 @@
 namespace roina
 
 // One-based gallery numbers are part of the agent API. Keep old slots stable.
-priv const PLATES: i32 = 54
+priv const PLATES: i32 = 58
 
 priv fn plate_name(id:i32) -> str {
     match id {
@@ -59,6 +59,10 @@ priv fn plate_name(id:i32) -> str {
         52 => "VIGNETTE"
         53 => "WATER STRIKE"
         54 => "WHITE BALANCE"
+        55 => "REALISTIC WATER"
+        56 => "STYLIZED WATER"
+        57 => "FIREWORKS"
+        58 => "SNOW"
         _ => "UNKNOWN"
     }
 }
@@ -119,6 +123,10 @@ priv fn plate(id:i32,x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
         52 => fx_vignette(x,y,t,strength)
         53 => fx_water_strike(x,y,t,strength)
         54 => fx_white_balance(x,y,t,strength)
+        55 => fx_realistic_water(x,y,t,strength)
+        56 => fx_stylized_water(x,y,t,strength)
+        57 => fx_fireworks(x,y,t,strength)
+        58 => fx_snow(x,y,t,strength)
         _ => fx_rgb(0.0,0.0,0.0)
     }
 }

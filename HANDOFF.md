@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-036 · 2027-01-01** · Continue [Quarry](docs/MESH-PAGES.md) on feature/r-036-blood-pages until merged. Base develop f74d36f includes [#22](https://github.com/omaquu/roina/pull/22). Keep Forge and the public site separate. See [release checks](docs/RELEASE.md).
+**R-037 · 2027-01-01** · Continue [Wobble](docs/WOBBLE.md), [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md) on feature/r-037-blood-dynamics until merged. Stacked on [#23](https://github.com/omaquu/roina/pull/23) at 8f208b7. Keep the public site separate. See [release checks](docs/RELEASE.md).
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -14,18 +14,19 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
-Blood 0.0.28 check and lint, 22 Quarry tests, 19 Prism tests and 15 cooker tests. The Linux software GL and offline Chromium replays matched on 96 frames. Quarry reduced 1,400 triangles to 1,162 coarse. Verified all 347,817 emitted indices and 33 hidden cluster instances, nine loads and one eviction. OCC and REF matched outside the HUD on both browser paths. Missing and corrupt sidecars preserved the complete visible coarse surface.
+Blood 0.0.28 check, lint and native tests passed for Kinetic (27), Silk (22) and Spectrum (40). Native Linux and offline Chromium matched on the 96-frame input recording for all three clients. The dynamics tests compare actual player and strand positions alongside ticks, draws, uploads and final metrics. Spectrum showed 58 distinct previews. The headless catalog exposes 70 calls including four Wobble kernels, symplect and strands.
 
 ## Limitations
 
-Two cuts, one paged draw, resident vertices and synchronous bounded reads. Occlusion needs a known opaque XY rectangle. No general Hi-Z or physical GPU timings. See [the contract](docs/MESH-PAGES.md). Windows graphics require a separate interactive test.
+The Wobble fields preview individual techniques. Games supply scene data. Symplect covers discrete spheres and planes in small groups. Silk uses scalp constraints and paired locks. See the module guides for unsupported cases. No general self-collision, physical GPU timings or interactive Windows results. For paged rendering, the [Quarry limits](docs/MESH-PAGES.md) still apply.
 
 ## Rollback
 
-Remove the cover to disable occlusion, omit the GPU options for CPU selection, or choose the resident Prism template without --paged. Preserve the source OBJ.
+Omit the optional module entries and their callers. Use the previous Spectrum on the parent branch for a 54-slot baseline. Preserve user-created games and license notices.
 
 ## History of SDK work
 
+- **R-036** adds [Quarry](docs/MESH-PAGES.md) in [#23](https://github.com/omaquu/roina/pull/23), two LOD cuts, index page fallback and GPU occlusion behind a known solid rectangle. 96-frame desktop and HTML tests checked 347,817 indices. Omit --paged for the resident importer.
 - **R-035** brought the original 54 [Spectrum effects](docs/EFFECTS.md) and opt-in desktop compute alongside WebGPU. [#22](https://github.com/omaquu/roina/pull/22) merged into develop at f74d36f.
 - **R-034** adds [searchable effect metadata](native/api/effects.json), pure Blood and shader modules for [rim light](native/modules/fresnel/), [dissolve](native/modules/dissolve/) and [portal flow](native/modules/vortex/), plus the [Arcana template](native/samples/arcana/). Keep R-020 next.
 - **R-033** adds the [WebGPU backend](native/modules/meshasset/webgpu/), [device bridge](native/platform/mesh-gpu.js) and [offline readback check](tools/qa-blood-webgpu.mjs). It implements part of R-024. Keep R-020 next.

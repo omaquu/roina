@@ -44,8 +44,9 @@ class HeadlessModules(unittest.TestCase):
                     self.assertIn("pub fn " + spec["function"] + "(",
                                   (dest / Path(spec["source"]).name).read_text(encoding="utf-8"))
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
-        # Stateless spatial queries have their own source isolation checks.
-        for name, kernel in (("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
+        # Simulation and spatial queries have their own source isolation checks.
+        for name, kernel in (("symplect", "rigid"), ("strands", "strands"),
+                             ("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
@@ -88,14 +89,21 @@ class HeadlessModules(unittest.TestCase):
 
     def test_effect_discovery(self):
         rows = modules.find_effects("", False)
-        self.assertEqual(len(rows), 54)
-        self.assertEqual(len({r["id"] for r in rows}), 54)
+        self.assertEqual(len(rows), 58)
+        self.assertEqual(len({r["id"] for r in rows}), 58)
         self.assertEqual({r["module"] for r in rows if r["module"]}, set(modules.EFFECTS))
         for row in rows:
             self.assertEqual(row["status"], "blood" if row["module"] else "reference")
             self.assertEqual("example" in row, bool(row["module"]))
-            self.assertIn(modules.EFFECTS_REF, row["upstream"])
+            if row["category"] == "wobble":
+                self.assertEqual(row["upstream"], f"https://github.com/dxu/wobble-fx/tree/{modules.WOBBLE_REF}/{row['id']}")
+                self.assertEqual(row["manifest"], ["fxbase", "wobble"])
+            else:
+                self.assertIn(modules.EFFECTS_REF, row["upstream"])
+        wobble = {row["slot"]: row["module"] for row in modules.find_effects("wobble", True)}
+        self.assertEqual(wobble, {55: "realistic-water", 56: "stylized-water", 57: "fireworks", 58: "snow"})
         for word, name in (("PORTAALI", "vortex"), ("reunavalo", "fresnel"),
+                           ("jalanjäljet", "snow"), ("ilotulitus", "fireworks"),
                            ("HÄIVYTYS", "dissolve"), ("noise dissolve", "dissolve")):
             result = cli("effects", "--ready", word)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -103,7 +111,7 @@ class HeadlessModules(unittest.TestCase):
         self.assertTrue(modules.find_effects("salama", False))
         self.assertTrue(modules.find_effects("salama", True))
         self.assertEqual(rows, modules.find_effects("", True))
-        self.assertEqual(sorted(r["slot"] for r in rows), list(range(1, 55)))
+        self.assertEqual(sorted(r["slot"] for r in rows), list(range(1, 59)))
         plates = (blood.SRC / "samples/spectrum/plates.blood").read_text(encoding="utf-8")
         for row in rows:
             self.assertTrue(row["manifest"])
@@ -114,7 +122,8 @@ class HeadlessModules(unittest.TestCase):
             self.assertEqual(row["example"][3:], [row["module"], "{}"])
 
     def test_spectrum_fields(self):
-        for name in ("crimson-cross", "vfx-dark-lightning", "fog-of-war", "fxaa"):
+        for name in ("crimson-cross", "vfx-dark-lightning", "fog-of-war", "fxaa",
+                     "realistic-water", "stylized-water", "fireworks", "snow"):
             rgb = self.invoke(name, seconds=1.5, x=-0.2, y=0.1)
             self.assertEqual(set(rgb), {"red", "green", "blue"})
             self.assertTrue(all(0 <= channel <= 1 for channel in rgb.values()))
@@ -135,6 +144,23 @@ class HeadlessModules(unittest.TestCase):
         for name, arg in (("vortex", {"depth":2}), ("dissolve", {"width":-1}),
                           ("fresnel", {"cosine":True})):
             self.assertNotEqual(cli("call", name, json.dumps(arg)).returncode, 0)
+
+    def test_sphere_and_strand_calls(self):
+        start = self.invoke("symplect", steps=0)
+        self.assertEqual(list(start.values()), [0, 2, 0, 2, 0, 0, 2, 0, 0])
+        drop = self.invoke("symplect")
+        self.assertGreaterEqual(drop["y"], 0.25)
+        self.assertEqual(drop["impacts"], 1)
+        self.assertGreater(drop["peak"], 0)
+        loose = self.invoke("strands")
+        tied = self.invoke("strands", wetness=1, wind=-3, tie=1)
+        self.assertNotEqual(loose["tip_x"], tied["tip_x"])
+        for lock in (loose, tied):
+            self.assertGreaterEqual(lock["clearance_min"], -1e-6)
+            self.assertLess(lock["stretch_max"], 0.01)
+        for key, value in (("symplect", {"height": 0.24}), ("strands", {"tie": 2})):
+            with self.assertRaises(ValueError):
+                modules.arguments(key, value)
 
     def test_spatial_queries(self):
         self.assertEqual(self.invoke("svt", udim=1002, v=0.5),

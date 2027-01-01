@@ -34,9 +34,13 @@ Use `./roina new gallery --model model.obj` to create a Prism viewer project. Th
 
 Add the --paged option for the [Quarry viewer](MESH-PAGES.md) with an automatically simplified mesh, streamed indices and optional GPU occlusion. Preserve model.rgeo in the native game folder.
 
+## Start with physics
+
+Use `./roina new marble --template kinetic` for [rigid spheres and planes](SYMPLECT.md) or `./roina new locks --template silk` for [hair dynamics](STRANDS.md). Run `./roina test marble` and `./roina build marble both` to validate and export the first project. The samples keep their own state and call the modules directly.
+
 ## Start with visual effects
 
-Use `./roina new showcase --template spectrum` followed by `./roina build showcase both` for [54 Blood previews](EFFECTS-CATALOG.md). The [agent guide](EFFECTS.md) covers the field and material APIs. For GPU mesh selection on an imported project, see [native and browser GPU paths](WEBGPU.md).
+Use `./roina new showcase --template spectrum` followed by `./roina build showcase both` for [58 Blood previews](EFFECTS-CATALOG.md). The [agent guide](EFFECTS.md) covers the field and material APIs. For GPU mesh selection on an imported project, see [native and browser GPU paths](WEBGPU.md).
 
 Use `./roina new gallery --template arcana` to copy an editable example with three [Blood effects](EFFECTS.md). Use `./roina effects --ready` to list the runnable implementations. The --model and --template options select different starters and are mutually exclusive.
 
