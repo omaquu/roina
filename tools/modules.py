@@ -64,23 +64,55 @@ EFFECTS = {
 EFFECTS_REF = "7fed1ab6d3352e03a2fd4d4890074145889b2e53"
 
 
+# Public call names are distinct from the composable game.json packages.
+EFFECT_PACKS = {
+    "combat": "fxcombat/combat.blood", "magic": "fxmagic/magic.blood",
+    **dict.fromkeys(("camera", "color", "rendering"), "fxoptics/optics.blood"),
+    **dict.fromkeys(("particles", "environment", "materials", "tools"), "fxworld/world_fx.blood"),
+}
+INDEX = json.loads((API / "effects.json").read_text(encoding="utf-8"))
+for slot, entry in enumerate(INDEX, start=1):
+    effect = entry["module"]
+    if effect in ("fresnel", "dissolve", "vortex"):
+        EFFECTS[effect].update(manifest=[effect], slot=slot)
+        continue
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", effect) or effect in EFFECTS:
+        raise ValueError(f"Invalid effect ID {effect}")
+    source = EFFECT_PACKS[entry["category"]]
+    EFFECTS[effect] = {
+        "source": "native/modules/" + source,
+        "manifest": ["fxbase", source.split("/")[0]],
+        "slot": slot,
+        "function": "fx_" + effect.replace("-", "_"),
+        "description": entry["description"] + ". Sample the procedural preview in display RGB.",
+        "inputs": {
+            "x": number(0.13, -2, 2, "Horizontal position in half-heights from centre"),
+            "y": number(0.16, -1, 1, "Vertical position in half-heights, up positive"),
+            "seconds": number(1, 0, 3600, "Local playback time in seconds"),
+            "strength": number(0.85, 0, 1, "Effect parameter from minimum to maximum"),
+        },
+        "outputs": {"red": "Display R [0,1]", "green": "Display G [0,1]", "blue": "Display B [0,1]"},
+    }
+
+
 def find_effects(query, ready):
     terms = query.casefold().split()
-    records = json.loads((API / "effects.json").read_text(encoding="utf-8"))
     results = []
-    for item in records:
+    for item in INDEX:
         name = item["module"]
-        fields = [item["id"], item["category"], name or "", *item["tags"]]
+        spec = EFFECTS[name]
+        fields = [item["id"], item["category"], name, *item["tags"]]
         text = " ".join(fields).casefold()
-        if (ready and not name) or not all(term in text for term in terms):
+        if not all(term in text for term in terms):
             continue
-        row = dict(item, status="blood" if name else "reference",
-                   upstream=f"https://github.com/csdjk/GameDev-AI/tree/{EFFECTS_REF}/skills/{item['id']}")
-        if name:
-            row.update(source=EFFECTS[name]["source"], sample="arcana",
-                       example=["python3", "tools/modules.py", "call", name, "{}"])
+        row = dict(item, status="blood", source=spec["source"], manifest=spec["manifest"],
+                   slot=spec["slot"], sample="spectrum" if "function" in spec else "arcana",
+                   upstream=f"https://github.com/csdjk/GameDev-AI/tree/{EFFECTS_REF}/skills/{item['id']}",
+                   example=["python3", "tools/modules.py", "call", name, "{}"])
+        if "function" in spec:
+            row["function"] = spec["function"]
         results.append(row)
-    return sorted(results, key=lambda row: (not row["module"], row["id"]))
+    return sorted(results, key=lambda row: row["id"])
 
 
 MODULES = {
@@ -260,7 +292,13 @@ def stage(folder, name):
     if name == "clusterpages":
         shutil.copyfile(blood.SRC / "modules/clusterpages/indices.blood", folder / "indices.blood")
     shutil.copyfile(API / "headless.manifest", folder / "package.blood")
-    shutil.copyfile(API / (name + ".blood"), folder / "call.blood")
+    if name in EFFECTS and "function" in EFFECTS[name]:
+        shutil.copyfile(blood.SRC / "modules/fxbase/fxbase.blood", folder / "fxbase.blood")
+        template = (API / "field.blood.in").read_text(encoding="utf-8")
+        (folder / "call.blood").write_text(template.replace("EFFECT_KERNEL", EFFECTS[name]["function"]),
+                                           encoding="utf-8")
+    else:
+        shutil.copyfile(API / (name + ".blood"), folder / "call.blood")
 
 
 def arguments(name, payload):
@@ -321,7 +359,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="action", required=True)
     modes.add_parser("catalog", help="Describe the available arguments, bounds and results")
-    search = modes.add_parser("effects", help="Find local Blood effects or upstream references offline")
+    search = modes.add_parser("effects", help="Search callable Blood effects offline")
     search.add_argument("query", nargs="*", help="Require every word in the effect name, category or tags")
     search.add_argument("--ready", action="store_true", help="Show only callable Blood implementations")
     invoke = modes.add_parser("call", help="Run one isolated Blood computation")

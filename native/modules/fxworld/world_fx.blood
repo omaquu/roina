@@ -1,0 +1,316 @@
+namespace roina
+
+// Environment. Persist the returned visibility value per map cell. A hidden
+// opponent must be culled at vision < 1 even on a previously explored tile.
+pub fn fx_vision(previous:f64, distance:f64, radius:f64, blocked:bool) -> f64 {
+    if !blocked && radius > 0.0 && distance <= radius { return 1.0 }
+    if previous > 0.0 { return 0.28 }
+    0.0
+}
+
+pub fn fx_fog_of_war(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let a = 0.98*std.f64.sin(t*0.66)
+    let b = 0.36*std.f64.sin(t*1.32)
+    let h = fx_noise(x*3.2+20.0,y*3.2+15.0)
+    let floor = fx_mix(fx_rgb(0.034,0.22,0.38),fx_rgb(0.27,0.69,0.48),fx_smooth(0.35,0.5,h))
+    let grid = if fx_frac(x*9.0)<0.075 || fx_frac(y*9.0)<0.075 { 0.82 } else { 1.0 }
+    let history = if fx_len(x+0.5,y)<0.86 { 1.0 } else { 0.0 }
+    let d = fx_len(x-a,y-b)
+    let rock = fx_len(x-0.1,y-0.09)
+    let obscured = fx_segment(0.1,0.09,a,b,x,y) < 0.17 && rock > 0.17
+    let visible = fx_vision(history,d,0.59,obscured)
+    let terrain = if rock < 0.17 { fx_rgb(0.51,0.34,0.42) } else { fx_scale(floor,grid) }
+    let col = fx_mix(terrain,fx_mix(fx_rgb(0.026,0.034,0.082),terrain,visible),strength)
+    let hidden = fx_segment(0.1,0.09,a,b,0.68,0.12) < 0.17
+    let seen = fx_vision(0.0,fx_len(0.68-a,0.12-b),0.59,hidden)
+    let enemy = if seen == 1.0 && visible == 1.0 { fx_glow(fx_len(x-0.68,y-0.12),0.045) } else { 0.0 }
+    let edge = if obscured { 0.0 } else { fx_glow(d-0.59,0.009)*strength }
+    fx_add(fx_add(col,fx_scale(fx_rgb(1.0,0.17,0.14),enemy)),fx_scale(fx_rgb(0.68,0.94,1.0),fx_glow(d,0.03)+0.43*edge))
+}
+
+// Per-instance deformation at fractional height u, independent of topology.
+pub fn fx_blade_offset(id:f64,u:f64,t:f64,wind:f64) -> f64 {
+    let phase = id*0.38+t*2.7
+    u*u*(0.012+wind*(0.067*std.f64.sin(phase)+0.029*std.f64.sin(phase*1.74)))
+}
+
+pub fn fx_instanced_grass(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let sun = fx_len(x+0.64,y-0.32)
+    let col = fx_mix(fx_rgb(0.92,0.52,0.29),fx_rgb(0.12,0.16,0.39),fx_smooth(-0.15,0.96,y))
+    col = fx_add(col,fx_scale(fx_rgb(1.0,0.86,0.48),fx_smooth(0.183,0.175,sun)+fx_glow(sun,0.16)))
+    if y < 0.05+0.14*std.f64.sin(3.0*x) { col = fx_rgb(0.19,0.24,0.35) }
+    for row in 0..5 {
+        let v = row.to_f64()
+        let z = -0.15-0.21*v+0.064*std.f64.sin(3.6*x+v)
+        let field = fx_mix(fx_rgb(0.13,0.47,0.36),fx_rgb(0.012,0.064,0.11),v/4.0)
+        if y < z { col = field }
+        if y < z || y > z+0.47 { continue }
+        let w = 0.042+0.01*v
+        let cell = std.f64.floor(x/w)
+        for k in -2i32..3 {
+            let i = cell+k.to_f64()
+            let seed = fx_hash(i,v)
+            let u = (y-z)/(0.11+0.047*v+0.15*seed)
+            if u > 1.0 { continue }
+            let center = w*(i+seed)+fx_blade_offset(i+v*72.0,u,t,strength)
+            let blade = fx_smooth(0.011,0.0,std.f64.abs(x-center)-0.25*w*(1.0-u))
+            let tip = fx_mix(field,fx_rgb(0.92,0.91,0.38),u*(0.16+seed*0.52))
+            col = fx_mix(col,tip,blade)
+        }
+    }
+    col
+}
+
+// Blend two advected phases so the reset of either layer is invisible.
+@derive(Copy)
+pub struct FxFlow { ax:f64, ay:f64, bx:f64, by:f64, mix:f64 }
+
+pub fn fx_advect(u:f64,v:f64,dx:f64,dy:f64,t:f64) -> FxFlow {
+    let a = fx_frac(t)
+    let b = fx_frac(t+0.5)
+    FxFlow {ax:u-dx*a,ay:v-dy*a,bx:u-dx*b,by:v-dy*b,mix:std.f64.abs(a*2.0-1.0)}
+}
+priv fn world_current(x:f64,y:f64,t:f64,power:f64) -> f64 {
+    let d = x*x+y*y+0.13
+    let f = fx_advect(x,y,power*(0.47-y*0.52/d),power*x*0.52/d,t)
+    let a = fx_noise(6.0*f.ax,11.0*f.ay)
+    let b = fx_noise(6.0*f.bx,11.0*f.by)
+    a+(b-a)*f.mix
+}
+
+pub fn fx_flow_map(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let wave = world_current(x,y,t*0.7,strength)
+    let foam = fx_glow(wave-0.57,0.034)
+    fx_add(fx_mix(fx_rgb(0.015,0.07,0.24),fx_rgb(0.03,0.77,0.81),wave*wave),fx_scale(fx_rgb(0.6,0.94,1.0),foam))
+}
+
+pub fn fx_lava_flow(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let r = fx_len(x,y)
+    let heat = world_current(x,y,t*0.42,0.28+0.59*strength)
+    let fault = fx_glow(heat-0.51,0.058)*strength
+    let stone = fx_rgb(0.085,0.047,0.084)
+    let stream = fx_add(stone,fx_rgb(1.75*fault,0.81*fault*fault,0.21*fault*fault))
+    let rim = r-0.27-0.13*fx_noise(x*8.0,y*8.0)
+    fx_add(fx_mix(stone,stream,fx_smooth(-0.02,0.02,rim)),fx_scale(fx_rgb(0.92,0.24,0.06),fx_glow(rim,0.021)))
+}
+
+pub fn fx_rose_shafts(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let d = 1.3-y
+    let u = (x+0.7)/d
+    let ripple = 0.12*std.f64.sin(3.0*u+t)
+    let beam = fx_noise((u+ripple)*8.0,t*0.21)*fx_noise(u*24.0,t*0.31)
+    let depth = fx_sat(1.0-d/2.5)
+    let water = fx_mix(fx_rgb(0.019,0.021,0.12),fx_rgb(0.064,0.43,0.62),depth)
+    let light = strength*(beam+fx_glow(u-0.54,0.21))*depth
+    let mote = fx_smooth(0.9,1.0,fx_noise(29.0*x,29.0*y-1.6*t))
+    fx_add(water,fx_scale(fx_rgb(1.0,0.56,0.64),1.43*light+0.76*mote))
+}
+
+// Three orthogonal samples, weighted by the absolute surface normal.
+pub fn fx_triplanar(a:FxRgb,b:FxRgb,c:FxRgb,nx:f64,ny:f64,nz:f64) -> FxRgb {
+    let x = std.f64.abs(nx)
+    let y = std.f64.abs(ny)
+    let z = std.f64.abs(nz)
+    if x+y+z == 0.0 { return c }
+    fx_scale(fx_add(fx_add(fx_scale(a,x),fx_scale(b,y)),fx_scale(c,z)),1.0/(x+y+z))
+}
+priv fn world_tiles(u:f64,v:f64) -> FxRgb {
+    let line = std.f64.min(fx_frac(u*5.0),fx_frac(v*5.0))
+    let grout = fx_smooth(0.0,0.12,line)
+    fx_scale(fx_rgb(0.23+fx_frac(u),0.63+0.2*fx_frac(v),0.87),0.24+0.76*grout)
+}
+
+pub fn fx_triplanar_mapping(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let z2 = 0.51-x*x-y*y
+    if z2 <= 0.0 { return fx_night(x,y,t) }
+    let z = std.f64.sqrt(z2)
+    let a = x*std.f64.cos(t)+z*std.f64.sin(t)
+    let b = z*std.f64.cos(t)-x*std.f64.sin(t)
+    let tiles = fx_triplanar(world_tiles(y,b),world_tiles(a,b),world_tiles(a,y),a,y,b)
+    fx_scale(fx_mix(fx_rgb(0.42,0.45,0.53),tiles,strength),0.46+0.58*z+0.4*y-0.34*x)
+}
+
+// Matcap UV for a normalized view-space normal. No per-pixel light required.
+pub fn fx_matcap_uv(nx:f64,ny:f64) -> [f64;2] {
+    [fx_sat(0.5+nx*0.5),fx_sat(0.5+ny*0.5)]
+}
+pub fn fx_matcap_lookdev(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let r = fx_len(x,y)
+    if r >= 0.72 { return fx_night(x,y,t) }
+    let uv = fx_matcap_uv(x/0.72,y/0.72)
+    let u = uv[0]
+    let v = uv[1]
+    let band = fx_glow(v-0.47-0.08*std.f64.sin(8.0*u+t),0.045)
+    let key = fx_glow(fx_len(u-0.34,v-0.76),0.11)
+    let rim = fx_glow(r-0.71,0.041)
+    let metal = fx_rgb(0.18+v*0.42+band*0.61,0.08+v*v*0.31+band*0.34,0.25+0.22*band)
+    fx_mix(fx_rgb(v,v,v),fx_add(metal,fx_scale(fx_rgb(1.0,0.92,0.75),1.81*key+0.47*rim)),strength)
+}
+
+pub fn fx_foil_layer(u:f64,v:f64,depth:f64,view:f64) -> FxRgb {
+    let q = u+view*depth
+    let a = 8.0*(q+0.61*v)+1.4*std.f64.sin(10.0*q+3.0*v)
+    fx_rgb(0.5+0.5*std.f64.sin(a),0.5+0.5*std.f64.sin(a+2.094),0.5+0.5*std.f64.sin(a+4.189))
+}
+
+pub fn fx_parallax_foil(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let tilt = std.f64.sin(t*1.3)
+    let u = x*(1.0+0.22*tilt*tilt)
+    let edge = std.f64.max(std.f64.abs(u)/0.49,std.f64.abs(y)/0.74)
+    if edge > 1.0 { return fx_night(x,y,t) }
+    let jewel = std.f64.abs(u+0.056*tilt)+0.6*std.f64.abs(y)
+    let inset = fx_glow(edge-0.94,0.012)+fx_glow(jewel-0.31,0.009)+fx_glow(jewel-0.24,0.007)
+    let foil = fx_foil_layer(u,y,if jewel < 0.24 { 0.31 } else { 0.13 },tilt)
+    let shine = fx_glow(u+y*0.45+0.55*tilt,0.068)
+    let ink = fx_add(fx_rgb(0.042,0.024,0.16),fx_scale(fx_rgb(1.0,0.79,0.37),inset))
+    fx_add(ink,fx_scale(foil,strength*(0.23+0.68*shine+fx_glow(jewel,0.19))))
+}
+// Uniform-area sample of a caller-supplied triangle. Re-evaluate the same
+// barycentrics on the animated vertices each tick until emission.
+pub fn fx_mesh_point(a:[f64;3],b:[f64;3],c:[f64;3],u:f64,v:f64) -> [f64;3] {
+    let q = std.f64.sqrt(fx_sat(u))
+    let w = fx_sat(v)*q
+    let out:[f64;3] = [0.0;3]
+    for i in 0u64..3 { out[i] = a[i]*(1.0-q)+b[i]*(q-w)+c[i]*w }
+    out
+}
+
+pub fn fx_mesh_particles(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let col = fx_night(x,y,t)
+    let k = 0.21*std.f64.sin(t*2.0)
+    let d = fx_segment(x,y,-0.79,-0.54,k,0.29)
+    let e = fx_segment(x,y,k,0.29,0.79,-0.54)
+    col = fx_add(col,fx_scale(fx_rgb(0.25,0.58,0.97),fx_glow(std.f64.min(std.f64.min(d,e),fx_segment(x,y,-0.79,-0.54,0.79,-0.54)),0.009)))
+    for i in 0..28 {
+        let n = i.to_f64()
+        let age = fx_frac(t*0.57+fx_hash(n,9.0))
+        let top = 0.21*std.f64.sin((t-age/0.57)*2.0)
+        let p = fx_mesh_point([-0.79,-0.54,0.0],[0.79,-0.54,0.0],[top,0.29,0.0],fx_hash(n,2.0),fx_hash(n,7.0))
+        let dx = x-p[0]-age*0.16*std.f64.sin(n)
+        let dy = y-p[1]-age*strength
+        let glow = fx_glow(fx_len(dx,dy),0.018)*(1.0-age)
+        col = fx_add(col,fx_scale(fx_rgb(0.38,1.58,1.73),glow))
+    }
+    col
+}
+
+// Push an overlapping particle out of a signed distance field and reflect
+// only its inward velocity. Input is x,y,vx,vy. Normal may be non-unit.
+pub fn fx_contact(p:[f64;4],distance:f64,nx:f64,ny:f64,radius:f64,bounce:f64) -> [f64;4] {
+    let n = fx_len(nx,ny)
+    let depth = std.f64.max(0.0,radius)-distance
+    if n < 0.000001 || depth <= 0.0 { return p }
+    let a = nx/n
+    let b = ny/n
+    let kick = -(1.0+fx_sat(bounce))*std.f64.min(0.0,p[2]*a+p[3]*b)
+    [p[0]+a*depth,p[1]+b*depth,p[2]+a*kick,p[3]+b*kick]
+}
+
+pub fn fx_sdf_particle_collision(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let d = fx_len(x,y+0.29)-0.47
+    let col = fx_add(fx_night(x,y,t),fx_scale(fx_rgb(0.21,0.65,0.81),fx_glow(d,0.016)))
+    for i in 0..10 {
+        let n = i.to_f64()
+        let u = (n-4.5)*0.092
+        let h = std.f64.sqrt(0.25-u*u)
+        let age = 1.8*fx_frac(t*0.52+n*0.34)
+        let contact = fx_contact([u,h-0.2901,0.0,-1.0],0.0299,u,h,0.03,strength)
+        let a = std.f64.max(0.0,age-0.72)
+        let px = contact[0]+a*contact[2]
+        let py = contact[1]+(0.72+a-age)+a*contact[3]-0.64*a*a
+        let g = fx_glow(fx_len(x-px,y-py),0.025)
+        col = fx_add(col,fx_scale(fx_rgb(1.43,0.78,0.2),g*fx_smooth(1.8,1.44,age)))
+    }
+    col
+}
+
+// Perspective-free surface hit -> albedo UV. The game supplies barycentrics.
+pub fn fx_paint_uv(a:[f64;2],b:[f64;2],c:[f64;2],u:f64,v:f64) -> [f64;2] {
+    [a[0]*(1.0-u-v)+b[0]*u+c[0]*v,a[1]*(1.0-u-v)+b[1]*u+c[1]*v]
+}
+
+// Paint a persistent, caller-owned scalar surface. UVs are bottom-up.
+// Returns false without writing for invalid dimensions or hits.
+pub fn fx_paint_stamp(mut map:[f64],w:u64,h:u64,uv:[f64;2],radius:f64,ink:f64) -> bool {
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || map.len() != w*h { return false }
+    if !(radius > 0.0 && radius <= 1.0 && ink >= 0.0 && ink <= 1.0) { return false }
+    for k in uv { if !(k >= 0.0 && k <= 1.0) { return false } }
+    let x0 = (fx_sat(uv[0]-radius)*w.to_f64()).to_u64()
+    let x1 = std.f64.ceil(fx_sat(uv[0]+radius)*w.to_f64()).to_u64()
+    let y0 = (fx_sat(uv[1]-radius)*h.to_f64()).to_u64()
+    let y1 = std.f64.ceil(fx_sat(uv[1]+radius)*h.to_f64()).to_u64()
+    for j in y0..y1 {
+        for i in x0..x1 {
+            let d = fx_len((i.to_f64()+0.5)/w.to_f64()-uv[0],(j.to_f64()+0.5)/h.to_f64()-uv[1])
+            let index = w*j+i
+            map[index] += (ink-map[index])*fx_smooth(radius,radius*0.56,d)
+        }
+    }
+    true
+}
+
+pub fn fx_mesh_painter(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let z2 = 0.44-x*x-y*y
+    if z2 < 0.0 { return fx_night(x,y,t) }
+    let z = std.f64.sqrt(z2)
+    let u = std.f64.atan2(x,std.f64.max(z,0.000001))/3.14159265+0.5
+    let v = 0.5+0.75*y
+    let p = fx_paint_uv([0.0,0.0],[1.0,0.0],[0.0,1.0],u,v)
+    let brush = 0.5+0.29*std.f64.sin(t)
+    let d = fx_len(p[0]-brush,p[1]-0.5-0.21*std.f64.sin(brush*10.0))
+    let line = std.f64.abs(p[1]-0.5-0.21*std.f64.sin(p[0]*10.0))
+    let alpha = fx_smooth(0.07,0.035,line)*fx_smooth(brush+0.05,brush,p[0])
+    let grid = if fx_frac(u*12.0)<0.075 || fx_frac(v*12.0)<0.075 { 0.54 } else { 1.0 }
+    let paint = fx_mix(fx_rgb(0.17,0.44,0.68),fx_rgb(1.0,0.39,0.14),strength*alpha)
+    fx_add(fx_scale(paint,grid*(0.39+z+0.3*y)),fx_scale(fx_rgb(1.0,0.95,0.68),fx_glow(d-0.07,0.005)))
+}
+
+// Gallery timing can be shared by an autoplay host and a headless client.
+pub fn fx_playlist(t:f64,seconds:f64,count:i32) -> i32 {
+    if seconds < 0.001 || count <= 0 { return 0 }
+    let step = std.f64.floor(t/seconds)
+    (step-std.f64.floor(step/count.to_f64())*count.to_f64()).to_i32()
+}
+pub fn fx_elemental(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    // Three independent preview panes. The active pane cycles every 3 s.
+    let panel = fx_playlist(t,3.0,3)
+    let lane = if x < -0.55 { 0i32 } else if x < 0.55 { 1i32 } else { 2i32 }
+    let u = x-1.10*(lane.to_f64()-1.0)
+    let border = std.f64.max(std.f64.abs(u)/0.5,std.f64.abs(y)/0.71)
+    let base = fx_night(x,y,t)
+    if border > 1.0 { return base }
+    let active = lane == panel
+    if border > 0.97 { return if active { fx_rgb(1.0,0.82,0.47) } else { fx_rgb(0.21,0.24,0.37) } }
+    let effect = if lane == 0 { fx_lava_flow(u,y,t,strength) }
+        else if lane == 1 { fx_flow_map(u,y,t,strength) }
+        else { fx_instanced_grass(u,y,t,strength) }
+    fx_mix(base,effect,if active { 1.0 } else { 0.58 })
+
+}
+
+test "visibility fades to memory, roots keep their position, flow phases wrap" {
+    assert fx_vision(0.0,0.2,0.5,true) == 0.0 && fx_vision(1.0,0.2,0.5,true) == 0.28
+    assert fx_vision(0.0,0.3,0.5,false) == 1.0
+    assert fx_blade_offset(4.0,0.0,5.0,1.0) == 0.0
+    assert fx_advect(0.0,1.0,0.2,0.4,1.0).mix == 1.0
+    assert fx_playlist(12.0,3.0,3) == 1 && fx_playlist(24.0,3.0,3) == 2
+    assert fx_playlist(6.5,3.0,3) == 2 && fx_playlist(9.0,3.0,3) == 0
+}
+
+test "paint clips at the UV boundary and corrupt inputs do not mutate" {
+    let mask:[f64;16] = [0.0;16]
+    assert fx_paint_stamp(mut mask,4,4,[0.0,0.0],0.33,1.0)
+    assert mask[0] == 1.0 && mask[15] == 0.0
+    assert !fx_paint_stamp(mut mask,3,4,[0.0,0.0],0.33,0.0)
+    assert !fx_paint_stamp(mut mask,4,4,[0.0,1.1],0.33,0.0)
+    assert mask[0] == 1.0
+}
+
+test "barycentric emitter and SDF contact keep outward velocity" {
+    let p = fx_mesh_point([0.0,0.0,0.0],[1.0,0.0,0.0],[0.0,1.0,1.0],1.0,0.75)
+    assert p[0] == 0.25 && p[1] == 0.75 && p[2] == 0.75
+    let q = fx_contact([0.0,1.0,0.1,-2.0],0.0,0.0,2.0,0.5,0.5)
+    assert q[1] == 1.5 && q[2] == 0.1 && q[3] == 1.0
+    let r = fx_contact(q,0.0,0.0,1.0,0.5,1.0)
+    assert r[3] == 1.0
+}

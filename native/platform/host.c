@@ -1,4 +1,4 @@
-// One SDL2 window and one OpenGL 3.3 core context, owned by Blood's main thread.
+// One SDL2 window and one GL core context (3.3 baseline), owned by Blood's main thread.
 // No borrowed slice survives a call. No GL import library or generated loader.
 #define SDL_MAIN_HANDLED
 #include "SDL.h"
@@ -18,6 +18,14 @@
     X(void, DepthFunc, (GLenum)) \
     X(void, Clear, (GLbitfield)) \
     X(void, Viewport, (GLint, GLint, GLsizei, GLsizei)) \
+    X(void, Uniform1i, (GLint, GLint)) \
+    X(void, ActiveTexture, (GLenum)) \
+    X(void, GenTextures, (GLsizei, GLuint *)) \
+    X(void, DeleteTextures, (GLsizei, const GLuint *)) \
+    X(void, BindTexture, (GLenum, GLuint)) \
+    X(void, TexParameteri, (GLenum, GLenum, GLint)) \
+    X(void, TexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) \
+    X(void, TexSubImage2D, (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) \
     X(void, PixelStorei, (GLenum, GLint)) \
     X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
     X(GLuint, CreateShader, (GLenum)) \
@@ -93,6 +101,8 @@ static struct {
     SDL_AudioDeviceID audio;
     int pad_init, audio_tried;
     GLint model;
+    GLuint plane;
+    int plane_w, plane_h;
     GLuint bank, elements, shared_vao;
     size_t vertices, capacity, used;
     int paged, page_base;
@@ -210,7 +220,10 @@ static GLuint compile(GLenum type, const uint8_t *bytes, size_t n) {
     if (!ok) {
         char log[4096] = {0};
         pGetShaderInfoLog(shader, sizeof log, NULL, log);
-        fprintf(stderr, "%s shader: %s\n", type == GL_VERTEX_SHADER ? "Vertex" : "Fragment", log);
+        const char *kind = type == GL_VERTEX_SHADER ? "Vertex" :
+                           type == GL_FRAGMENT_SHADER ? "Fragment" : "Compute";
+        fprintf(stderr, "%s shader: %s\n", kind, log);
+        pDeleteShader(shader);
         return 0;
     }
     return shader;
@@ -254,6 +267,10 @@ int32_t roina_draw_group(const int32_t *ids, size_t count, const float *model, s
 #ifdef ROINA_VT
 #include "vt.h"
 #endif
+#ifdef ROINA_COMPUTE
+static void bind_attributes(void);
+#include "mesh-compute.h"
+#endif
 
 static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) {
     GLuint vertex = compile(GL_VERTEX_SHADER, vs, nv);
@@ -274,6 +291,8 @@ static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) 
         return 0;
     }
     pUseProgram(program);
+    GLint plane_unit = pGetUniformLocation(program, "roinaPlane");
+    if (plane_unit >= 0) pUniform1i(plane_unit, 2);
     host.model = pGetUniformLocation(program, "model");
     GLuint block = pGetUniformBlockIndex(program, "Frame");
     GLint bytes = 0;
@@ -298,10 +317,14 @@ void roina_live_cancel(void);
 
 void roina_close(void) {
     roina_live_cancel();
+    if (host.plane) pDeleteTextures(1, &host.plane);
     if (host.audio) SDL_CloseAudioDevice(host.audio);
     if (host.pad) SDL_GameControllerClose(host.pad);
 #ifdef ROINA_VT
     vt_close();
+#endif
+#ifdef ROINA_COMPUTE
+    mesh_gpu_close();
 #endif
     if (host.shared_vao) pDeleteVertexArrays(1, &host.shared_vao);
     if (host.elements) pDeleteBuffers(1, &host.elements);
@@ -327,7 +350,11 @@ int32_t roina_open(int32_t width, int32_t height, const uint8_t *vs, size_t nv,
     host.window = SDL_CreateWindow("Roina", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         width, height, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     if (!host.window) goto fail;
+#ifdef ROINA_COMPUTE
+    host.context = mesh_context(host.window);
+#else
     host.context = SDL_GL_CreateContext(host.window);
+#endif
     if (!host.context) goto fail;
     if (!load_gl() || !pipeline(vs, nv, fs, nf)) {
         roina_close();
@@ -346,6 +373,9 @@ fail:
 void roina_mesh_flags(uint8_t *ready, size_t n) {
     if (!ready || n > MESH_LIMIT) return;
     for (size_t i = 0; i < n; ++i) ready[i] = host.mesh[i].count > 0;
+#ifdef ROINA_COMPUTE
+    for (size_t i = 0; i < n; ++i) if (mesh_reserved((int)i)) ready[i] = 1;
+#endif
 }
 
 void roina_mesh_release(int32_t id) {
@@ -366,6 +396,9 @@ static void bind_attributes(void) {
 // Share a single immutable vertex buffer across meshes. 0xffff is reserved
 // for fixed-index primitive restart in WebGL 2, also excluded on desktop.
 int32_t roina_vertex_bank(const float *data, size_t n, int32_t capacity) {
+#ifdef ROINA_COMPUTE
+    if (roina_gpu_enabled()) return 0;
+#endif
     if (capacity <= 0 || capacity > INT_MAX / 2 || capacity % 3) return 0;
     if (!host.context || host.bank || !data || !n || n % 10 || n / 10 > UINT16_MAX) return 0;
     double start = host.profile.active ? roina_now() : 0;
@@ -446,6 +479,9 @@ int32_t roina_index_page(int32_t first, int32_t offset, const uint16_t *data, si
 #endif
 
 int32_t roina_mesh(int32_t id, const float *data, size_t n) {
+#ifdef ROINA_COMPUTE
+    if (mesh_reserved(id)) return 0;
+#endif
     if (!host.context || id < 0 || id >= MESH_LIMIT || !data || !n || n % 30 ||
         host.mesh[id].indexed || n > PTRDIFF_MAX / sizeof(float) || n / 10 > INT_MAX) return 0;
     double start = host.profile.active ? roina_now() : 0;
@@ -800,3 +836,32 @@ int32_t roina_stream_submit(int32_t revision, int32_t count, const int32_t *data
 int32_t roina_live_poll(int32_t revision) { (void)revision; return 0; }
 void roina_live_cancel(void) {}
 #endif
+
+// The sample owns the pixels. Only the latest plane lives on the device.
+int32_t roina_pixels(int32_t w, int32_t h, const uint8_t *rgba, size_t n) {
+    if (!host.context || !rgba || w <= 0 || h <= 0 || w > 4096 || h > 4096 ||
+        n != (size_t)w * h * 4) return 0;
+    double start = host.profile.active ? roina_now() : 0;
+    if (!host.plane) pGenTextures(1, &host.plane);
+    if (!host.plane) return 0;
+    pActiveTexture(GL_TEXTURE2);
+    pBindTexture(GL_TEXTURE_2D, host.plane);
+    if (host.plane_w != w || host.plane_h != h) {
+        pTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        pTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        pTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        pTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        pTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    } else {
+        pTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    }
+    pActiveTexture(GL_TEXTURE0);
+    if (!gl_ok("RGBA upload")) return 0;
+    host.plane_w = w;
+    host.plane_h = h;
+    if (host.profile.active) {
+        host.profile.bytes += n;
+        host.profile.upload_seconds += roina_now() - start;
+    }
+    return 1;
+}

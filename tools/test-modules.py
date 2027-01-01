@@ -38,8 +38,12 @@ class HeadlessModules(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory:
                 dest = Path(directory)
                 modules.stage(dest, name)
-                self.assertEqual({p.name for p in dest.iterdir()},
-                                 {"package.blood", "call.blood", Path(spec["source"]).name})
+                expected = {"package.blood", "call.blood", Path(spec["source"]).name}
+                if "function" in spec:
+                    expected.add("fxbase.blood")
+                    self.assertIn("pub fn " + spec["function"] + "(",
+                                  (dest / Path(spec["source"]).name).read_text(encoding="utf-8"))
+                self.assertEqual({p.name for p in dest.iterdir()}, expected)
         # Stateless spatial queries have their own source isolation checks.
         for name, kernel in (("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
@@ -97,7 +101,24 @@ class HeadlessModules(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual([r["module"] for r in json.loads(result.stdout)["effects"]], [name])
         self.assertTrue(modules.find_effects("salama", False))
-        self.assertFalse(modules.find_effects("salama", True))
+        self.assertTrue(modules.find_effects("salama", True))
+        self.assertEqual(rows, modules.find_effects("", True))
+        self.assertEqual(sorted(r["slot"] for r in rows), list(range(1, 55)))
+        plates = (blood.SRC / "samples/spectrum/plates.blood").read_text(encoding="utf-8")
+        for row in rows:
+            self.assertTrue(row["manifest"])
+            for module in row["manifest"]:
+                self.assertTrue((blood.SRC / "modules" / module).is_dir())
+            kernel = "fx_" + row["id"].replace("-", "_")
+            self.assertIn(f' {row["slot"]} => {kernel}(x,y,t,strength)', plates)
+            self.assertEqual(row["example"][3:], [row["module"], "{}"])
+
+    def test_spectrum_fields(self):
+        for name in ("crimson-cross", "vfx-dark-lightning", "fog-of-war", "fxaa"):
+            rgb = self.invoke(name, seconds=1.5, x=-0.2, y=0.1)
+            self.assertEqual(set(rgb), {"red", "green", "blue"})
+            self.assertTrue(all(0 <= channel <= 1 for channel in rgb.values()))
+        self.assertNotEqual(cli("call", "fog-of-war", '{"strength":1.1}').returncode, 0)
 
     def test_material_kernels(self):
         self.assertEqual(self.invoke("fresnel", cosine=0.5, power=2, intensity=3), {"gain": 0.75})

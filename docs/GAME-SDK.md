@@ -34,6 +34,8 @@ Use `./roina new gallery --model model.obj` to create a Prism viewer project. Th
 
 ## Start with visual effects
 
+Use `./roina new showcase --template spectrum` followed by `./roina build showcase both` for [54 Blood previews](EFFECTS-CATALOG.md). The [agent guide](EFFECTS.md) covers the field and material APIs. For GPU mesh selection on an imported project, see [native and browser GPU paths](WEBGPU.md).
+
 Use `./roina new gallery --template arcana` to copy an editable example with three [Blood effects](EFFECTS.md). Use `./roina effects --ready` to list the runnable implementations. The --model and --template options select different starters and are mutually exclusive.
 
 ## Change the game

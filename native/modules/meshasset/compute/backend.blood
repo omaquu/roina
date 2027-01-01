@@ -1,0 +1,91 @@
+namespace roina
+
+// The frame UBO contains a zero-to-one projection. Only the OpenGL
+// vertex shader converts clip Z to [-w,w], after this visibility pass.
+// SSBO offsets and numerical margin match webgpu/visibility.blood.
+priv fn visibility_glsl() -> str {
+    r#"#version 430 core
+layout(local_size_x = 128) in;
+layout(std140, binding = 0) uniform Frame { mat4 vp; };
+uniform mat4 model;
+uniform int bypass;
+uniform int phase;
+
+struct Cluster {
+    vec4 sphere;
+    uvec4 span;
+};
+layout(std430, binding = 0) readonly buffer Bounds { Cluster clusters[]; };
+layout(std430, binding = 1) buffer Arguments { uint args[]; };
+layout(std430, binding = 2) readonly buffer Indices { uint source[]; };
+layout(std430, binding = 3) writeonly buffer Visible { uint compacted[]; };
+
+bool outside(vec4 plane, vec4 sphere, float epsilon) {
+    return dot(plane, vec4(sphere.xyz, 1.0)) < -sphere.w * length(plane.xyz) - epsilon;
+}
+
+bool visible(vec4 s) {
+    mat4 planes = transpose(vp * model);
+    vec3 extent = abs(s.xyz) + vec3(s.w);
+    vec4 world = abs(model[0])*extent.x + abs(model[1])*extent.y
+               + abs(model[2])*extent.z + abs(model[3]);
+    vec4 clip = abs(vp[0])*world.x + abs(vp[1])*world.y
+              + abs(vp[2])*world.z + abs(vp[3]);
+    float pad = 0.000004 * (1.0 + dot(clip, vec4(1.0)));
+    vec4 w = planes[3];
+    return !(outside(w + planes[0], s, pad) || outside(w - planes[0], s, pad) ||
+             outside(w + planes[1], s, pad) || outside(w - planes[1], s, pad) ||
+             outside(planes[2], s, pad) || outside(w - planes[2], s, pad));
+}
+
+// Phase zero always runs a full workgroup, including the inactive lanes.
+// The ordered inclusive sums double as exclusive end offsets.
+shared uint prefix[128];
+
+void main() {
+    uint i = gl_LocalInvocationIndex;
+    if (phase == 0) {
+        uint count = 0u;
+        if (i < uint(clusters.length())) {
+            Cluster c = clusters[i];
+            if (bypass != 0 || visible(c.sphere)) count = c.span.y;
+        }
+        prefix[i] = count;
+        barrier();
+        for (uint stride = 1u; stride < 128u; stride *= 2u) {
+            uint delta = 0u;
+            if (i >= stride) delta = prefix[i - stride];
+            barrier();
+            prefix[i] += delta;
+            barrier();
+        }
+        if (i == 0u) {
+            // DrawElementsIndirectCommand followed by 128 index ends.
+            args[0] = prefix[127];
+            args[1] = 1u;
+            args[2] = 0u;
+            args[3] = 0u;
+            args[4] = 0u;
+        }
+        args[5u+i] = prefix[i];
+    } else {
+        // Phase one starts after a shader-storage barrier, one group per
+        // cluster. Empty selections write no indices and draw count zero.
+        uint leaf = gl_WorkGroupID.x;
+        uint start = 0u;
+        if (leaf != 0u) start = args[4u+leaf];
+        uint count = args[5u+leaf] - start;
+        uint base = clusters[leaf].span.x;
+        for (uint j = i; j < count; j += 128u) {
+            compacted[start+j] = source[base+j];
+        }
+    }
+}
+"#
+}
+
+// Rendering is already open during setup. Declining the optional compute
+// path leaves the same vertex bank available to the 3.3 CPU selector.
+priv fn prepare_mesh_device() -> i32 needs { Host } {
+    Host.compute(visibility_glsl())
+}

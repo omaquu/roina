@@ -139,7 +139,10 @@ def stage(folder, name, target):
     try:
         model = model_options(config)
         if model:
-            backend = "webgpu" if target != "native" and supports_webgpu(config) else "cpu"
+            backend = "cpu"
+            if supports_webgpu(config):
+                backend = "compute" if target == "native" else "webgpu"
+                files.extend(sorted((SRC / "modules/meshasset/gpu").glob("*.blood")))
             files.extend(sorted((SRC / "modules/meshasset" / backend).glob("*.blood")))
             filename, limit = model
             data = model_bytes(SRC / "samples" / name / filename)
@@ -173,6 +176,10 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
+    if native and model and supports_webgpu(config):
+        shutil.copyfile(HOST / "mesh-compute.h", folder / "mesh-compute.h")
+        host = folder / "host.c"
+        host.write_text("#define ROINA_COMPUTE 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
     if name in RIDGE:
         (folder / "ridge-mode.blood").write_text(
             f"namespace roina\n\npriv const RIDGE_MODE: i32 = {RIDGE[name]}\n", encoding="utf-8")

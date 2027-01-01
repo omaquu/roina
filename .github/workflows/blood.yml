@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Compile natively and exercise all nine packaged clients
+      - name: Compile natively and exercise all ten packaged clients
         shell: pwsh
         run: |
           ./native/windows.ps1 -Game all
@@ -105,7 +105,7 @@ jobs:
           python3 tools/qa-terrain.py
           BLOOD_THREADS=1 python3 tools/blood.py test sand
           BLOOD_THREADS=1 python3 tools/blood.py test probe
-          for game in sund probe sand echo atlas atlas-ridge relay prism arcana; do
+          for game in sund probe sand echo atlas atlas-ridge relay prism arcana spectrum; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -129,8 +129,14 @@ jobs:
           xvfb-run -a sh -c 'dist-native/relay/Roina --benchmark > checks/relay.jsonl'
           xvfb-run -a sh -c 'dist-native/prism/Roina --benchmark > checks/prism.jsonl'
           xvfb-run -a sh -c 'dist-native/arcana/Roina --benchmark > checks/arcana.jsonl'
+          xvfb-run -a sh -c 'dist-native/spectrum/Roina --benchmark > checks/spectrum.jsonl'
           test -s dist-native/arcana/LICENSE-GameDev-AI.txt
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay prism arcana
+          test -s dist-native/spectrum/LICENSE-GameDev-AI.txt
+          xvfb-run -a sh -c 'ROINA_GPU=verify dist-native/prism/Roina --benchmark > checks/compute.jsonl 2> checks/compute.log'
+          node tools/qa-blood-compute.mjs
+          xvfb-run -a sh -c 'MESA_GL_VERSION_OVERRIDE=3.3 ROINA_GPU=1 dist-native/prism/Roina --benchmark > checks/fallback.jsonl'
+          grep -q '"type":"asset"' checks/fallback.jsonl
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay prism arcana spectrum
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci
@@ -140,6 +146,7 @@ jobs:
           node tools/qa-blood-mesh.mjs
           node tools/qa-blood-webgpu.mjs
           node tools/qa-blood-effects.mjs
+          node tools/qa-blood-spectrum.mjs
           node tools/qa-water.mjs
           node tools/qa-blood-svt.mjs
           node tools/qa-blood-atlas.mjs
@@ -156,6 +163,10 @@ jobs:
         with:
           name: roina-profiles
           path: |
+            checks/spectrum.png
+            checks/spectrum-all.png
+            checks/spectrum.jsonl
+            checks/compute.jsonl
             checks/arcana.png
             checks/arcana.jsonl
             checks/prism-webgpu.png

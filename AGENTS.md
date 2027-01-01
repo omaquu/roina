@@ -8,7 +8,7 @@ The shared engine lives in `native/engine/`. Read [the export guide](docs/BLOOD.
 
 ## Finding reusable visual effects
 
-Run `./roina effects --ready` or `./roina effects <search words>` from the checkout. The index accepts Finnish and English terms. Check status and the module name before using an entry. Only blood entries have callable kernels. Reference entries link to an upstream technique. Use the [effect guide](docs/EFFECTS.md) for arguments, shader composition and the offline test. Preserve [the upstream notice](native/notices/GameDev-AI.txt) when distributing the adaptations.
+Run `./roina effects --ready` or `./roina effects <search words>` from the checkout. The index accepts Finnish and English terms. Use the returned **manifest** packages in game.json and **example** command for an agent call. The [effect guide](docs/EFFECTS.md) covers the 54 Spectrum slots, three Arcana shaders, scope and offline verification. Preserve [the upstream notice](native/notices/GameDev-AI.txt) when distributing the adaptations. For GPU mesh changes compare CPU, native compute and WebGPU using the [same Prism replay](docs/WEBGPU.md).
 
 ## Start a session from anywhere
 
