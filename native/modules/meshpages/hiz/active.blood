@@ -1,9 +1,10 @@
 namespace roina
 
-// GPU draws consume the immutable boxes and one quad per view. The CPU
+// GPU draws consume the immutable boxes and up to eight quads per view. The CPU
 // path doubles as the independent reference when profiling a GPU run.
 priv const PAGE_EXPERIMENT: bool = true
 priv const PAGE_HIZ: bool = QUARRY_HIZ
+priv const PAGE_MANY: bool = QUARRY_MANY
 
 priv fn panel_corners(c: Cover) -> [[f64;3];4] {
     // Match the f32 additions used to emit the opaque strip. Intersect
@@ -24,11 +25,24 @@ priv fn upload_depth_bank() -> bool needs { Host } {
     Host.gpu_pyramid(boxes,[161,81,41,21,11,6,3,2,1])==1
 }
 
-priv fn depth_packet(wall:Cover,selection:[f64],mut packet:[f32]) -> bool {
-    if selection.len()<16 { return false }
+// Keep only complete front-facing witnesses. Records are five vec4s each.
+// The first record carries the exact live count, never stale slot contents.
+priv fn depth_packets(walls:[Cover],camera:[f64],selection:[f64],mut packet:[f32],mut accepted:[Cover]) -> u64 {
+    if packet.len()>=18 { packet[17] = 0.0 }
+    if walls.len()>8 || selection.len()<16 || packet.len()<20*walls.len() || accepted.len()<walls.len() { return 0 }
     let vp:[f32;16] = [0.0;16]
     for i in 0u64..16 { vp[i] = selection[i].to_f32() }
-    hiz.device_quad(vp,panel_corners(wall),mut packet)
+    let n = 0u64
+    let planes:[f32;20] = [0.0;20]
+    for wall in walls {
+        if eye_planes(wall,camera,selection,mut planes) &&
+           hiz.device_quad(vp,panel_corners(wall),mut packet[20*n..20*n+20]) {
+            accepted[n] = wall
+            n += 1
+        }
+    }
+    if n>0 { packet[17] = n.to_f32() }
+    n
 }
 
 // Affine interval transform. The same validated matrix is used by the
@@ -53,7 +67,7 @@ priv fn page_box(model:[f32;16],box:[f64]) -> ([f64;3],[f64;3]) {
     (lo,hi)
 }
 
-priv fn page_hiz(wall: Cover, front: bool, selection: [f64], model: [f32;16],
+priv fn page_hiz(walls: [Cover], selection: [f64], model: [f32;16],
         active: [i32], coarse: [i32], full: [i32], profile: i32) -> [u8;128] needs { Host } {
     let rejected: [u8;128] = [0;128]
     let culled = 0i32
@@ -62,12 +76,12 @@ priv fn page_hiz(wall: Cover, front: bool, selection: [f64], model: [f32;16],
     let build_us = 0u64
     let query_us = 0u64
     let candidates = selection.len()-16
-    if PAGE_HIZ && front && candidates>0 {
+    if PAGE_HIZ && walls.len()>0 && candidates>0 {
         let start = clock_if(profile)
         let vp: [f32;16] = [0.0;16]
         for j in 0u64..16 { vp[j] = selection[j].to_f32() }
         let h = hiz.start(vp,161,91)
-        hiz.cover(mut h,panel_corners(wall))
+        for wall in walls { hiz.cover(mut h,panel_corners(wall)) }
         hiz.build(mut h)
         let ready = clock_if(profile)
         let boxes = cluster_boxes()
@@ -153,5 +167,63 @@ test "both actual cooked index streams stay inside their transformed cluster box
                 }
             }
         }
+    }
+}
+
+test "page depth compacts valid faces, bounds the packet and replaces the previous count" {
+    let eye: [f64;10] = [0.0,0.0,3.0,0.0,0.0,0.0,0.5,1.0,0.1,10.0]
+    let vp: [f64;16] = [0.0;16]
+    assert plan(eye,[],mut vp)==16
+    let a = Cover {left:-0.8,right:-0.2,bottom:-0.8,top:0.8,z:1.0}
+    let b = Cover {left:0.2,right:0.8,bottom:-0.8,top:0.8,z:0.4}
+    let clipped = a
+    clipped.z = 2.95
+    let back = a
+    back.z = 3.2
+    let offscreen = a
+    offscreen.left = 4.0
+    offscreen.right = 5.0
+    let invalid = a
+    invalid.top = std.f32.NAN
+    let packet:[f32;160] = [0.0;160]
+    let accepted = [Cover {};8]
+    assert depth_packets([a;8],eye,vp,mut packet,mut accepted)==8
+    assert packet[17]==8.0 && packet[156]==packet[16] && packet[16]<1.0
+    let mixed = [back,a,clipped,Cover {},invalid,offscreen,b]
+    assert depth_packets(mixed,eye,vp,mut packet,mut accepted)==2
+    assert packet[17]==2.0 && packet[16]<packet[36]
+    assert accepted[0].z==a.z && accepted[1].z==b.z
+    assert depth_packets([b],eye,vp,mut packet,mut accepted)==1
+    assert packet[17]==1.0 && packet[16]==packet[36]
+    assert depth_packets([a;9],eye,vp,mut packet,mut accepted)==0
+    assert packet[17]==0.0
+    assert depth_packets([a,b],eye,vp,mut packet[..39],mut accepted)==0
+    assert depth_packets([a,b],eye,vp,mut packet,mut accepted[..1])==0
+    assert depth_packets([back,clipped,invalid,offscreen],eye,vp,mut packet,mut accepted)==0
+    assert depth_packets([a;8],eye,vp,mut packet,mut accepted)==8
+    assert depth_packets([],eye,vp,mut packet,mut accepted)==0 && packet[17]==0.0
+    assert depth_packets([a],eye,vp,mut packet[..0],mut accepted)==0
+    assert depth_packets([a],eye,vp,mut packet,mut accepted)==1
+    assert depth_packets([back],eye,vp,mut packet,mut accepted)==0 && packet[17]==0.0
+}
+
+test "two separated walls retain the gap and an overlapping near face wins in either order" {
+    let eye: [f64;10] = [0.0,0.0,3.0,0.0,0.0,0.0,0.5,1.0,0.1,10.0]
+    let out: [f64;16] = [0.0;16]
+    assert plan(eye,[],mut out)==16
+    let vp: [f32;16] = [0.0;16]
+    for j in 0u64..16 { vp[j] = out[j].to_f32() }
+    let left = Cover {left:-0.8,right:-0.001,bottom:-0.8,top:0.8,z:0.4}
+    let right = Cover {left:0.001,right:0.8,bottom:-0.8,top:0.8,z:0.7}
+    let near = Cover {left:-0.6,right:-0.2,bottom:-0.4,top:0.4,z:1.0}
+    for walls in [[left,right,near],[near,left,right]] {
+        let h = hiz.start(vp,161,91)
+        for wall in walls { hiz.cover(mut h,panel_corners(wall)) }
+        hiz.build(mut h)
+        assert hiz.hidden(h,[-0.51,-0.01,0.67],[-0.49,0.01,0.69])
+        assert hiz.hidden(h,[0.49,-0.01,0.01],[0.51,0.01,0.02])
+        assert !hiz.hidden(h,[0.49,-0.01,0.8],[0.51,0.01,0.82])
+        assert !hiz.hidden(h,[-0.01,-0.01,0.0],[0.01,0.01,0.01])
+        assert !hiz.hidden(h,[-0.51,-0.01,0.0],[0.51,0.01,0.01])
     }
 }

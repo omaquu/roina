@@ -43,6 +43,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 |---|---|
 | [yieldway](AVOIDANCE.md) · Night Exchange | Watch 20 couriers cross. Hold S at dispatch to reroute gold, C changes the camera. |
 | [frontier-partition](PARTITION.md) · Outposts | Track patrols on the right-hand grid. Press A+D to travel far, release and repeat to return. |
+| [quarry-many](MULTI-HIZ.md) · Multiple occluders | Compare three opaque panels against quarry-many-control. Press C to disable culling, then hide the panels. |
 | [kinetic](SYMPLECT.md) · Star Circuit | Steer with W/A/S/D, hit six targets, press C to switch cameras. |
 | [silk](STRANDS.md) · The Moon Weaver | Adjust wind W/S, orbit A/D and change hairstyle with C. |
 | [spectrum](EFFECTS.md) · Effect gallery | A/D selects one of 58 effects. Use W/S to try the nine water styles in slot 56. |

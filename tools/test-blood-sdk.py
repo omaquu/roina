@@ -112,7 +112,8 @@ class Projects(unittest.TestCase):
             sdk.blood.model_options(dict(spec, modules=[]))
 
     def test_comparison_variants_cannot_shadow_authored_projects(self):
-        for name in ("crossing-full", "patrol-control", "quarry-hiz", "quarry-hiz-control", "atlas-ridge-hiz"):
+        for name in ("crossing-full", "patrol-control", "quarry-hiz", "quarry-hiz-control",
+                     "quarry-many", "quarry-many-control", "atlas-ridge-hiz"):
             with self.assertRaisesRegex(ValueError, "Reserved"):
                 sdk.main(["new", name])
             self.assertFalse((self.samples / name).exists())
