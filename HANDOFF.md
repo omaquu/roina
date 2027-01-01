@@ -18,6 +18,8 @@ Blood 0.0.28 check, lint and all 28 Relay tests passed. Created an independent o
 
 The [SDK checks](docs/GAME-SDK.md#reproduce) compared 96 frames on Linux x64 Mesa llvmpipe and offline Chromium SwiftShader at 640 × 360. Ordered gate draw IDs, triangle counts, requests, upload bytes, draw counts and final simulation state matched. The first two frames uploaded the two detail pages. The gate pass peaked at 4,032 triangles versus 10,752 for seven full-detail gates. The live test rejected a partial page, recovered, replaced a slot after a crossing and reset. The material override changed more than 3,500 pixels in the test region. These are correctness checks.
 
+Windows x64 built and self-tested Relay and a new SDK project. The GitHub Linux run passed all 28 Relay tests under AddressSanitizer with leak detection. The first browser comparison stopped before parsing the first frame because the outer Xvfb redirect captured an SDL diagnostic. Redirect only the executable stdout inside the display wrapper and keep strict JSON parsing. The local offline course also reached all seven gates and reset in both Relay and the customized project.
+
 ## Limitations
 
 This is a source SDK preview. The [object stream](docs/GAME-SDK.md#virtual-mesh-pages) uses CPU selection and one synchronous generated detail page per frame. It expects two authored levels with equal-cost assets per batch. The opaque [PBR palette](docs/GAME-SDK.md#pbr-materials) has six slots with linear vertex colours. R-025 and R-027 remain open. No physical GPU or interactive Windows session was available here. The Linux runner checks leaks separately because local LeakSanitizer cannot operate under ptrace.

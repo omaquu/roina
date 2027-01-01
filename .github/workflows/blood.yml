@@ -122,7 +122,8 @@ jobs:
           BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
           xvfb-run -a python3 tools/qa-blood-ridge.py
           xvfb-run -a python3 tools/qa-profile.py
-          xvfb-run -a dist-native/relay/Roina --benchmark > checks/relay.jsonl
+          # Redirect only the game's stdout. Keep Xvfb and SDL diagnostics in the job log.
+          xvfb-run -a sh -c 'dist-native/relay/Roina --benchmark > checks/relay.jsonl'
           tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay
       - name: Exercise the built files in offline Chromium
         run: |
