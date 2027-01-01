@@ -152,6 +152,31 @@ MODULES = {
         "outputs": {"jobs": "Cells", "parallel": "Dispatch flag", "lanes": "Background lanes",
                     "owner_us": "Owner cost", "worker_us": "Worker cost", "over_budget": "Progress override"},
     },
+    "navmesh": {
+        "source": "native/modules/navmesh/navmesh.blood",
+        "description": "Use A* on two banks joined by three bridges. Try door closures or weighted terrain.",
+        "inputs": {
+            "closed": number(0, 0, 7, "Closed gate bitmask, centre 1, north 2, south 4", "integer"),
+            "weight": number(1, 1, 4096, "Centre bridge cost multiplier", "integer"),
+            "min_width": number(500, 0, 10000, "Minimum portal span in mm", "integer"),
+            "speed": number(300, 1, 10000, "Manhattan mm per tick", "integer"),
+        },
+        "outputs": {"found": "Route exists", "points": "Waypoints", "bridge_z": "First portal Z in mm",
+                    "cost": "Weighted graph cost", "ticks": "Travel ticks", "expanded": "Cells expanded"},
+    },
+    "simlod": {
+        "source": "native/modules/simlod/simlod.blood",
+        "description": "Simulate distance-based NPC decisions from a fixed position, observer at origin. Tick zero primes the state.",
+        "inputs": {
+            "x_mm": number(12000, -2147483648, 2147483647, "Agent X in mm", "integer"),
+            "z_mm": number(0, -2147483648, 2147483647, "Agent Z in mm", "integer"),
+            "id": number(0, 0, 4294967295, "Stable agent ID", "integer"),
+            "ticks": number(64, 1, 4096, "Ticks after initial decision", "integer"),
+            "urgent_tick": number(0, 0, 4096, "Force this simulation tick, zero disables", "integer"),
+        },
+        "outputs": {"tier": "Near 0, medium 1, far 2", "stride": "Ticks between slots", "updates": "Decisions after tick zero",
+                    "last_tick": "Latest decision tick", "due": "Decision due on final tick"},
+    },
     "routes": {
         "source": "native/modules/routes/routes.blood",
         "description": "Sample an NPC route at an absolute tick, independent of visibility or residency.",

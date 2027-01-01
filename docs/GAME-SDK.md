@@ -1,5 +1,7 @@
 # Roina Game SDK · source preview
 
+**[Crossing · River Post](NAVIGATION.md)** · Create a delivery route with `./roina new myport --template crossing`. Close a bridge to reroute the courier using NavMesh and A*. Compare [simulation LOD](SIMLOD.md) with `crossing-full`.
+
 **[Patrol · Lantern Market](PATROL.md)** · Try `./roina new mymarket --template patrol`. The [Hi-Z pass](HIZ.md) skips fully hidden couriers while the simulation keeps them moving. Agents can call `routes` and `hiz` independently.
 
 **[Frontier · Wisp Trail](FRONTIER.md)** · Create a seeded world with `./roina new mytrail --template frontier --seed 731`. Try the [population call](POPULATION.md) or [compare the two recordings](FRONTIER-QA.md) on both targets.

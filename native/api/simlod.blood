@@ -1,0 +1,30 @@
+namespace roina
+
+// Prime one actor at tick zero. Count only the following ticks.
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=5 || output.len()!=5 { return 0 }
+    for i in 0u64..5 {
+        let v = args[i]
+        let lo = if i<2 { -2147483648.0f64 } else if i==3 { 1.0f64 } else { 0.0f64 }
+        let hi = if i<2 { 2147483647.0f64 } else if i==2 { 4294967295.0f64 } else { 4096.0f64 }
+        if !(v>=lo && v<=hi && v==std.f64.floor(v)) { return 0 }
+    }
+    let pos = [args[0].to_i32(),args[1].to_i32()]
+    let id = args[2].to_u64()
+    let ticks = args[3].to_u64()
+    let urgent = args[4].to_u64()
+    let state = simlod.State {}
+    let step = simlod.schedule(mut state,id,0,[0,0],pos,false)
+    let updates = 0u64
+    for tick in 1u64..ticks+1 {
+        step = simlod.schedule(mut state,id,tick,[0,0],pos,tick==urgent)
+        if step.due { updates += 1 }
+    }
+    output[0] = step.tier.to_f64()
+    output[1] = step.stride.to_f64()
+    output[2] = updates.to_f64()
+    output[3] = state.last_tick.to_f64()
+    output[4] = if step.due { 1.0 } else { 0.0 }
+    5
+}

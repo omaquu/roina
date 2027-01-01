@@ -46,6 +46,7 @@ class HeadlessModules(unittest.TestCase):
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
+                             ("navmesh", "navmesh"), ("simlod", "simlod"),
                              ("routes", "routes"), ("hiz", "pyramid"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("symplect", "rigid"), ("strands", "strands"),
@@ -154,6 +155,19 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("bloodlathe", time=1.5, yaw=-1.57079632679),
                          dict(row=24, column=4, phase=.5))
         self.assertEqual(self.invoke("bloodlathe", time=1, loops=0)["column"], 7)
+
+    def test_navigation_and_simulation_lod(self):
+        direct = self.invoke("navmesh")
+        self.assertEqual((direct["ticks"], direct["cost"], direct["bridge_z"]), (54, 12000, 0))
+        self.assertEqual(self.invoke("navmesh", closed=1)["bridge_z"], -4000)
+        self.assertEqual(self.invoke("navmesh", closed=3)["bridge_z"], 4000)
+        self.assertEqual(self.invoke("navmesh", closed=7)["found"], 0)
+        self.assertEqual(self.invoke("navmesh", min_width=1600)["cost"], 20000)
+        self.assertEqual(self.invoke("navmesh", weight=10)["cost"], 20000)
+        self.assertEqual(self.invoke("simlod"), dict(tier=2, stride=16, updates=4, last_tick=64, due=1))
+        self.assertEqual(self.invoke("simlod", x_mm=0)["updates"], 64)
+        self.assertEqual(self.invoke("simlod", x_mm=6000)["updates"], 16)
+        self.assertEqual(self.invoke("simlod", urgent_tick=37)["updates"], 5)
 
     def test_route_and_depth_are_independent(self):
         self.assertEqual(self.invoke("routes"), dict(x_mm=0, z_mm=-2000, goal=1, arrived=0))

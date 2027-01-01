@@ -40,6 +40,8 @@ QUARRY_HIZ = ("quarry-hiz", "quarry-hiz-control")
 def sample_name(name):
     if name in QUARRY_HIZ:
         return "quarry"
+    if name == "crossing-full":
+        return "crossing"
     if name == "patrol-control":
         return "patrol"
     if name in ("probe-adaptive", "frontier-adaptive"):
@@ -175,6 +177,10 @@ def stage(folder, name, target):
     config, files = source_set(name)
     try:
         model = model_options(config)
+        if "simlod" in config["modules"]:
+            (folder / "simulation-config.blood").write_text(
+                "namespace roina\n"
+                f"priv const FULL_SIMULATION: bool = {str(name == 'crossing-full').lower()}\n", encoding="utf-8")
         if "hiz" in config["modules"]:
             (folder / "depth-config.blood").write_text(
                 "namespace roina\n"

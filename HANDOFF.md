@@ -1,4 +1,4 @@
-# Roina · Blood engine handoff
+# Roina · Blood engine handoff and [NPC navigation](#npc-navigation-and-simulation)
 
 **R-023 · 2027-01-01** · Continue on feature/r-023-blood-hiz until merged. [#25](https://github.com/omaquu/roina/pull/25), [#26](https://github.com/omaquu/roina/pull/26) and [#27](https://github.com/omaquu/roina/pull/27) merged into develop in order, ending at f2cd0ec. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
 
@@ -36,6 +36,16 @@ Build patrol-control, quarry-hiz-control or atlas-ridge-control for plain frustu
 - **R-033** adds the [WebGPU backend](native/modules/meshasset/webgpu/), [device bridge](native/platform/mesh-gpu.js) and [offline readback check](tools/qa-blood-webgpu.mjs). It implements part of R-024. Keep R-020 next.
 - **R-032** adds the [Blood importer](native/modules/meshasset/cook/), [indexed asset module](native/modules/meshasset/asset.blood), [Prism client](native/samples/prism/) and SDK option to create an editable viewer from a model.
 - **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
+
+### NPC navigation and simulation
+
+**R-040 · 2027-01-01** · Continue on feature/r-040-blood-navigation until merged. This branch starts at 72b0a6f after #28. The parallel renderer task continues in [#29](https://github.com/omaquu/roina/pull/29).
+
+- **R-040** adds [NavMesh, A* and Crossing](docs/NAVIGATION.md) and [simulation LOD](docs/SIMLOD.md). The catalog has 79 calls. Compare `crossing` with `crossing-full` after building both targets. Run tools/qa-blood-crossing.py before tools/qa-blood-crossing.mjs and repeat the Python command with --compare.
+- **Verified** with Blood 0.0.28, Linux self-tests, cold RGB, 96-frame offline comparisons, an alternate live detour and six deliveries without rendering. The courier reaches its goal offscreen at tick 82. The scheduler check spreads 4,096 already distant actors over sixteen slots, 256 decisions per tick after startup.
+- **Limitations** include 64 authored convex XZ cells per mesh, portal waypoints, pre-baked clearance and no local collision avoidance. One courier chooses a path dynamically. The other 96 follow circuits. Decision counts do not measure FPS. Hardware testing remains open.
+- **Rollback** uses crossing-full for full-rate decisions. Omit the navmesh and simlod modules in games that do not need them. Patrol still uses the shared couriers drawing module.
+- **Follow-up after the renderer milestone** can add connected navigation regions. Validate path continuity across region loads and retain the current detour and full-rate comparisons.
 
 ### R-034 verification
 

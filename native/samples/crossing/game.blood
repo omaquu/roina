@@ -1,0 +1,175 @@
+namespace roina
+
+// The simulation owns the path and the exact leg currently in flight.
+// A skipped decision still moves by the original fraction, without drift.
+@repr(C)
+@derive(Copy)
+priv struct Walker {
+    lod:simlod.State = simlod.State {}
+    pos:[i32;2] = [0;2]
+    begin:[i32;2] = [0;2]
+    delta:[i32;2] = [0;2]
+    duration:i32 = 0
+    progress:i32 = 0
+    arrived:bool = false
+}
+
+@repr(C)
+pub struct Scene {
+    tick:u64 = 0
+    player:[i32;2] = [-8000,3800]
+    actors:[Walker;97] = [Walker {};97]
+    levels:[i32;3] = [0;3]
+    total:u64 = 0
+    gate:i32 = 0
+    bridge_z:i32 = 0
+    ready:bool = false
+    leg:navmesh.Path = navmesh.Path {}
+    path_key:i32 = -1
+    hud_key:i32 = -1
+    width:i32 = 0
+    height:i32 = 0
+}
+
+priv fn crossing_path(start:[i32;2],goal:[i32;2],gate:i32,east:bool) -> navmesh.Path {
+    let m = navmesh.bake([navmesh.rect(-10000,-6000,-2000,6000),
+        navmesh.triangle([-2000,-750],[2000,750],[-2000,750]),
+        navmesh.rect(-2000,-5000,2000,-3000),navmesh.rect(-2000,3000,2000,5000),
+        navmesh.rect(2000,-6000,10000,6000),
+        navmesh.triangle([-2000,-750],[2000,-750],[2000,750])])
+    let bank = if east { 0u64 } else { 4u64 }
+    let ramp = if east { 1u64 } else { 5u64 }
+    if !navmesh.gate(mut m,bank,ramp,(gate&1)!=0) || !navmesh.area(mut m,2,(gate&2)!=0) {
+        return navmesh.Path {}
+    }
+    navmesh.find(m,start,goal,850,300)
+}
+
+priv fn project_step(mut a:Walker) {
+    if a.duration<=0 { return }
+    a.progress += 1
+    for k in 0u64..2 {
+        // This client has no leg longer than 212 ticks or 10,600 mm.
+        a.pos[k] = a.begin[k]+a.delta[k]*a.progress/a.duration
+    }
+}
+
+priv fn decide(mut a:Walker,points:[[i32;3]],at:u64,looping:bool) {
+    let p = routes.follow(points,at,looping)
+    a.duration = 0
+    if !p.valid { return }
+    a.pos = [p.x_mm,p.z_mm]
+    a.arrived = p.arrived
+    if p.arrived { return }
+    let goal = p.goal.to_u64()
+    let i = (goal+points.len()-1)%points.len()
+    let offset = 0u64
+    for j in 0u64..i { offset += points[j][2].to_u64() }
+    a.progress = (at-offset).to_i32()
+    a.duration = points[i][2]
+    for k in 0u64..2 {
+        a.begin[k] = points[i][k]
+        a.delta[k] = points[goal][k]-points[i][k]
+    }
+}
+
+priv fn circuit(id:u64,tick:u64,mut a:Walker) {
+    let lane = (id-1)/24
+    let side = if lane<2 { -6000i32 } else { 6000i32 }
+    let inset = (lane%2).to_i32()*1000
+    let x = 3250-inset
+    let z = 5300-inset
+    let width = x/25
+    let height = z/25
+    let period = 2*(width+height).to_u64()
+    let t = (tick%period+lane*47+(id%24)*period/24)%period
+    decide(mut a,[[side-x,-z,width],[side+x,-z,height],[side+x,z,width],[side-x,z,height]],t,true)
+}
+
+priv fn update_agents(mut s:Scene,full:bool) {
+    let t = s.tick%180
+    let east = (s.tick/180)%2==0
+    let goal = if east { 8000i32 } else { -8000i32 }
+    s.levels = [0;3]
+    for id in 0u64..97 {
+        let actor = s.actors[id]
+        if s.ready { project_step(mut actor) }
+        let changed = id==0 && (t==0 || t==12)
+        if changed {
+            // The first step follows the short bridge. When its gate closes,
+            // reroute from the current point, including while out of view.
+            if t==0 { actor.pos = [-goal,0] }
+            s.gate = if t==0 { 0 } else if s.player[1]>=4700 { 3 } else { 1 }
+            s.leg = crossing_path(actor.pos,[goal,0],s.gate,east)
+            s.bridge_z = s.leg.points[1][1]
+        }
+        // Prime the circuit position before the first distance classification.
+        if !s.ready && id!=0 { circuit(id,s.tick,mut actor) }
+        let urgent = full || changed || (actor.duration>0 && actor.progress==actor.duration)
+        let step = simlod.schedule(mut actor.lod,id,s.tick,s.player,actor.pos,urgent)
+        s.levels[step.tier.to_u64()] += 1
+        if step.due {
+            if s.tick>0 { s.total = s.total.wrapping_add(1) }
+            if id==0 {
+                let elapsed = if t<12 { t } else { t-12 }
+                decide(mut actor,s.leg.points[..s.leg.count],elapsed,false)
+            } else if s.ready { circuit(id,s.tick,mut actor) }
+        }
+        s.actors[id] = actor
+    }
+    s.ready = true
+}
+
+priv fn advance_crossing(mut s:Scene,keys:[i32],full:bool) {
+    if !s.ready { update_agents(mut s,full) }
+    s.tick = s.tick.wrapping_add(1)
+    let dx = keys[6]-keys[5]
+    let dz = keys[4]-keys[3]
+    let step = if dx*dz==0 { 120i32 } else { 85i32 }
+    s.player[0] = std.num.clamp(s.player[0]+dx*step,-9400,-2600)
+    s.player[1] = std.num.clamp(s.player[1]+dz*step,-5400,5400)
+    update_agents(mut s,full)
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) { advance_crossing(mut s,keys,FULL_SIMULATION) }
+
+priv fn positions(s:Scene) -> u32 {
+    let hash = 2166136261u32
+    for a in s.actors {
+        for p in a.pos { hash = (hash ^ (p+12000).to_u32()).wrapping_mul(16777619) }
+    }
+    hash
+}
+
+pub fn game_metric(s:Scene) -> f64 { positions(s).to_f64() }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    for _ in 0..34 { game_tick(mut s,keys) }
+    if s.actors[0].pos!=[-2000,-4000] || s.gate!=1 { return false }
+    for _ in 34..82 { game_tick(mut s,keys) }
+    s.actors[0].pos==[8000,0] && s.actors[0].arrived
+}
+
+test "exact route positions survive gate closures and distance changes for six deliveries without drawing" {
+    let lod = Scene {}
+    let control = Scene {}
+    let keys:[i32;11] = [0;11]
+    for t in 1u64..1081 {
+        keys[4] = if t%360<180 { 1 } else { 0 }
+        keys[3] = 1-keys[4]
+        keys[5] = if t%130<65 { 1 } else { 0 }
+        keys[6] = 1-keys[5]
+        advance_crossing(mut lod,keys,false)
+        advance_crossing(mut control,keys,true)
+        for id in 0u64..97 { assert lod.actors[id].pos==control.actors[id].pos }
+        let gold = lod.actors[0]
+        if t==12 { assert gold.pos==[-4400,0] && lod.gate==3 }
+        if t==34 { assert gold.pos==[-2000,4000] }
+        if t==48 { assert gold.pos==[2000,4000] }
+        if t%180==82 { assert gold.arrived }
+        if gold.pos[0]> -2000 && gold.pos[0]<2000 { assert gold.pos[1]==lod.bridge_z }
+    }
+    assert control.total==97*1080 && lod.total<control.total/2
+}

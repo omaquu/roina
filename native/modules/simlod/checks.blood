@@ -1,0 +1,112 @@
+namespace simlod
+
+test "tier changes wake immediately and small reversals stay in the current band" {
+    let s = State {}
+    let eye = [200i32,300]
+    // 2400² + 3200² = 4000². Enter on the boundary.
+    let first = schedule(mut s,15,0,eye,[2600,-2900],false)
+    assert first.tier==0 && first.due && first.elapsed==0 && first.stride==1
+    assert schedule(mut s,15,1,eye,[4700,300],false).tier==0
+    let mid = schedule(mut s,15,2,eye,[4701,300],false)
+    assert mid.due && mid.tier==1 && mid.stride==4
+    assert schedule(mut s,15,3,eye,[4201,300],false).tier==1
+    assert schedule(mut s,15,4,eye,[-9300,300],false).tier==1
+    let far = schedule(mut s,15,5,eye,[-9301,300],false)
+    assert far.due && far.tier==2 && far.stride==16 && far.elapsed==2
+    let wait = schedule(mut s,15,6,eye,[9201,300],false)
+    assert !wait.due && wait.tier==2 && wait.elapsed==0
+    let closer = schedule(mut s,15,7,eye,[9200,300],false)
+    assert closer.due && closer.tier==1 && closer.elapsed==2
+    assert schedule(mut s,15,8,eye,[4200,300],false).tier==0
+    assert schedule(mut s,15,9,eye,[9201,300],false).tier==1
+    assert schedule(mut s,15,10,eye,[10000,300],false).tier==2
+    let jump = schedule(mut s,15,11,[10000,300],[10000,300],false)
+    assert jump.tier==0 && jump.due && jump.elapsed==1
+}
+
+test "4096 distant actors produce exactly 256 decisions per tick after warm-up" {
+    let count:[i32;64] = [0;64]
+    let states = [State {};4096]
+    for id in 0u64..4096 {
+        let start = schedule(mut states[id],id,0,[0,0],[0,20000],false)
+        assert start.due && start.tier==2
+    }
+    for tick in 1u64..65 {
+        for id in 0u64..4096 {
+            let step = schedule(mut states[id],id,tick,[0,0],[0,20000],false)
+            if step.due {
+                assert id%16==tick%16
+                count[tick-1] += 1
+            }
+        }
+        assert count[tick-1]==256
+    }
+}
+
+test "waking an agent keeps its phase and skipped ticks catch up once" {
+    let s = State {}
+    assert schedule(mut s,3,0,[0,0],[20000,0],false).due
+    assert !schedule(mut s,3,1,[0,0],[20000,0],false).due
+    let wake = schedule(mut s,3,1,[0,0],[20000,0],true)
+    assert wake.due && wake.elapsed==1
+    assert !schedule(mut s,3,1,[0,0],[20000,0],true).due
+    assert schedule(mut s,3,3,[0,0],[20000,0],false).elapsed==2
+    // Tick 19 was never sampled. One decision accounts for the gap.
+    assert schedule(mut s,3,20,[0,0],[20000,0],false).elapsed==17
+    assert !schedule(mut s,3,30,[0,0],[20000,0],false).due
+    let rewind = schedule(mut s,3,21,[0,0],[20000,0],false)
+    assert rewind.due && rewind.elapsed==0 && s.last_tick==21
+}
+
+test "sparse updates and deadline flushes account for every elapsed tick" (seed:u64) {
+    let s = State {}
+    let clock = 0u64
+    let integrated = 0u64
+    let previous = 0u64
+    let id = seed
+    let far = [1000i32,12000]
+    let eye = [0i32,0]
+    assert schedule(mut s,id,clock,eye,far,false).due
+    for i in 0u64..128 {
+        let gap = 1+((seed>>((i%8)*8))%25)
+        clock += gap
+        let deadline = i==127 || i%17==0
+        let step = schedule(mut s,id,clock,eye,far,deadline)
+        // Reference full-rate clock over the same skipped interval.
+        let expected = deadline
+        for t in previous+1..clock+1 {
+            if t%16==id%16 { expected = true }
+        }
+        assert step.due==expected
+        integrated += step.elapsed
+        assert integrated==s.last_tick
+        if expected { assert integrated==clock }
+        previous = clock
+    }
+    assert integrated==clock
+}
+
+test "custom cadences, invalid settings and extreme world and time ranges" {
+    let s = State {}
+    let p = Policy {near_mm:10,medium_mm:20,hysteresis_mm:1,medium_stride:3,far_stride:7}
+    for t in 0u64..34 {
+        let step = plan(mut s,8,t,[0,0],[14,0],false,p)
+        assert step.tier==1 && step.due==(t==0 || t%3==2)
+    }
+    let left = [std.i32.MIN,std.i32.MIN]
+    let right = [std.i32.MAX,std.i32.MAX]
+    for bad in [Policy {near_mm:-1},Policy {medium_mm:3999},Policy {hysteresis_mm:-1},
+         Policy {medium_mm:std.i32.MAX},Policy {medium_stride:0},Policy {far_stride:2}] {
+        assert !valid(bad)
+        let full = plan(mut s,8,s.last_seen+1,left,right,false,bad)
+        assert full.tier==0 && full.due && full.stride==1
+    }
+    let extremes = Policy {medium_mm:std.i32.MAX,hysteresis_mm:0,far_stride:std.u64.MAX}
+    assert valid(extremes)
+    assert plan(mut s,0,0,left,right,false,extremes).tier==2
+    assert !plan(mut s,0,std.u64.MAX-1,[0,0],right,false,extremes).due
+    let end = plan(mut s,0,std.u64.MAX,left,right,false,extremes)
+    assert end.due && end.elapsed==std.u64.MAX
+    let reset = plan(mut s,0,0,left,left,false,extremes)
+    assert reset.due && reset.elapsed==0 && reset.tier==0
+}
