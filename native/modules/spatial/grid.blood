@@ -1,0 +1,213 @@
+namespace spatial
+
+// A fixed-size point index for one simulation region. Entity IDs are stable
+// slots. Links and bucket IDs store index+1 so zero-initialized memory is empty.
+// Signed cell coordinates hash onto 64 x 64 slots. Only the hash repeats.
+// The exact test always uses the original, unwrapped world coordinates.
+@repr(C)
+pub struct Grid {
+    heads: [u16;4096] = [0;4096]
+    next: [u16;4096] = [0;4096]
+    prev: [u16;4096] = [0;4096]
+    home: [u16;4096] = [0;4096]
+    x: [f64;4096] = [0.0;4096]
+    z: [f64;4096] = [0.0;4096]
+    count: i32 = 0
+}
+
+@derive(Copy)
+pub struct Query {
+    hits: i32 = -1
+    tested: i32 = 0
+    buckets: i32 = 0
+    nearest_id: i32 = -1
+    distance: f64 = -1.0
+}
+
+priv fn cell(t:f64) -> i32 { std.f64.floor(t*0.25).to_i32() }
+priv fn hash(x:i32,z:i32) -> u64 { ((x & 63)+64*(z & 63)).to_u64() }
+priv fn valid(x:f64,z:f64) -> bool {
+    std.f64.abs(x)<=10000000.0 && std.f64.abs(z)<=10000000.0
+}
+
+pub fn contains(g:Grid,id:i32) -> bool {
+    id>=0 && id<4096 && g.home[id.to_u64()]!=0
+}
+
+priv fn unlink(mut g:Grid,i:u64) {
+    let a = g.prev[i]
+    let b = g.next[i]
+    if a==0 { g.heads[g.home[i].to_u64()-1] = b }
+    else { g.next[a.to_u64()-1] = b }
+    if b!=0 { g.prev[b.to_u64()-1] = a }
+    g.home[i] = 0
+    g.prev[i] = 0
+    g.next[i] = 0
+    g.count -= 1
+}
+
+pub fn remove(mut g:Grid,id:i32) -> bool {
+    if !contains(g,id) { return false }
+    unlink(mut g,id.to_u64())
+    true
+}
+
+// Insert or relocate. Within a bucket only the position changes. Invalid
+// updates preserve the previous position, links and population.
+pub fn put(mut g:Grid,id:i32,x:f64,z:f64) -> bool {
+    if id<0 || id>=4096 || !valid(x,z) { return false }
+    let slot = hash(cell(x),cell(z))
+    let i = id.to_u64()
+    let owner = slot.to_u16()+1
+    g.x[i] = x
+    g.z[i] = z
+    if g.home[i]==owner { return true }
+    if g.home[i]!=0 && !remove(mut g,id) { return false }
+    let head = g.heads[slot]
+    let link = i.to_u16()+1
+    g.next[i] = head
+    if head!=0 { g.prev[head.to_u64()-1] = link }
+    g.heads[slot] = link
+    g.home[i] = owner
+    g.count += 1
+    true
+}
+
+// Write the first min(hits,ids.len()) stable IDs in traversal order. Count
+// and nearest include all hits even when the caller provides no output room.
+// Return hits=-1 without writes for invalid inputs. Use a single owner for
+// mutations. Queries may share an immutable grid with separate outputs.
+pub fn radius(g:Grid,x:f64,z:f64,r:f64,mut ids:[i32]) -> Query {
+    if !valid(x,z) || !(r>=0.0 && r<=10000000.0) { return Query {} }
+    // Guard the broad phase against cancellation at exact cell boundaries.
+    let x0 = cell(x-r-0.0000001)
+    let z0 = cell(z-r-0.0000001)
+    let nx = std.num.min(64,cell(x+r+0.0000001)-x0+1)
+    let nz = std.num.min(64,cell(z+r+0.0000001)-z0+1)
+    let found = Query {hits:0,buckets:nx*nz}
+    let best = r*r
+    for row in z0..z0+nz {
+        for column in x0..x0+nx {
+            let at = g.heads[hash(column,row)]
+            while at!=0 {
+                let i = at.to_u64()-1
+                at = g.next[i]
+                found.tested += 1
+                let dx = g.x[i]-x
+                let dz = g.z[i]-z
+                let d2 = dx*dx+dz*dz
+                if d2>r*r { continue }
+                let id = i.to_i32()
+                if found.hits.to_u64()<ids.len() { ids[found.hits.to_u64()] = id }
+                found.hits += 1
+                if d2<best || (d2==best && (found.nearest_id<0 || id<found.nearest_id)) {
+                    found.nearest_id = id
+                    best = d2
+                }
+            }
+        }
+    }
+    if found.nearest_id>=0 { found.distance = std.f64.sqrt(best) }
+    found
+}
+
+// Shared deterministic load fixture. 64 independently paced lanes alternate
+// directions. Motion is in integer millimetres, with a 128 m wrap in X.
+// The spatial query itself never assumes a looping world.
+pub fn procession(mut g:Grid,tick:u32) {
+    let t = tick.to_i64()
+    for lane in 0i64..64 {
+        let speed = (13+(lane*13)%16)*(if lane%2==0 { 1i64 } else { -1i64 })
+        let phase = (128000+(t*speed)%128000+(lane*131)%971)%128000
+        for column in 0i64..64 {
+            let id = lane*64+column
+            let x = (1000+column*2000+phase+(id*47)%339)%128000-64000
+            let z = lane*2000-63000+(id*97)%437-218
+            if !put(mut g,id.to_i32(),x.to_f64()*0.001,z.to_f64()*0.001) { return }
+        }
+    }
+}
+
+test "collisions, negative cells and stable equal-distance nearest survive relocation and reuse" {
+    let g = Grid {}
+    let ids: [i32;3] = [-1;3]
+    assert put(mut g,7,-4.0,0.0) && put(mut g,2,4.0,0.0)
+    assert put(mut g,4095,252.0,0.0) && put(mut g,11,-4.0,0.0)
+    let near = radius(g,0.0,0.0,4.0,mut ids)
+    assert near.hits==3 && near.tested==4 && near.nearest_id==2 && near.distance==4.0
+    assert remove(mut g,4095) && !remove(mut g,4095)
+    assert put(mut g,11,101.0,101.0) && put(mut g,4095,-4.0,0.0)
+    let exact = radius(g,-4.0,0.0,0.0,mut ids[0..1])
+    assert exact.hits==2 && exact.nearest_id==7 && exact.distance==0.0
+    assert put(mut g,7,252.0,0.0) && g.count==4
+    assert radius(g,-4.0,0.0,0.0,mut ids).hits==1 && ids[0]==4095
+    assert remove(mut g,2) && remove(mut g,7) && remove(mut g,11) && remove(mut g,4095)
+    assert g.count==0 && radius(g,0.0,0.0,10000000.0,mut ids).hits==0
+}
+
+test "invalid updates and failed queries leave state and output intact" {
+    let g = Grid {}
+    let ids: [i32;1] = [-7]
+    assert put(mut g,0,-0.00001,0.0) && !put(mut g,0,std.f64.NAN,0.0)
+    assert !put(mut g,-1,0.0,0.0) && !put(mut g,4096,0.0,0.0)
+    assert !put(mut g,0,0.0,10000001.0) && !remove(mut g,4096)
+    assert g.count==1 && g.x[0]==-0.00001 && !contains(g,-1)
+    assert radius(g,0.0,0.0,-0.1,mut ids).hits == -1
+    assert radius(g,0.0,std.f64.NAN,0.0,mut ids).hits == -1 && ids[0]==-7
+    let tiny = radius(g,0.0,0.0,0.00001,mut ids[0..0])
+    assert tiny.hits==1 && tiny.nearest_id==0 && ids[0]==-7
+}
+
+test "local and whole-map queries match brute force after motion and wrap" {
+    let g = Grid {}
+    let ids: [i32;4096] = [0;4096]
+    for t in [0u32,33,800,5500,359999] {
+        procession(mut g,t)
+        assert g.count==4096
+        for k in 0i32..24 {
+            let x = ((k*11)%140-70).to_f64()+0.01
+            let z = ((k*49)%128-64).to_f64()-0.31
+            let r = if k==23 { 256.0f64 } else { k.to_f64()*1.37 }
+            let q = radius(g,x,z,r,mut ids)
+            let seen: [bool;4096] = [false;4096]
+            for j in 0u64..q.hits.to_u64() {
+                let i = ids[j].to_u64()
+                assert i<4096 && !seen[i]
+                seen[i] = true
+            }
+            let nearest = -1i32
+            let best = r*r
+            for i in 0u64..4096 {
+                let a = g.x[i]-x
+                let b = g.z[i]-z
+                let d2 = a*a+b*b
+                assert seen[i]==(d2<=r*r)
+                if d2<=r*r && (nearest<0 || d2<best) {
+                    nearest = i.to_i32()
+                    best = d2
+                }
+            }
+            assert nearest==q.nearest_id
+            if nearest<0 { assert q.distance == -1.0 }
+            else { assert q.distance==std.f64.sqrt(best) }
+            if k<5 { assert q.tested<128 }
+            if k==23 { assert q.hits==4096 && q.tested==4096 && q.buckets==4096 }
+        }
+    }
+}
+
+test "a full collision chain supports middle removals and stable ID reuse" {
+    let g = Grid {}
+    let ids: [i32;2] = [-1;2]
+    for id in 0i32..4096 { assert put(mut g,id,0.0,0.0) }
+    let full = radius(g,0.0,0.0,0.0,mut ids)
+    assert full.hits==4096 && full.tested==4096 && full.nearest_id==0
+    assert ids[0]==4095 && ids[1]==4094
+    for k in 0i32..2048 { assert remove(mut g,k*2) }
+    let rest = radius(g,0.0,0.0,0.0,mut ids)
+    assert rest.hits==2048 && rest.tested==2048 && rest.nearest_id==1
+    for k in 0i32..2048 { assert put(mut g,k*2,10000000.0,-10000000.0) }
+    assert g.count==4096
+    let edge = radius(g,10000000.0,-10000000.0,0.0,mut ids)
+    assert edge.hits==2048 && edge.nearest_id==0
+}

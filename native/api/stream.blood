@@ -1,0 +1,35 @@
+namespace roina
+
+// Predict one request from a settled 3x3 neighbourhood. The real scheduler
+// tests occupancy and cell identity, so no geometry or device is needed.
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 6 || output.len() != 6 { return 0 }
+    for v in args {
+        if !(v >= -2047.0 && v <= 2047.0) || v != std.f64.floor(v) { return 0 }
+    }
+    let l = StreamLimits { max_inflight: args[4].to_i32(), uploads: args[5].to_i32() }
+    if !valid_limits(l) { return 0 }
+    let w = StreamWindow {}
+    retarget(mut w,args[0].to_i32(),args[1].to_i32(),0.0)
+    for cell in 0i32..9 {
+        let x = w.x + cell%3 - 1
+        let z = w.z + cell/3 - 1
+        let i = slot(x,z)
+        w.cols[i] = x
+        w.rows[i] = z
+        w.bytes[i] = 1
+    }
+    retarget(mut w,args[2].to_i32(),args[3].to_i32(),1.0)
+    let todo: [i32;6] = [0;6]
+    let missing = missing_cells(w,mut todo)
+    let jobs = stream_batch_size(missing,l)
+    let frames = if jobs == 0 { 0 } else { (missing+jobs-1)/jobs }
+    output[0] = missing.to_f64()
+    output[1] = (9-missing).to_f64()
+    output[2] = jobs.to_f64()
+    output[3] = todo[0].to_f64()
+    output[4] = todo[1].to_f64()
+    output[5] = frames.to_f64()
+    6
+}

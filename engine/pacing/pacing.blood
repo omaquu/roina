@@ -1,0 +1,123 @@
+namespace pacing
+
+fn rankIndex(count: u64, percent: u64) -> u64 {
+    (count * percent + 99) / 100 - 1
+}
+
+// ABI 1: chronological scratch intervals in ms and a disjoint eight-value result.
+@export("roina_pacing")
+pub fn measure(mut intervals: [f64], mut output: [f64]) -> u32 {
+    let count = intervals.len()
+    if count == 0 || count > 240 || output.len() != 8 { return 0 }
+
+    // Validate before touching either slice. Ordered bounds also reject NaN.
+    let elapsed: f64 = 0.0
+    let over33: f64 = 0.0
+    let over50: f64 = 0.0
+    for i in 0u64..count {
+        let ms = intervals[i]
+        if !(ms > 0.0 && ms <= 86400000.0) { return 0 }
+        elapsed += ms
+        if ms > 33.0 { over33 += 1.0 }
+        if ms > 50.0 { over50 += 1.0 }
+    }
+
+    // Insertion sort needs no extra buffer for this bounded window.
+    for i in 1u64..count {
+        let ms = intervals[i]
+        let j = i
+        while j > 0 && intervals[j - 1] > ms {
+            intervals[j] = intervals[j - 1]
+            j -= 1
+        }
+        intervals[j] = ms
+    }
+
+    output[0] = elapsed
+    output[1] = 1000.0 * count.to_f64() / elapsed
+    output[2] = intervals[rankIndex(count, 50)]
+    output[3] = intervals[rankIndex(count, 95)]
+    output[4] = intervals[rankIndex(count, 99)]
+    output[5] = intervals[count - 1]
+    output[6] = over33
+    output[7] = over50
+    count.to_u32()
+}
+
+test "elapsed rate, nearest ranks and strict stall thresholds" {
+    let intervals: Vec<f64> = Vec.filled(6, 0.0)
+    intervals[0] = 34.0
+    intervals[1] = 33.0
+    intervals[2] = 50.0
+    intervals[3] = 51.0
+    intervals[4] = 2.0
+    intervals[5] = 10.0
+    let output: Vec<f64> = Vec.filled(8, 0.0)
+    assert measure(mut intervals, mut output) == 6
+    assert output[0] == 180.0 && output[1] == 6000.0 / 180.0
+    assert output[2] == 33.0 && output[3] == 51.0
+    assert output[4] == 51.0 && output[5] == 51.0
+    assert output[6] == 3.0 && output[7] == 1.0
+}
+
+test "one sample at the maximum interval" {
+    let intervals: Vec<f64> = Vec.filled(1, 86400000.0)
+    let output: Vec<f64> = Vec.filled(8, 0.0)
+    assert measure(mut intervals, mut output) == 1
+    assert output[0] == 86400000.0 && output[1] == 1000.0 / 86400000.0
+    for i in 2u64..6 { assert output[i] == 86400000.0 }
+    assert output[6] == 1.0 && output[7] == 1.0
+}
+
+test "full reverse window separates nearest ranks from one outlier" {
+    let intervals: Vec<f64> = Vec.filled(240, 86400000.0)
+    for i in 1u64..240 { intervals[i] = (240 - i).to_f64() }
+    let output: Vec<f64> = Vec.filled(8, 0.0)
+    assert measure(mut intervals, mut output) == 240
+    assert output[2] == 120.0 && output[3] == 228.0
+    assert output[4] == 238.0 && output[5] == 86400000.0
+}
+
+test "ties retain their ranks and elapsed time uses chronological order" {
+    let intervals: Vec<f64> = Vec.filled(3, 0.000000005)
+    intervals[0] = 86400000.0
+    let output: Vec<f64> = Vec.filled(8, 0.0)
+    assert measure(mut intervals, mut output) == 3
+    // At this magnitude each small addition rounds away, but their sum would not.
+    assert output[0] == 86400000.0 && output[2] == 0.000000005
+}
+
+test "invalid lengths leave both slices untouched" {
+    let empty: Vec<f64> = Vec.filled(0, 0.0)
+    let long: Vec<f64> = Vec.filled(241, 1.0)
+    long[0] = 2.0
+    let output: Vec<f64> = Vec.filled(8, -1.0)
+    assert measure(mut long, mut output) == 0
+    assert measure(mut empty, mut output) == 0
+    assert long[0] == 2.0 && long[1] == 1.0
+    for i in 0u64..8 { assert output[i] == -1.0 }
+
+    let intervals: Vec<f64> = Vec.filled(2, 1.0)
+    intervals[0] = 2.0
+    for size in 7u64..10 {
+        if size == 8 { continue }
+        let wrong: Vec<f64> = Vec.filled(size, -1.0)
+        assert measure(mut intervals, mut wrong) == 0
+        assert intervals[0] == 2.0 && intervals[1] == 1.0
+        for i in 0u64..size { assert wrong[i] == -1.0 }
+    }
+}
+
+test "invalid last interval rejects before sorting or writing" {
+    let invalid: [f64] = [0.0, -1.0, 86400001.0, std.f64.NAN, std.f64.INFINITY, std.f64.NEG_INFINITY]
+    let intervals: Vec<f64> = Vec.filled(3, 1.0)
+    intervals[0] = 2.0
+    let output: Vec<f64> = Vec.filled(8, -1.0)
+    for i in 0u64..invalid.len() {
+        intervals[2] = invalid[i]
+        assert measure(mut intervals, mut output) == 0
+        assert intervals[0] == 2.0 && intervals[1] == 1.0
+        assert intervals[2].to_bits() == invalid[i].to_bits()
+        for j in 0u64..8 { assert output[j] == -1.0 }
+    }
+}

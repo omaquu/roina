@@ -1,0 +1,76 @@
+namespace roina
+
+// Default three-wave profile shared by the standalone sampler and rendering.
+pub fn sea_state() -> [f64;12] {
+    [0.26,0.44,0.31,1.52, -0.56,0.38,0.15,1.94, 0.95,0.78,0.061,-2.36]
+}
+
+// Three [kx,kz,amplitude,omega] rows in rad/m, metres and rad/s.
+// Return height and the unit surface normal (nx,ny,nz) at world (x,z)
+// and time t in seconds. Zero words written on invalid input.
+pub fn wave(waves: [f64], x: f64, z: f64, t: f64, mut output: [f64]) -> u32 {
+    if waves.len() != 12 || output.len() != 4 { return 0 }
+    if !(std.f64.abs(x) <= 100000000.0 && std.f64.abs(z) <= 100000000.0) { return 0 }
+    if !(std.f64.abs(t) <= 100000000.0) { return 0 }
+    for i in 0u64..12 {
+        if !(std.f64.abs(waves[i]) <= 100000000.0) { return 0 }
+    }
+    let height = 0.0
+    let dx = 0.0
+    let dz = 0.0
+    for i in 0u64..3 {
+        let j = 4 * i
+        let kx = waves[j]
+        let kz = waves[j + 1]
+        let a = waves[j + 2]
+        let phase = kx * x + kz * z + waves[j + 3] * t
+        let slope = a * std.f64.cos(phase)
+        height += a * std.f64.sin(phase)
+        dx += slope * kx
+        dz += slope * kz
+    }
+    let length = std.f64.sqrt(dx * dx + 1.0 + dz * dz)
+    output[0] = height
+    output[1] = -dx / length
+    output[2] = 1.0 / length
+    output[3] = -dz / length
+    4
+}
+
+test "three-wave gradients and bad final phase" {
+    let w: Vec<f64> = Vec.filled(12, 0.0)
+    w[0] = 3.0
+    w[2] = 1.0
+    w[6] = 2.0
+    w[7] = 1.5707963267948966
+    w[9] = 4.0
+    w[10] = 1.0
+    w[11] = std.f64.NAN
+    let p: Vec<f64> = Vec.filled(4, 91.0)
+    assert wave(w, 0.0, 0.0, 1.0, mut p) == 0
+    for i in 0u64..4 { assert p[i] == 91.0 }
+    w[11] = 0.0
+    assert wave(w, 0.0, 0.0, 1.0, mut p) == 4
+    assert p[0] == 2.0 && p[2] > 0.0
+    assert std.f64.abs(p[1] + 3.0 * p[2]) < 0.000000001
+    assert std.f64.abs(p[3] + 4.0 * p[2]) < 0.000000001
+}
+
+test "normal agrees with finite differences on an oblique moving surface" {
+    let w: [f64] = [2.0, -1.0, 0.4, 1.1, 0.3, 0.7, 0.9, -0.5, 1.0, 2.0, 0.1, 2.0]
+    let p: Vec<f64> = Vec.filled(4, 0.0)
+    let a: Vec<f64> = Vec.filled(4, 0.0)
+    let b: Vec<f64> = Vec.filled(4, 0.0)
+    let e = 0.00001
+    assert wave(w, 1.0, 2.0, 2.0, mut p) == 4
+    assert std.f64.abs(p[0] - (0.4 * std.f64.sin(2.2) + 0.9 * std.f64.sin(0.7) + 0.1 * std.f64.sin(9.0))) < 0.000000001
+    assert wave(w, 1.0 + e, 2.0, 2.0, mut a) == 4
+    assert wave(w, 1.0 - e, 2.0, 2.0, mut b) == 4
+    let dx = (a[0] - b[0]) / (2.0 * e)
+    assert wave(w, 1.0, 2.0 + e, 2.0, mut a) == 4
+    assert wave(w, 1.0, 2.0 - e, 2.0, mut b) == 4
+    let dz = (a[0] - b[0]) / (2.0 * e)
+    assert std.f64.abs(p[1] + p[2] * dx) < 0.00000001
+    assert std.f64.abs(p[3] + p[2] * dz) < 0.00000001
+    assert std.f64.abs(p[1] * p[1] + p[2] * p[2] + p[3] * p[3] - 1.0) < 0.000000001
+}

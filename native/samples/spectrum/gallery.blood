@@ -1,0 +1,143 @@
+namespace roina
+
+@repr(C)
+pub struct Scene {
+    id:i32 = 1
+    level:i32 = 85
+    ticks:i32 = 60
+    held:i32 = 0
+    last_frame:i32 = -1
+    last_plate:i32 = -1
+    last_hud:i32 = -1
+    w:i32 = 0
+    h:i32 = 0
+    paint:[f64;1024] = [0.0;1024]
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    let move_by = keys[6]-keys[5]
+    if move_by != 0 && move_by != s.held {
+        s.id = 1+(s.id+PLATES-1+move_by)%PLATES
+        s.ticks = 60
+        s.paint = [0.0;1024]
+    }
+    s.held = move_by
+    s.level = std.num.max(0,std.num.min(100,s.level+keys[3]-keys[4]))
+    s.ticks = (s.ticks+1)%216000
+    if s.id == 24 {
+        let u = 0.5+0.29*std.f64.sin(s.ticks.to_f64()/60.0)
+        let v = 0.5+0.21*std.f64.sin(10.0*u)
+        if !fx_paint_stamp(mut s.paint,32,32,[u,v],0.07,s.level.to_f64()*0.01) { s.paint = [0.0;1024] }
+    }
+}
+
+pub fn game_metric(s:Scene) -> f64 { (s.id*1000+s.level).to_f64() }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let k:[i32;11] = [0;11]
+    k[5] = 1
+    for _ in 0..3 { game_tick(mut s,k) }
+    if s.id != PLATES { return false }
+    k[5] = 0
+    k[6] = 1
+    k[3] = 1
+    for _ in 0..30 { game_tick(mut s,k) }
+    s.id == 1 && s.level == 100
+}
+
+test "gallery wraps on the press edge and clamps strength" { assert game_test() }
+
+priv fn byte_color(c:f64) -> u8 { (fx_sat(c)*255.0+0.5).to_u8() }
+
+// Fixed 16:9 sampling grid independent of window resolution. Keep the
+// previous plane when no simulation step or display setting has changed.
+priv fn render_plane(s:Scene,view:i32,frame:i32) -> bool needs { Host } {
+    let rgba = Vec.with_capacity<u8>(288*162*4)
+    let time = frame.to_f64()/30.0
+    for j in 0..162 {
+        let y = (j.to_f64()-80.5)/81.0
+        for i in 0..288 {
+            let x = (i.to_f64()-143.5)/81.0
+            let power = if view == 2 && i < 144 { 0.0 } else { s.level.to_f64()*0.01 }
+            let z = if view == 1 { 0.56 } else { 1.0 }
+            let c = plate(s.id,x*z,y*z,time,power)
+            if s.id == 24 && x*x*z*z+y*y*z*z < 0.44 && power > 0.0 {
+                let d = std.f64.sqrt(std.f64.max(0.0,0.44-x*x*z*z-y*y*z*z))
+                let u = 0.5+std.f64.atan2(x*z,std.f64.max(d,0.000001))/3.14159265
+                let v = 0.5+0.75*y*z
+                let index = std.num.min(31u64,(fx_sat(v)*32.0).to_u64())*32+std.num.min(31u64,(fx_sat(u)*32.0).to_u64())
+                c = fx_mix(c,fx_rgb(1.0,0.47,0.12),0.7*s.paint[index])
+            }
+            if view == 2 && i == 144 { c = fx_rgb(0.93,0.8,0.45) }
+            rgba.push(byte_color(c.r))
+            rgba.push(byte_color(c.g))
+            rgba.push(byte_color(c.b))
+            rgba.push(255)
+        }
+    }
+    Host.pixels(288,162,rgba) == 1
+}
+
+priv fn gallery_hud(s:Scene,view:i32,paused:i32,w:i32,h:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(w/522,h/306))
+    let hud = Hud { dx:2.0f32*scale.to_f32()/w.to_f32(), dy:2.0f32*scale.to_f32()/h.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000) }
+    let right = w/scale
+    let bottom = h/scale
+    let gold:u32 = 0xffc971
+    let cyan:u32 = 0x86edf2
+    let name = plate_name(s.id)
+    let size = if right >= 532 { 2i32 } else { 1i32 }
+    hud.rect(0,0,right,41,0x0b1020)
+    hud.rect(12,10,3,21,gold)
+    hud.label(22,9,1,if paused != 0 { "PAUSED" } else { "SPECTRUM" },cyan)
+    hud.label(22,22,1,"${s.id} / $PLATES",gold)
+    hud.label(89,20-3*size,size,name,0xfff0d7)
+    if right >= 425 {
+        let x = right-101
+        hud.label(x,11,1,"POWER  ${s.level}",cyan)
+        hud.rect(x,24,84,3,0x364063)
+        if s.level > 0 { hud.rect(x,24,84*s.level/100,3,gold) }
+    }
+    if bottom >= 150 && right >= 310 {
+        let y = bottom-23
+        let x = (right-298)/2
+        hud.rect(0,y-7,right,30,0x0b1020)
+        hud.key(x,y,"A/D","EFFECT")
+        hud.key(x+70,y,"W/S","POWER")
+        hud.key(x+135,y,"C",if view == 0 { "FIT" } else if view == 1 { "ZOOM" } else { "SPLIT" })
+        hud.key(x+194,y,"P","PAUSE")
+        hud.key(x+251,y,"R","RESET")
+    }
+    hud.vertices
+}
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } { Host.mesh(0,sheet_mesh()) == 1 }
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    let frame = s.ticks/2
+    let pick = (s.id*101+s.level)*3+view
+    if frame != s.last_frame || pick != s.last_plate {
+        if !render_plane(s,view,frame) { return false }
+        s.last_frame = frame
+        s.last_plate = pick
+    }
+    let hud = pick*2+paused
+    if s.w != width || s.h != height || hud != s.last_hud {
+        if Host.mesh(1,gallery_hud(s,view,paused,width,height)) != 1 { return false }
+        s.w = width
+        s.h = height
+        s.last_hud = hud
+    }
+    let words:[f32;48] = [0.0;48]
+    let ratio = 16.0*height.to_f64()/(9.0*width.to_f64())
+    words[20] = std.f64.min(1.0,ratio).to_f32()
+    words[21] = std.f64.min(1.0,1.0/ratio).to_f32()
+    let m = transform(0.0,0.0,0.0,0.0,1.0)
+    let q = Queue {}
+    q.add(0,m,2.0)
+    q.add(1,m,2.0)
+    let camera:[f64;10] = [0.0,0.0,1.0,0.0,0.0,0.0,1.0,width.to_f64()/height.to_f64(),0.05,8.0]
+    submit(q,camera,mut words)
+}

@@ -1,0 +1,53 @@
+namespace world
+
+test "negative crossings and rebasing retain single millimetres beyond f64 integer range" {
+    let eye = Position { key:Key { x:-9007199254740993, z:9007199254740993 }, z_mm:31999 }
+    let p = translate(eye,-1,1)?
+    assert p.key.x == eye.key.x-1 && p.x_mm == 31999
+    assert p.key.z == eye.key.z+1 && p.z_mm == 0
+    let d = rebased_m(eye,p)?
+    assert d[0] == -0.001 && d[1] == 0.001
+    let q = translate(p,64001,-96001)?
+    assert q.key.x == eye.key.x+2 && q.x_mm == 0
+    assert q.key.z == eye.key.z-3 && q.z_mm == 31999
+    let edge = translate(eye,8192000,-8192000)?
+    assert rebased_m(eye,edge)?[1] == -8192.0
+}
+
+test "all four shared borders agree for each seed near zero and at remote keys" (seed: u64) {
+    for k in [Key { x:-1,z:-1 },Key { x:0,z:0 },Key { x:EXTENT-1,z:-EXTENT+1 }] {
+        let data = grid(seed,k)?
+        assert data.len() == 1089
+        for i in 0i32..33 {
+            let n = i.to_u64()
+            assert data[33*n] == height_mm(seed,Key { x:k.x-1,z:k.z },32,i)?
+            assert data[33*n+32] == height_mm(seed,Key { x:k.x+1,z:k.z },0,i)?
+            assert data[n] == height_mm(seed,Key { x:k.x,z:k.z-1 },i,32)?
+            assert data[1056+n] == height_mm(seed,Key { x:k.x,z:k.z+1 },i,0)?
+        }
+    }
+}
+
+test "same seed regenerates a varied and bounded grid" {
+    let k = Key { x:EXTENT,z:-EXTENT }
+    let a = grid(std.u64.MAX,k)?
+    assert a == grid(std.u64.MAX,k)? && a != grid(0,k)?
+    assert a != grid(std.u64.MAX,Key { x:EXTENT-1,z:-EXTENT })?
+    assert a[0] != a[32]
+    for h in a { assert h >= -18000 && h <= 18000 }
+}
+
+test "invalid keys, offsets, samples and distant differences fail without wrapping" {
+    let key = Key { x:EXTENT,z:-EXTENT }
+    let eye = Position { key }
+    let invalid = Position { key, x_mm:32000 }
+    assert try { let _ = translate(invalid,0,0)?; false } catch { std.Malformed { .. } => true }
+    assert try { let _ = translate(eye,32000,-1)?; false } catch { std.Malformed { .. } => true }
+    let far = Position { key: Key { x:-EXTENT,z:EXTENT } }
+    assert try { let _ = rebased_m(eye,far)?; false } catch { std.Malformed { .. } => true }
+    let outside = translate(eye,-8192001,0)?
+    assert try { let _ = rebased_m(eye,outside)?; false } catch { std.Malformed { .. } => true }
+    let bad = Key { x:std.i64.MAX,z:std.i64.MIN }
+    assert try { let _ = height_mm(0,bad,0,0)?; false } catch { std.Malformed { .. } => true }
+    assert try { let _ = height_mm(0,key,-1,33)?; false } catch { std.Malformed { .. } => true }
+}

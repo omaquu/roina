@@ -1,0 +1,134 @@
+namespace svt
+
+// Version 1 stores a 36-byte little-endian manifest and independently
+// addressable RGBA8 pages. Numeric IDs are relative to this immutable layout.
+// A shard has at most 256 tile files, including all mip levels.
+pub fn tile_path(root: str, id: i32) -> str {
+    std.path.join(root,"tiles/${id/256}/$id.rgba")
+}
+
+priv fn read_exact(path: str, expected: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let fd = std.sys.Fs.open(path,.ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close(move fd)?
+    let size = std.sys.Fs.size(fd)?
+    if size != expected { fail std.Malformed { at: std.num.min(size,expected) } }
+    // A replacement or growing file cannot make the reader allocate more
+    // than one validated page plus a one-byte overrun probe.
+    let bytes = std.bytes.Bytes.with_capacity(expected+1)
+    let n = std.sys.Fs.read_at(fd,0,expected+1,mut bytes)?
+    if n != expected { fail std.Malformed { at: std.num.min(n,expected) } }
+    bytes.into_vec()
+}
+
+pub fn write_header(root: str, l: Layout) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !valid(l) { fail std.Malformed { at: 12 } }
+    let bytes = Vec.with_capacity<u8>(36)
+    bytes.push_bytes(b"RSVT")
+    bytes.push_u32_le(1) // Version
+    bytes.push_u32_le(1) // RGBA8
+    for n in [l.width,l.height,l.tile,l.border,l.cols,l.rows] {
+        bytes.push_u32_le(n.to_u32())
+    }
+    std.sys.Fs.make_dir_all(root)?
+    std.sys.Fs.write_atomic(std.path.join(root,"asset.svt"),bytes)?
+}
+
+pub fn read_header(root: str) -> Layout needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parse_header(read_exact(std.path.join(root,"asset.svt"),36)?)?
+}
+
+// Both directory assets and asynchronous packs share the same validation.
+pub fn parse_header(bytes: [u8]) -> Layout fails { std.Malformed } {
+    if bytes.len() != 36 { fail std.Malformed { at: bytes.len() } }
+    if std.bytes.load_u32_le(bytes,0) != 0x54565352 { fail std.Malformed { at: 0 } }
+    if std.bytes.load_u32_le(bytes,4) != 1 { fail std.Malformed { at: 4 } }
+    if std.bytes.load_u32_le(bytes,8) != 1 { fail std.Malformed { at: 8 } }
+    let fields: [i32;6] = [0;6]
+    for i in 0u64..6 {
+        let at = 12+i*4
+        let n = std.bytes.load_u32_le(bytes,at)
+        if n > 131072 { fail std.Malformed { at } }
+        fields[i] = n.to_i32()
+    }
+    let l = Layout { width: fields[0], height: fields[1], tile: fields[2],
+        border: fields[3], cols: fields[4], rows: fields[5] }
+    if !valid(l) { fail std.Malformed { at: 12 } }
+    l
+}
+
+priv fn expected_bytes(l: Layout, id: i32) -> u64 fails { std.Malformed } {
+    if !valid(l) || id < 0 || id >= page_count(l) { fail std.Malformed { at: 0 } }
+    tile_bytes(l).to_u64()
+}
+
+pub fn read_tile(root: str, l: Layout, id: i32) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let n = expected_bytes(l,id)?
+    read_exact(tile_path(root,id),n)?
+}
+
+pub fn write_tile(root: str, l: Layout, id: i32, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let n = expected_bytes(l,id)?
+    if data.len() != n { fail std.Malformed { at: std.num.min(data.len(),n) } }
+    std.sys.Fs.make_dir_all(std.path.join(root,"tiles/${id/256}"))?
+    std.sys.Fs.write_atomic(tile_path(root,id),data)?
+}
+
+// Offline extraction from one complete row-major RGBA8 mip. Sample across
+// internal tile and UDIM boundaries. Clamp only at the outer image edges,
+// including unused texels of a partial last page. Never allocate a full mip.
+pub fn extract_tile(l: Layout, x: i32, y: i32, mip: i32, pixels: [u8]) -> Vec<u8> fails { std.Malformed } {
+    if !valid(l) || page_id(l,x,y,mip) < 0 { fail std.Malformed { at: 0 } }
+    let w = mip_width(l,mip)
+    let h = mip_height(l,mip)
+    let n = w.to_u64()*h.to_u64()*4
+    if pixels.len() != n { fail std.Malformed { at: std.num.min(pixels.len(),n) } }
+    let side = l.tile+2*l.border
+    let out = Vec.with_capacity<u8>(tile_bytes(l).to_u64())
+    // Copy the interior and both neighbouring gutters in one span per
+    // row. Only a clamped run at the outer boundary repeats one texel.
+    let left = x*l.tile-l.border
+    let start = std.num.max(0,left)
+    let stop = std.num.min(w,left+side)
+    for dy in 0i32..side {
+        let row = std.num.max(0,std.num.min(h-1,y*l.tile+dy-l.border))
+        let base = row.to_u64()*w.to_u64()*4
+        let first = base+start.to_u64()*4
+        let after = base+stop.to_u64()*4
+        for _ in left..start { out.push_bytes(pixels[first..first+4]) }
+        out.push_bytes(pixels[first..after])
+        for _ in stop..(left+side) { out.push_bytes(pixels[after-4..after]) }
+    }
+    move out
+}
+
+// On large sources, read just one tile plus gutters from an immutable,
+// tightly packed RGBA8 mip. No full-size image or 32-bit file offset.
+pub fn read_source_tile(path: str, l: Layout, id: i32) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let count = expected_bytes(l,id)?
+    let p = decode(l,id)
+    let w = mip_width(l,p.mip)
+    let h = mip_height(l,p.mip)
+    let expected = 4*w.to_u64()*h.to_u64()
+    let fd = std.sys.Fs.open(path,.ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close(move fd)?
+    let bytes = std.sys.Fs.size(fd)?
+    if bytes != expected { fail std.Malformed { at: std.num.min(expected,bytes) } }
+    let side = l.tile+2*l.border
+    let left = p.x*l.tile-l.border
+    let start = std.num.max(0,left)
+    let stop = std.num.min(w,left+side)
+    let length = 4*(stop-start).to_u64()
+    let out = Vec.with_capacity<u8>(count)
+    for dy in 0i32..side {
+        let row = std.num.max(0,std.num.min(h-1,p.y*l.tile+dy-l.border))
+        let offset = 4*(row.to_u64()*w.to_u64()+start.to_u64())
+        let buf = std.bytes.Bytes.with_capacity(length)
+        let n = std.sys.Fs.read_at(fd,offset,length,mut buf)?
+        if n != length { fail std.Malformed { at: offset+n } }
+        let line = buf.into_vec()
+        for _ in left..start { out.push_bytes(line[0..4]) }
+        out.push_bytes(line)
+        for _ in stop..(left+side) { out.push_bytes(line[length-4..length]) }
+    }
+    move out
+}

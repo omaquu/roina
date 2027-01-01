@@ -1,0 +1,234 @@
+namespace meshcook
+
+// Read one line at a time. Even a hostile file with millions of blank
+// lines cannot force allocation of a line or token table.
+priv fn obj_word(line: [u8], mut cursor: u64) -> [u8] from { line } {
+    while cursor < line.len() && (line[cursor] == ' ' || line[cursor] == '\t') { cursor += 1 }
+    let start = cursor
+    while cursor < line.len() && line[cursor] != ' ' && line[cursor] != '\t' { cursor += 1 }
+    line[start..cursor]
+}
+
+priv fn obj_index(token: [u8], length: u64) -> u64 fails { std.Malformed } {
+    let n = std.num.parse_i64_bytes(token) ?? 0
+    let size = length.to_i64()
+    if n == 0 || n < -size || n > size { fail std.Malformed { at:0 } }
+    (if n < 0 { size+n } else { n-1 }).to_u64()
+}
+
+@derive(Copy)
+priv struct ObjCorner {
+    vertex: u64 = 0
+    normal: u64 = 0
+    channels: u8 = 0
+}
+
+// UVs are checked even though the current palette only uses vertex colour.
+priv fn obj_corner(token: [u8], vertices: u64, textures: u64, normals: u64) -> ObjCorner fails { std.Malformed } {
+    let end = token.len()
+    let a = std.bytes.find_byte(token,0,end,'/')
+    let c = ObjCorner { vertex:obj_index(token[0..a],vertices)? }
+    if a == end { return c }
+    let b = std.bytes.find_byte(token,a+1,end,'/')
+    if b > a+1 {
+        let _ = obj_index(token[a+1..b],textures)?
+        c.channels = 1
+    }
+    if b < end {
+        c.normal = obj_index(token[b+1..end],normals)?
+        c.channels += 2
+    }
+    if c.channels == 0 { fail std.Malformed { at:0 } }
+    c
+}
+
+priv fn obj_unit(x: f64, y: f64, z: f64) -> [f32;3] fails { std.Malformed } {
+    let length = std.f64.sqrt(x*x+y*y+z*z)
+    if !(length > 0.0 && std.f64.is_finite(length)) { fail std.Malformed { at:0 } }
+    [(x/length).to_f32(),(y/length).to_f32(),(z/length).to_f32()]
+}
+
+// Test the actual f32 geometry. Corners that collapse on conversion must
+// not produce zero-area triangles even when the file supplies normals.
+priv fn obj_face_normal(a: [f32;6], b: [f32;6], c: [f32;6]) -> [f32;3] fails { std.Malformed } {
+    let u: [f64;3] = [0.0;3]
+    let v: [f64;3] = [0.0;3]
+    for i in 0u64..3 {
+        u[i] = b[i].to_f64()-a[i].to_f64()
+        v[i] = c[i].to_f64()-a[i].to_f64()
+    }
+    obj_unit(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])?
+}
+
+priv struct ObjSource {
+    vertices: Vec<[f32;6]> = []
+    normals: Vec<[f32;3]> = []
+    textures: u64 = 0
+    slot: f32 = 0.0
+}
+
+priv fn obj_face(source: ObjSource, line: [u8], mut out: Vec<f32>) fails { std.Malformed } {
+    let cursor = 0u64
+    let corners: [ObjCorner;4] = [ObjCorner {};4]
+    let count = 0u64
+    loop {
+        let token = obj_word(line,mut cursor)
+        if token.is_empty() { break }
+        if count == 4 { fail std.Malformed { at:0 } }
+        let c = obj_corner(token,source.vertices.len(),source.textures,source.normals.len())?
+        if count > 0 && c.channels != corners[0].channels { fail std.Malformed { at:0 } }
+        corners[count] = c
+        count += 1
+    }
+    if count < 3 || out.len()+(count-2)*30 > 16384*30 { fail std.Malformed { at:0 } }
+    let normal = obj_face_normal(source.vertices[corners[0].vertex],
+        source.vertices[corners[1].vertex],source.vertices[corners[2].vertex])?
+    if count == 4 {
+        // A quad can use the 0-2 diagonal only if all four turns have
+        // consistent winding and agree on the plane within float tolerance.
+        for i in 1u64..4 {
+            let other = obj_face_normal(source.vertices[corners[i].vertex],
+                source.vertices[corners[(i+1)%4].vertex],source.vertices[corners[(i+2)%4].vertex])?
+            if normal[0]*other[0]+normal[1]*other[1]+normal[2]*other[2] < 0.99999 {
+                fail std.Malformed { at:0 }
+            }
+        }
+    }
+    for i in [0u64,1,2,0,2,3] {
+        let c = corners[i]
+        let p = source.vertices[c.vertex]
+        let n = if c.channels >= 2 { source.normals[c.normal] } else { normal }
+        for j in 0u64..3 { out.push(p[j]) }
+        for component in n { out.push(component) }
+        for j in 3u64..6 { out.push(p[j]) }
+        out.push(source.slot)
+        if count == 3 && i == 2 { break }
+    }
+}
+
+priv fn obj_line(mut src: ObjSource, line: [u8], mut out: Vec<f32>) fails { std.Malformed } {
+    let cursor = 0u64
+    let kind = obj_word(line,mut cursor)
+    if kind.is_empty() || std.bytes.eq(kind,"o") || std.bytes.eq(kind,"g") ||
+        std.bytes.eq(kind,"s") || std.bytes.eq(kind,"mtllib") { return }
+    if std.bytes.eq(kind,"f") {
+        obj_face(src,line[cursor..line.len()],mut out)?
+        return
+    }
+    if std.bytes.eq(kind,"usemtl") {
+        let name = obj_word(line,mut cursor)
+        if name.len() != 5 || !std.bytes.starts_with(name,"slot") || name[4] < '0' ||
+            name[4] > '5' || !obj_word(line,mut cursor).is_empty() { fail std.Malformed { at:0 } }
+        src.slot = (name[4]-48).to_f32()
+        return
+    }
+
+    let values: [f32;6] = [1.0;6]
+    let count = 0u64
+    loop {
+        let word = obj_word(line,mut cursor)
+        if word.is_empty() { break }
+        if count == 6 { fail std.Malformed { at:0 } }
+        let number = std.num.parse_f64_bytes(word)?
+        if !std.f64.is_finite(number) || std.f64.abs(number) > std.f32.MAX.to_f64() { fail std.Malformed { at:0 } }
+        if std.bytes.eq(kind,"v") {
+            if count < 3 && std.f64.abs(number) > 100000.0 { fail std.Malformed { at:0 } }
+            if count >= 3 && (number < 0.0 || number > 1.0) { fail std.Malformed { at:0 } }
+        }
+        values[count] = number.to_f32()
+        count += 1
+    }
+    if std.bytes.eq(kind,"v") {
+        if (count != 3 && count != 6) || src.vertices.len() >= 65535 { fail std.Malformed { at:0 } }
+        src.vertices.push(values)
+    } else if std.bytes.eq(kind,"vn") {
+        if count != 3 || src.normals.len() >= 65535 { fail std.Malformed { at:0 } }
+        src.normals.push(obj_unit(values[0].to_f64(),values[1].to_f64(),values[2].to_f64())?)
+    } else if std.bytes.eq(kind,"vt") {
+        if count < 1 || count > 3 || src.textures >= 65535 { fail std.Malformed { at:0 } }
+        src.textures += 1
+    } else { fail std.Malformed { at:0 } }
+}
+
+// Return ten f32 words per corner. A failure reports the first byte
+// of the bad record. Never resolve external material libraries.
+pub fn parse_obj(data: [u8]) -> Vec<f32> fails { std.Malformed } {
+    if data.len() > 8388608 { fail std.Malformed { at:0 } }
+    let source = ObjSource {}
+    let out: Vec<f32> = []
+    let pos = 0u64
+    while pos < data.len() {
+        let end = std.bytes.find_byte2(data,pos,data.len(),'\r','\n')
+        let stop = std.bytes.find_byte(data,pos,end,'#')
+        try { obj_line(mut source,data[pos..stop],mut out)? } catch {
+            std.Malformed { .. } => fail std.Malformed { at:pos }
+        }
+        pos = end+1
+    }
+    if out.is_empty() { fail std.Malformed { at:data.len() } }
+    move out
+}
+
+test "OBJ positive and relative channels preserve winding, colour and material" {
+    let source = "# one square\r\n o Square\n  v 0 0 0 .4 .5 1\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
+    source.push("vt 0 0\nvn 0 0 2\nusemtl slot5\nf -4/-1/1 2/1/-1 3/1/1 4/1/1 # quad\n")
+    source.push("usemtl slot1\nf 1//1 2//1 3//1\nf 3/1 2/1 1/1\nf 1 2 3")
+    let v = parse_obj(std.bytes.of_str(source))?
+    assert v.len() == 150
+    assert v[5] == 1.0 && v[6] == 0.4 && v[7] == 0.5 && v[9] == 5.0
+    assert v[40] == 1.0 && v[41] == 1.0 && v[51] == 1.0 && v[59] == 5.0
+    assert v[69] == 1.0 && v[95] == -1.0 && v[125] == 1.0 && v[146] == 1.0
+}
+
+priv fn obj_rejected(bytes: [u8]) -> bool {
+    try { let _ = parse_obj(bytes)?; false } catch { std.Malformed { .. } => true }
+}
+
+test "OBJ errors identify the offending line even after a valid face" {
+    let ok = "v 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvn 0 0 1\nf 1 2 3\n"
+    for record in [
+        "f", "f 1 2", "f 1 2 3 1 2", "f 1 1 3", "f 1 0 2", "f -4 1 2", "f 1 2 4",
+        "f 1//1 2//1 3", "f 1/ 2/ 3/", "f 1// 2// 3//", "f 1/1 2/2 3/1", "f /1 2 3",
+        "f 1/1/1 2/1/1 3/1/0", "f 1/1/1/1 2 3", "f -9223372036854775808 2 3",
+        "f 99999999999999999999999 2 3", "f 1 2 3z", "f 1.0 2 3", "v nan 0 0",
+        "v 1 2", "v 0 1 2 3", "v 0 1 2 0 1 1.1", "v -100001 0 0", "v 0 1 1e500",
+        "vn 0 0 0", "vn 0 0 -inf", "vt", "vt 1 2 3 4", "usemtl slot6", "usemtl slot0 slot1",
+        "l 1 2", "p 1"
+    ] {
+        let data = std.bytes.of_str("$ok$record")
+        let at = try { let _ = parse_obj(data)?; data.len() } catch { std.Malformed { at } => at }
+        assert at == ok.len()
+    }
+    assert obj_rejected("# empty")
+    assert obj_rejected("v 0 0 0\nv 1 0 0\nv 2 0 0\nvn 0 1 0\nf 1//1 2//1 3//1")
+    assert obj_rejected("v 1 0 0\nv 1.000000001 0 0\nv 0 1 0\nf 1 2 3")
+}
+
+test "OBJ rejects concave, self-intersecting or warped quads" {
+    let base = "v 0 0 0\nv 2 0 0\nv 0 2 0\n"
+    assert obj_rejected("${base}v .2 .2 0\nf 1 2 4 3")
+    assert obj_rejected("${base}v 2 2 0\nf 1 2 3 4")
+    assert obj_rejected("${base}v 2 2 1\nf 1 2 4 3")
+}
+
+test "OBJ refuses excess input bytes and output triangles" {
+    let source = "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+    for _ in 0..16384 { source.push("f 1 2 3\n") }
+    assert parse_obj(std.bytes.of_str(source))?.len() == 16384*30
+    source.push("f 1 2 3\n")
+    assert obj_rejected(source)
+    assert obj_rejected(Vec.filled<u8>(8388609,35))
+}
+
+test "OBJ signed face references agree for all existing vertices" (seed: u64) {
+    let x = seed
+    for _ in 0..64 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1)
+        let count = 1+(x>>32)%65535
+        let index = x%count
+        let absolute = index+1
+        let relative = count-index
+        assert obj_index("$absolute",count)? == index
+        assert obj_index("-$relative",count)? == index
+    }
+}

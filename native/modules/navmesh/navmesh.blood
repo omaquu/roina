@@ -1,0 +1,147 @@
+namespace navmesh
+
+pub fn rect(x0:i32,z0:i32,x1:i32,z1:i32) -> Face {
+    if x0>=x1 || z0>=z1 { return Face {} }
+    Face {corners:[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],count:4}
+}
+
+@repr(C)
+pub struct Path {
+    // points[..count] is ready for routes.follow. An empty path means
+    // invalid input or unreachable. A stationary route has one waypoint.
+    points:[[i32;3];65] = [[0;3];65]
+    count:u64 = 0
+    ticks:u64 = 0
+    cost:i64 = 0
+    expanded:u64 = 0
+}
+
+priv fn cross(a:[i32;2],b:[i32;2],c:[i32;2]) -> i64 {
+    (b[0]-a[0]).to_i64()*(c[1]-a[1]).to_i64()-(b[1]-a[1]).to_i64()*(c[0]-a[0]).to_i64()
+}
+
+priv fn valid(p:[i32;2]) -> bool {
+    p[0]>= -10000000 && p[0]<=10000000 && p[1]>= -10000000 && p[1]<=10000000
+}
+
+// A separating edge can border an entire portal, only a point, or nothing.
+priv fn separate(a:Face,b:Face) -> bool {
+    for i in 0u64..a.count {
+        let inside = false
+        for j in 0u64..b.count {
+            if cross(a.corners[i],a.corners[(i+1)%a.count],b.corners[j])>0 { inside = true }
+        }
+        if !inside { return true }
+    }
+    false
+}
+
+priv fn portal(a:Face,b:Face) -> Portal {
+    for i in 0u64..a.count {
+        let u = a.corners[i]
+        let v = a.corners[(i+1)%a.count]
+        let k = if u[0]==v[0] { 1u64 } else { 0u64 }
+        let lo = if u[k]<v[k] { u } else { v }
+        let hi = if u[k]<v[k] { v } else { u }
+        for j in 0u64..b.count {
+            let p = b.corners[j]
+            let q = b.corners[(j+1)%b.count]
+            if cross(u,v,p)!=0 || cross(u,v,q)!=0 { continue }
+            let start = if p[k]<q[k] { p } else { q }
+            let end = if p[k]<q[k] { q } else { p }
+            if lo[k]>start[k] { start = lo }
+            if hi[k]<end[k] { end = hi }
+            if start[k]>=end[k] { continue }
+            let dx = end[0]-start[0]
+            let dz = end[1]-start[1]
+            // Keep the crossing exactly on sloped edges. Reject openings
+            // with no representable interior point on the millimetre grid.
+            let g = std.num.max(dx,-dx)
+            let h = std.num.max(dz,-dz)
+            while h!=0 {
+                let t = g%h
+                g = h
+                h = t
+            }
+            if g<2 { continue }
+            let point = [start[0]+dx/g*(g/2),start[1]+dz/g*(g/2)]
+            return Portal {midpoint:point,width_squared:dx.to_i64()*dx.to_i64()+dz.to_i64()*dz.to_i64()}
+        }
+    }
+    Portal {}
+}
+
+pub fn bake(faces:[Face]) -> Mesh {
+    let m = Mesh {}
+    if faces.len()>64 { return m }
+    for i in 0u64..faces.len() {
+        let f = faces[i]
+        if (f.count!=3 && f.count!=4) || f.weight<1 || f.weight>4096 { return Mesh {} }
+        for p in f.corners { if !valid(p) { return Mesh {} } }
+        for j in 0u64..f.count {
+            if cross(f.corners[j],f.corners[(j+1)%f.count],f.corners[(j+2)%f.count])<=0 { return Mesh {} }
+            for k in 0u64..2 { m.centres[i][k] += f.corners[j][k] }
+        }
+        for k in 0u64..2 { m.centres[i][k] /= f.count.to_i32() }
+        m.faces[i] = f
+        for j in 0u64..i {
+            if !separate(f,faces[j]) && !separate(faces[j],f) { return Mesh {} }
+            let door = portal(f,faces[j])
+            if door.width_squared==0 { continue }
+            if m.links==192 { return Mesh {} }
+            door.a = j
+            door.b = i
+            door.cost = distance(m.centres[i],door.midpoint)*f.weight.to_i64()+
+                        distance(m.centres[j],door.midpoint)*faces[j].weight.to_i64()
+            m.portals[m.links] = door
+            m.links += 1
+        }
+    }
+    m.count = faces.len()
+    m
+}
+
+pub fn locate(m:Mesh,p:[i32;2]) -> i32 {
+    if !valid(p) { return -1 }
+    for i in 0u64..m.count {
+        if m.blocked[i] { continue }
+        let f = m.faces[i]
+        let inside = true
+        for j in 0u64..f.count {
+            if cross(f.corners[j],f.corners[(j+1)%f.count],p)<0 { inside = false }
+        }
+        if inside { return i.to_i32() }
+    }
+    -1
+}
+
+priv fn append(mut path:Path,p:[i32;2],speed:i32) {
+    if path.count>0 {
+        let j = path.count-1
+        let previous = path.points[j]
+        let d = distance([previous[0],previous[1]],p)
+        if d==0 { return }
+        let t = 1+(d-1)/speed.to_i64()
+        path.points[j][2] = t.to_i32()
+        path.ticks += t.to_u64()
+    }
+    path.points[path.count] = [p[0],p[1],0]
+    path.count += 1
+}
+
+pub fn find(m:Mesh,start:[i32;2],goal:[i32;2],min_width:i32,speed:i32) -> Path {
+    let a = locate(m,start)
+    let b = locate(m,goal)
+    if a<0 || b<0 || speed<=0 { return Path {} }
+    let route = search(m,a.to_u64(),b.to_u64(),min_width)
+    let path = Path {cost:route.cost,expanded:route.expanded}
+    if !route.found { return path }
+    append(mut path,start,speed)
+    let n = route.count
+    while n>0 {
+        n -= 1
+        append(mut path,m.portals[route.reverse[n]].midpoint,speed)
+    }
+    append(mut path,goal,speed)
+    path
+}

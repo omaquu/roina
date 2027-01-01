@@ -1,0 +1,97 @@
+namespace world
+
+// 32 m cells on XZ. Keep millimetres local. Even the most distant legal
+// cell can be offset, sampled at its far corner and differenced in i64.
+pub const EDGE_M: i32 = 32
+priv const EDGE_MM: i64 = 32000
+priv const EXTENT: i64 = 72057594037927935
+
+@repr(C)
+@derive(Copy)
+pub struct Key { x: i64, z: i64 }
+
+@repr(C)
+@derive(Copy)
+pub struct Position { key: Key, x_mm: i32 = 0, z_mm: i32 = 0 }
+
+priv fn legal(k: Key) -> bool {
+    k.x >= -EXTENT && k.x <= EXTENT && k.z >= -EXTENT && k.z <= EXTENT
+}
+
+priv fn canonical(p: Position) -> bool {
+    legal(p.key) && p.x_mm >= 0 && p.x_mm < 32000 && p.z_mm >= 0 && p.z_mm < 32000
+}
+
+// Floor division keeps a negative crossing in the preceding cell.
+priv fn split(mm: i64) -> (i64,i32) {
+    let local = (mm%EDGE_MM + EDGE_MM)%EDGE_MM
+    ((mm-local)/EDGE_MM,local.to_i32())
+}
+
+pub fn translate(p: Position, dx_mm: i32, dz_mm: i32) -> Position fails { std.Malformed } {
+    if !canonical(p) { fail std.Malformed { at: 0 } }
+    let x = split(p.x_mm.to_i64()+dx_mm.to_i64())
+    let z = split(p.z_mm.to_i64()+dz_mm.to_i64())
+    let key = Key { x:p.key.x+x.0, z:p.key.z+z.0 }
+    if !legal(key) { fail std.Malformed { at: 0 } }
+    Position { key, x_mm:x.1, z_mm:z.1 }
+}
+
+// Return metres relative to the camera. Cull distant cells before scaling.
+// Any conversion to render precision happens only after integer subtraction.
+pub fn rebased_m(eye: Position, p: Position) -> [f64;2] fails { std.Malformed } {
+    if !canonical(eye) || !canonical(p) { fail std.Malformed { at: 0 } }
+    let x = p.key.x-eye.key.x
+    let z = p.key.z-eye.key.z
+    if x < -256 || x > 256 || z < -256 || z > 256 { fail std.Malformed { at: 0 } }
+    let dx = x*EDGE_MM + (p.x_mm-eye.x_mm).to_i64()
+    let dz = z*EDGE_MM + (p.z_mm-eye.z_mm).to_i64()
+    if dx < -8192000 || dx > 8192000 || dz < -8192000 || dz > 8192000 {
+        fail std.Malformed { at: 0 }
+    }
+    [dx.to_f64()/1000.0,dz.to_f64()/1000.0]
+}
+
+// Seeded lattice noise. Only the mixer wraps. Coordinates and interpolation
+// use bounded integers so independent workers agree on every shared texel.
+priv fn lattice(seed: u64, x: u64, z: u64) -> i64 {
+    let v = seed ^ x.wrapping_mul(0x9e3779b97f4a7c15) ^ z.wrapping_mul(0xd1b54a32d192ed03)
+    v = (v ^ (v >> 30)).wrapping_mul(0xbf58476d1ce4e5b9)
+    v = (v ^ (v >> 27)).wrapping_mul(0x94d049bb133111eb)
+    ((v ^ (v >> 31))%32001).to_i64()-16000
+}
+
+priv fn blend(a: i64, b: i64, t: i64, span: i64) -> i64 {
+    let w = t*t*(3*span-2*t)
+    a + ((b-a)*w)/(span*span*span)
+}
+
+priv fn octave(seed: u64, x: u64, z: u64, step: u64) -> i64 {
+    let i = x/step
+    let j = z/step
+    let s = step.to_i64()
+    let dx = (x%step).to_i64()
+    let a = blend(lattice(seed,i,j),lattice(seed,i+1,j),dx,s)
+    let b = blend(lattice(seed,i,j+1),lattice(seed,i+1,j+1),dx,s)
+    blend(a,b,(z%step).to_i64(),s)
+}
+
+// Inclusive local vertex coordinates in metres. Shift the lattice origin
+// before unsigned division to make negative keys use identical edge rules.
+pub fn height_mm(seed: u64, key: Key, x: i32, z: i32) -> i32 fails { std.Malformed } {
+    if !legal(key) || x < 0 || x > EDGE_M || z < 0 || z > EDGE_M {
+        fail std.Malformed { at: 0 }
+    }
+    let gx = (key.x+EXTENT+1).to_u64()*32+x.to_u64()
+    let gz = (key.z+EXTENT+1).to_u64()*32+z.to_u64()
+    (octave(seed,gx,gz,32)+octave(seed ^ 0x517cc1b727220a95,gx,gz,8)/8).to_i32()
+}
+
+// 33×33 row-major heights at 1 m pitch. Row zero faces negative Z.
+pub fn grid(seed: u64, key: Key) -> Vec<i32> fails { std.Malformed } {
+    let out = Vec.with_capacity<i32>(1089)
+    for z in 0i32..33 {
+        for x in 0i32..33 { out.push(height_mm(seed,key,x,z)?) }
+    }
+    move out
+}

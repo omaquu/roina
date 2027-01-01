@@ -1,0 +1,107 @@
+namespace roina
+
+// Single-threaded SDL / OpenGL boundary. Slices are borrowed only during the call.
+// Blood owns the shader sources, meshes, frame contents and draw order.
+extern service Host {
+    fn open(width: i32, height: i32, vertex: [u8], fragment: [u8]) -> i32 = "roina_open"
+    // One dynamic RGBA8 plane, roinaPlane sampler on unit two, rows start at the bottom.
+    fn pixels(width: i32, height: i32, rgba: [u8]) -> i32 = "roina_pixels"
+    fn mesh(id: i32, vertices: [f32]) -> i32 = "roina_mesh"
+    // One immutable bank per device, addressed by unsigned 16-bit indices.
+    fn vertex_bank(vertices: [f32], capacity: i32) -> i32 = "roina_vertex_bank"
+    fn indexed(id: i32, indices: [u16]) -> i32 = "roina_indexed"
+    // Four consecutive meshes per page. Offset counts u16 indices after
+    // the static prefix, which is sealed when the first page is installed.
+    fn index_page(first: i32, offset: i32, indices: [u16]) -> i32 = "roina_index_page"
+    fn draw_group(ids: [i32], model: [f32]) -> i32 = "roina_draw_group"
+    // Optional desktop compute program. Zero means use GL 3.3 selection.
+    fn compute(source: [u8]) -> i32 = "roina_compute"
+    // Shared device calls for desktop GL 4.3 and WebGPU. One record per
+    // cluster, eight 32-bit words. GPU API calls use the device owner.
+    fn gpu_shaders(render: [u8], compute: [u8]) -> () = "roina_gpu_shaders"
+    fn gpu_enabled() -> i32 = "roina_gpu_enabled"
+    fn gpu_bank(first: i32, vertices: [f32], indices: [u32], records: [u32], reserve: i32) -> i32 = "roina_gpu_bank"
+    // One static local box per cluster and the ordered depth-level dispatch widths.
+    fn gpu_pyramid(boxes: [f32], widths: [i32]) -> i32 = "roina_gpu_pyramid"
+    fn gpu_draw(first: i32, model: [f32], mode: i32, planes: [f32]) -> i32 = "roina_gpu_draw"
+    fn detail_page(id: i32, slot: i32, indices: [u16]) -> i32 = "roina_detail_page"
+    fn detail_records(records: [u32]) -> i32 = "roina_detail_records"
+    fn page_read(offset: i32, mut bytes: [u8]) -> i32 = "roina_page_read"
+    fn mesh_flags(mut ready: [u8]) -> () = "roina_mesh_flags"
+    fn mesh_release(id: i32) -> () = "roina_mesh_release"
+    // Optional std140 lighting block. Exactly 32 vec4 values at binding one.
+    fn lights(data: [f32]) -> i32 = "roina_lights"
+    fn begin(frame: [f32]) -> () = "roina_begin"
+    fn draw(id: i32, model: [f32]) -> () = "roina_draw"
+    fn present() -> () = "roina_present"
+    fn close() -> () = "roina_close"
+    fn now() -> f64 = "roina_now"
+    // At length 16: drawable width, height, quit, arrows up/down/left/right, Space,
+    // two reserved zeros, pad connected, left stick X/Y (-32767..32767, up negative),
+    // standard button bits, then A..Z held and tapped bits (A = bit 0).
+    // Legacy 10-word input folds W/S/A/D/P/R/C into slots 3..9.
+    fn input(mut keys: [i32]) -> () = "roina_input"
+    // Interleaved 48 kHz stereo. An empty slice flushes pending playback.
+    // Returns 0 when unavailable or when the 250 ms queue cannot take the block.
+    fn sound(pcm: [f32]) -> i32 = "roina_sound"
+    // Optional ordered startup jobs. Native PoolTasks returns meshes directly.
+    fn job_result(data: [f32]) -> i32 = "roina_job_result"
+    fn job_size() -> i32 = "roina_job_size"
+    fn job_read(mut data: [f32]) -> i32 = "roina_job_read"
+    // A positive revision identifies exactly one immutable set of samples.
+    // 1 accepted/ready, 0 unavailable/failure, -1 busy/pending.
+    fn live_submit(revision: i32, count: i32, data: [i32]) -> i32 = "roina_live_submit"
+    // Number of background stream workers available to this owner.
+    fn stream_capacity(width: i32) -> i32 = "roina_stream_capacity"
+    // Stream transport borrows its snapshot only until submission returns.
+    fn stream_submit(revision: i32, count: i32, data: [i32], width: i32) -> i32 = "roina_stream_submit"
+    fn live_poll(revision: i32) -> i32 = "roina_live_poll"
+    fn live_cancel() -> () = "roina_live_cancel"
+    // GPU times are asynchronous. Frame zero measures startup only.
+    fn profile_begin(frame: i32) -> () = "roina_profile_begin"
+    fn profile_end(mut stats: [f64]) -> () = "roina_profile_end"
+    fn trace(data: [u8]) -> () = "roina_trace"
+    fn title(text: [u8]) -> () = "roina_title"
+    // Optional virtual texture device. No borrowed address survives a call.
+    fn vt_open(config: [i32]) -> i32 = "roina_vt_open"
+    fn vt_patch(id: i32, slot: i32, old: i32, data: [u8]) -> i32 = "roina_vt_patch"
+    fn vt_capture(meshes: [i32], tag: i32, model: [f32]) -> i32 = "roina_vt_capture"
+    fn vt_feedback(mut pixels: [u8]) -> i32 = "roina_vt_feedback"
+    // Byte ranges. Jobs 0..3 read texture data, 4..5 read geometry pages.
+    fn vt_submit(job: i32, ticket: i32, offset: i32, count: i32) -> i32 = "roina_vt_submit"
+    fn vt_poll(job: i32, ticket: i32, mut data: [u8]) -> i32 = "roina_vt_poll"
+    fn capture() -> i32 = "roina_capture"
+}
+
+// Completed job result bytes for one immutable snapshot, before upload.
+// Backend tags 0 none, 1 serial, 2 native pool, 3 browser workers, 4 async desktop workers.
+@repr(C)
+pub struct Work {
+    enabled: i32 = 0
+    jobs: i32 = 0
+    buffered: i32 = 0
+    duration: f64 = 0.0
+    dispatch: f64 = 0.0
+    stream: StreamSample = StreamSample {}
+    backend: i32 = 0
+}
+
+// All optional counters are per presentation frame. A zero revision omits
+// the stream object entirely for clients without a streaming module.
+@repr(C)
+@derive(Copy)
+pub struct StreamSample {
+    revision: i32 = 0
+    x: i32 = 0
+    z: i32 = 0
+    missing: i32 = 0
+    inflight: i32 = 0
+    uploads: i32 = 0
+    budget: i32 = 0
+    resident_bytes: i32 = 0
+    stale: i32 = 0
+    evicted: i32 = 0
+    fallback: i32 = 0
+    queue: f64 = 0.0
+    digest: u32 = 0
+}

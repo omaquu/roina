@@ -1,0 +1,255 @@
+name: Roina Blood exports
+on:
+  pull_request:
+    # Also verify stacked engine changes before the parent PR lands.
+    branches: [develop, main, 'feature/r-*-blood-*']
+    paths:
+      - 'roina'
+      - 'roina.cmd'
+      - 'hub/catalog.json'
+      - 'native/**'
+      - 'engine/**/*.blood'
+      - 'engine/**/build.json'
+      - 'tools/*blood*'
+      - 'tools/*lathe*'
+      - 'tools/atlas-*.blood'
+      - 'tools/qa-water.mjs'
+      - 'tools/qa-audio.mjs'
+      - 'tools/*modules.py'
+      - 'tools/qa-jobs.py'
+      - 'tools/qa-profile*'
+      - 'tools/qa-terrain.py'
+      - 'tools/qa-stream-host.c'
+      - '.github/workflows/blood.yml'
+  push:
+    branches: [develop, main]
+    paths: ['roina', 'roina.cmd', 'hub/catalog.json', 'native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/*lathe*', 'tools/atlas-*.blood', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Compile natively and exercise all packaged clients
+        shell: pwsh
+        run: |
+          ./native/windows.ps1 -Game all
+          $sample = "sdkcheck-$env:GITHUB_RUN_ID"
+          ./roina.cmd new $sample
+          if ($LASTEXITCODE -ne 0) { throw 'SDK creation failed' }
+          ./roina.cmd build $sample windows
+          if ($LASTEXITCODE -ne 0) { throw 'SDK build failed' }
+          Move-Item -LiteralPath "dist-native/$sample" -Destination "$env:RUNNER_TEMP/$sample"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-windows-x64
+          path: dist-native/
+          if-no-files-found: error
+          retention-days: 14
+
+  portable:
+    name: Linux x64 and offline HTML
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      BLOOD_CPU: generic
+      BLOOD_THREADS: '4'
+      BLOOD_NO_VERDICT_CACHE: '1'
+      SDL_AUDIODRIVER: dummy
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Install Blood 0.0.28 and native dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 libclang-rt-19-dev libsdl2-dev libgl1-mesa-dri xvfb xauth
+          mkdir -p "$RUNNER_TEMP/tool"
+          cd "$RUNNER_TEMP/tool"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o compiler.tar.gz
+          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  compiler.tar.gz" | sha256sum -c -
+          tar xzf compiler.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"
+      - name: Test native modules and both exports
+        run: |
+          ROINA_SVT_ASAN=1 ASAN_OPTIONS=detect_leaks=1 xvfb-run -a python3 tools/test-blood-svt.py
+          python3 tools/qa-blood-occlusion.py
+          ROINA_WALK_ASAN=1 ASAN_OPTIONS=detect_leaks=1 python3 tools/test-blood.py
+          ROINA_SDK_ASAN=1 ASAN_OPTIONS=detect_leaks=1 python3 tools/test-blood-sdk.py
+          ROINA_MESH_ASAN=1 ASAN_OPTIONS=detect_leaks=1 python3 tools/test-blood-mesh.py
+          ./roina new "import-$GITHUB_RUN_ID" --model native/samples/prism/sculpture.obj
+          ./roina test "import-$GITHUB_RUN_ID"
+          ./roina new "pages-$GITHUB_RUN_ID" --model native/samples/quarry/quarry.obj --paged
+          ./roina test "pages-$GITHUB_RUN_ID"
+          sample="sdkcheck-$GITHUB_RUN_ID"
+          ./roina new "$sample" --title "SDK test"
+          BLOOD_THREADS=1 ./roina test "$sample"
+          ./roina run "$sample" --self-test
+          ./roina build "$sample" html
+          mv "dist-web/$sample.html" "$RUNNER_TEMP/$sample.html"
+          python3 tools/test-lathe-agent.py
+          python3 tools/test-bloodlathe.py
+          python3 tools/test-modules.py
+          cc -std=c11 -Wall -Wextra -Werror tools/qa-blood-host.c $(sdl2-config --cflags --libs) -o "$RUNNER_TEMP/qa-host"
+          "$RUNNER_TEMP/qa-host"
+          cc -std=c11 -Wall -Wextra -Werror tools/qa-profile-host.c $(sdl2-config --cflags --libs) -o "$RUNNER_TEMP/qa-profile-host"
+          xvfb-run -a "$RUNNER_TEMP/qa-profile-host"
+          cc -std=c11 -Wall -Wextra -Werror tools/qa-stream-host.c $(sdl2-config --cflags --libs) -o "$RUNNER_TEMP/qa-stream-host"
+          "$RUNNER_TEMP/qa-stream-host"
+          python3 tools/qa-jobs.py
+          python3 tools/qa-terrain.py
+          BLOOD_THREADS=1 python3 tools/blood.py test sand
+          BLOOD_THREADS=1 python3 tools/blood.py test probe
+          for game in sund probe sand echo atlas atlas-ridge relay prism quarry arcana spectrum kinetic silk shoal probe-adaptive crowd lantern frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz; do
+            python3 tools/blood.py test "$game"
+            python3 tools/blood.py build "$game" both
+            dist-native/"$game"/Roina --self-test
+            (cd "dist-native/$game" && xvfb-run -a ./Roina --capture)
+            test -s "dist-native/$game/roina.ppm"
+            mv "dist-native/$game/roina.ppm" "$RUNNER_TEMP/$game.ppm"
+            cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game"/
+          done
+          python3 tools/blood.py test atlas-ridge-full
+          python3 tools/blood.py build atlas-ridge-full both
+          python3 tools/blood.py test atlas-ridge-control
+          python3 tools/blood.py build atlas-ridge-control both
+          python3 tools/blood.py test atlas-static
+          python3 tools/blood.py build atlas-static both
+          python3 tools/blood.py test atlas-reference
+          python3 tools/blood.py build atlas-reference both
+          BLOOD_THREADS=1 xvfb-run -a python3 tools/qa-blood-atlas.py
+          xvfb-run -a python3 tools/qa-blood-ridge.py
+          xvfb-run -a python3 tools/qa-profile.py
+          # Redirect only the game's stdout. Keep Xvfb and SDL diagnostics in the job log.
+          xvfb-run -a sh -c 'dist-native/relay/Roina --benchmark > checks/relay.jsonl'
+          xvfb-run -a sh -c 'dist-native/prism/Roina --benchmark > checks/prism.jsonl'
+          xvfb-run -a sh -c 'dist-native/arcana/Roina --benchmark > checks/arcana.jsonl'
+          xvfb-run -a sh -c 'dist-native/spectrum/Roina --benchmark > checks/spectrum.jsonl'
+          xvfb-run -a sh -c 'dist-native/kinetic/Roina --benchmark > checks/kinetic.jsonl'
+          xvfb-run -a sh -c 'dist-native/silk/Roina --benchmark > checks/silk.jsonl'
+          xvfb-run -a sh -c 'dist-native/shoal/Roina --benchmark > checks/shoal.jsonl'
+          xvfb-run -a sh -c 'dist-native/crowd/Roina --benchmark > checks/crowd.jsonl'
+          xvfb-run -a sh -c 'dist-native/lantern/Roina --benchmark > checks/lantern.jsonl'
+          xvfb-run -a python3 tools/qa-blood-dispatch.py
+          xvfb-run -a python3 tools/qa-blood-frontier.py
+          xvfb-run -a python3 tools/qa-blood-hiz.py
+          xvfb-run -a python3 tools/qa-blood-crossing.py
+          xvfb-run -a python3 tools/qa-blood-terrace.py
+          xvfb-run -a python3 tools/qa-blood-avoidance.py
+          cmp native/notices/Bloodlathe.txt dist-native/shoal/LICENSE-Bloodlathe.txt
+          cmp native/notices/symplect3d.txt dist-native/kinetic/LICENSE-symplect3d.txt
+          cmp native/notices/wobble-fx.txt dist-native/spectrum/LICENSE-wobble-fx.txt
+          test -s dist-native/arcana/LICENSE-GameDev-AI.txt
+          test -s dist-native/spectrum/LICENSE-GameDev-AI.txt
+          xvfb-run -a sh -c 'ROINA_GPU=verify dist-native/prism/Roina --benchmark > checks/compute.jsonl 2> checks/compute.log'
+          node tools/qa-blood-compute.mjs
+          xvfb-run -a sh -c 'dist-native/quarry/Roina --benchmark > checks/quarry.jsonl'
+          xvfb-run -a sh -c 'ROINA_GPU=verify dist-native/quarry/Roina --benchmark > checks/quarry-gpu.jsonl 2> checks/quarry-gpu.log'
+          xvfb-run -a python3 tools/qa-blood-pages.py
+          xvfb-run -a python3 tools/qa-blood-gpu-hiz.py
+          xvfb-run -a sh -c 'MESA_GL_VERSION_OVERRIDE=3.3 ROINA_GPU=1 dist-native/prism/Roina --benchmark > checks/fallback.jsonl'
+          grep -q '"type":"asset"' checks/fallback.jsonl
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay prism quarry arcana spectrum kinetic silk shoal probe-adaptive crowd lantern frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz
+      - name: Exercise the built files in offline Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node tools/qa-blood.mjs
+          node tools/qa-blood-sdk.mjs
+          node tools/qa-blood-mesh.mjs
+          node tools/qa-blood-webgpu.mjs
+          node tools/qa-blood-pages.mjs
+          node tools/qa-blood-gpu-hiz.mjs
+          node tools/qa-blood-effects.mjs
+          node tools/qa-blood-spectrum.mjs
+          node tools/qa-blood-dynamics.mjs
+          node tools/qa-blood-dispatch.mjs
+          python3 tools/qa-blood-dispatch.py --compare
+          node tools/qa-blood-frontier.mjs
+          python3 tools/qa-blood-frontier.py --compare
+          node tools/qa-blood-hiz.mjs
+          python3 tools/qa-blood-hiz.py --compare
+          node tools/qa-blood-crossing.mjs
+          python3 tools/qa-blood-crossing.py --compare
+          node tools/qa-blood-terrace.mjs
+          python3 tools/qa-blood-terrace.py --compare
+          node tools/qa-blood-avoidance.mjs
+          python3 tools/qa-blood-avoidance.py --compare
+          node tools/qa-blood-crowd.mjs
+          cp "$RUNNER_TEMP/lantern.ppm" dist-native/lantern/roina.ppm
+          node tools/qa-blood-lighting.mjs
+          node tools/qa-water.mjs
+          node tools/qa-blood-svt.mjs
+          node tools/qa-blood-atlas.mjs
+          node tools/qa-blood-ridge.mjs
+          rm dist-web/atlas-reference.html dist-web/atlas-static.html dist-web/atlas-ridge-control.html dist-web/atlas-ridge-full.html
+          node tools/qa-audio.mjs
+          node tools/qa-blood-workers.mjs
+          node tools/qa-blood-live.mjs
+          node tools/qa-stream-blood.mjs
+          node tools/qa-profile-web.mjs
+          node tools/qa-profile-browser.mjs
+          python3 tools/qa-profile.py --compare-stream
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-profiles
+          path: |
+            checks/kinetic.png
+            checks/kinetic.jsonl
+            checks/shoal.png
+            checks/shoal.jsonl
+            checks/crossing.png
+            checks/terrace.png
+            checks/partition.png
+            checks/yieldway.png
+            checks/patrol.png
+            checks/frontier*.png
+            checks/crowd*.png
+            checks/crowd.jsonl
+            checks/lantern*.png
+            checks/lantern.jsonl
+            checks/silk.png
+            checks/silk.jsonl
+            checks/spectrum.png
+            checks/spectrum-all.png
+            checks/spectrum.jsonl
+            checks/compute.jsonl
+            checks/arcana.png
+            checks/arcana.jsonl
+            checks/quarry*.png
+            checks/quarry*.jsonl
+            checks/prism-webgpu.png
+            checks/prism.png
+            checks/prism.jsonl
+            checks/relay.png
+            checks/relay.jsonl
+            checks/atlas.png
+            checks/atlas-ridge.png
+            checks/profiles/*.jsonl
+            checks/profile-sand.png
+            checks/probe.png
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-html
+          path: dist-web/*.html
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-linux-x64
+          path: roina-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 14

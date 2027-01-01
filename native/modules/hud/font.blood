@@ -1,0 +1,107 @@
+namespace roina
+
+// One five-bit row per byte, top to bottom. Adjacent lit pixels on the
+// same row become a single quad. No host fonts, textures or text layout.
+priv fn glyph(c: u8) -> [u8;7] {
+    match c {
+        'A' => [14,17,17,31,17,17,17]
+        'B' => [30,17,17,30,17,17,30]
+        'C' => [15,16,16,16,16,16,15]
+        'D' => [30,17,17,17,17,17,30]
+        'E' => [31,16,16,30,16,16,31]
+        'F' => [31,16,16,30,16,16,16]
+        'G' => [15,16,16,23,17,17,15]
+        'H' => [17,17,17,31,17,17,17]
+        'I' => [14,4,4,4,4,4,14]
+        'J' => [7,2,2,2,2,18,12]
+        'K' => [17,18,20,24,20,18,17]
+        'L' => [16,16,16,16,16,16,31]
+        'M' => [17,27,21,21,17,17,17]
+        'N' => [17,25,25,21,19,19,17]
+        'O' => [14,17,17,17,17,17,14]
+        'P' => [30,17,17,30,16,16,16]
+        'Q' => [14,17,17,17,21,18,13]
+        'R' => [30,17,17,30,20,18,17]
+        'S' => [15,16,16,14,1,1,30]
+        'T' => [31,4,4,4,4,4,4]
+        'U' => [17,17,17,17,17,17,14]
+        'V' => [17,17,17,17,17,10,4]
+        'W' => [17,17,17,21,21,21,10]
+        'X' => [17,17,10,4,10,17,17]
+        'Y' => [17,17,10,4,4,4,4]
+        'Z' => [31,1,2,4,8,16,31]
+        '0' => [14,17,19,21,25,17,14]
+        '1' => [4,12,4,4,4,4,14]
+        '2' => [14,17,1,2,4,8,31]
+        '3' => [30,1,1,14,1,1,30]
+        '4' => [2,6,10,18,31,2,2]
+        '5' => [31,16,16,30,1,1,30]
+        '6' => [14,16,16,30,17,17,14]
+        '7' => [31,1,2,4,8,8,8]
+        '8' => [14,17,17,14,17,17,14]
+        '9' => [14,17,17,15,1,1,14]
+        '+' => [0,4,4,31,4,4,0]
+        '/' => [1,1,2,4,8,16,16]
+        _ => [0;7]
+    }
+}
+
+pub struct Hud {
+    dx: f32
+    dy: f32
+    vertices: Vec<f32>
+}
+
+pub fn Hud.rect(mut h: Hud, x: i32, y: i32, w: i32, height: i32, rgb: u32) {
+    let a = x.to_f32() * h.dx - 1.0
+    let b = (x+w).to_f32() * h.dx - 1.0
+    let c = 1.0f32 - y.to_f32() * h.dy
+    let d = 1.0f32 - (y+height).to_f32() * h.dy
+    let red = (rgb >> 16).to_f32() / 255.0
+    let green = ((rgb >> 8) & 255).to_f32() / 255.0
+    let blue = (rgb & 255).to_f32() / 255.0
+    let points = [a,c, a,d, b,d, a,c, b,d, b,c]
+    for i in 0u64..6 {
+        h.vertices.push(points[2*i])
+        h.vertices.push(points[2*i+1])
+        for _ in 0..4 { h.vertices.push(0.0) }
+        h.vertices.push(red)
+        h.vertices.push(green)
+        h.vertices.push(blue)
+        h.vertices.push(4.0)
+    }
+}
+
+pub fn Hud.label(mut h: Hud, x: i32, y: i32, size: i32, text: [u8], rgb: u32) {
+    let left = x
+    for ch in text {
+        let rows = glyph(ch)
+        for j in 0u64..7 {
+            let start: i32 = -1
+            for i in 0i32..6 {
+                if (rows[j] & (16u8 >> i.to_u8())) != 0 {
+                    if start < 0 { start = i }
+                } else if start >= 0 {
+                    h.rect(left+start*size, y+j.to_i32()*size, (i-start)*size, size, rgb)
+                    start = -1
+                }
+            }
+        }
+        left += 6*size
+    }
+}
+
+pub fn Hud.panel(mut h: Hud, x: i32, y: i32, w: i32, height: i32) {
+    h.rect(x+2, y+2, w-4, height, 0x071c2a)
+    h.rect(x, y+2, w, height-4, 0x0c283b)
+    h.rect(x+2, y, w-4, height, 0x0c283b)
+    h.rect(x+3, y, w-6, 1, 0x45717c)
+}
+
+pub fn Hud.key(mut h: Hud, x: i32, y: i32, key: [u8], label: [u8]) {
+    let w = key.len().to_i32()*6+5
+    h.rect(x, y+2, w, 13, 0x9b663a)
+    h.rect(x, y, w, 13, 0xffc767)
+    h.label(x+3, y+3, 1, key, 0x102838)
+    h.label(x+w+4, y+3, 1, label, 0xfff3d9)
+}

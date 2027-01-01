@@ -1,0 +1,11 @@
+namespace roina
+
+// The baseline Frontier build has neither a partition nor its assets.
+@repr(C)
+@derive(Copy)
+pub struct Outposts { revision:u64 = 0, shown:u64 = 0 }
+priv fn outpost_tick(mut _s:Scene) {}
+priv fn outpost_setup() -> bool needs { Host } { true }
+priv fn outpost_draw(_s:Scene,mut _q:Queue) {}
+priv fn outpost_trace(_s:Scene) needs { Host } {}
+priv fn outpost_map(_s:Scene,mut _hud:Hud,_x:i32) {}

@@ -1,0 +1,33 @@
+namespace roina
+
+// Both headless queries use the same eye, clip rectangle and cooked
+// world-space box as the renderer, independent of residency.
+priv fn valid_probe(args: [f64]) -> bool {
+    if args.len() < 4 { return false }
+    let low: [f64;4] = [-64.0,0.0,-32.0,0.0]
+    let high: [f64;4] = [64.0,10000.0,32.0,167.0]
+    for i in 0u64..4 {
+        if !(args[i] >= low[i] && args[i] <= high[i]) { return false }
+    }
+    args[3] == std.f64.floor(args[3])
+}
+
+priv fn probe_camera(args: [f64], z: f64) -> [f64;10] {
+    [args[0],args[1],z,args[0]+1.0,args[1],z,0.43,16.0/9.0,0.2,400.0]
+}
+
+priv fn probe_level(id: u64) -> u64 {
+    if id < 8 { 0 } else if id < 40 { 1 } else { 2 }
+}
+
+priv fn probe_box(id: u64) -> [f64;6] {
+    let level = probe_level(id)
+    let local = id-[0u64,8,40][level]
+    let side = [32u64,16,8][level]
+    let cols = 128u64/side
+    let x = (local%cols*side).to_f64()-64.0
+    let z = (local/cols*side).to_f64()-32.0
+    let size = side.to_f64()
+    let peaks = cluster_heights()
+    [x,0.0,z,x+size,peaks[id],z+size]
+}

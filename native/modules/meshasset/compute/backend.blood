@@ -1,0 +1,208 @@
+namespace roina
+
+// The frame UBO contains a zero-to-one projection. Only the OpenGL
+// vertex shader converts clip Z to [-w,w], after this visibility pass.
+// SSBO offsets and numerical margin match webgpu/visibility.blood.
+priv fn visibility_glsl() -> str {
+    r#"#version 430 core
+layout(local_size_x = 128) in;
+layout(std140, binding = 0) uniform Frame { mat4 vp; };
+uniform mat4 model;
+uniform int bypass;
+uniform int phase;
+uniform vec4 cover[40];
+
+struct Cluster {
+    vec4 sphere;
+    uvec4 span;
+};
+layout(std430, binding = 0) readonly buffer Bounds { Cluster clusters[]; };
+layout(std430, binding = 1) buffer Arguments { uint args[]; };
+layout(std430, binding = 2) readonly buffer Indices { uint source[]; };
+layout(std430, binding = 3) writeonly buffer Visible { uint compacted[]; };
+
+// The last 6 words per leaf are immutable local-space bounds, shared by
+// both LODs. Every depth cell is overwritten on every active draw.
+layout(std430, binding = 4) buffer DepthBank { float bank[]; };
+const uint widths[9] = uint[9](161u,81u,41u,21u,11u,6u,3u,2u,1u);
+const uint offsets[9] = uint[9](0u,14651u,18377u,19320u,19572u,19638u,19656u,19662u,19664u);
+
+void buildDepth(uint x, uint y) {
+    uint level = 0u;
+    while (level < 8u && widths[level] != gl_NumWorkGroups.x) ++level;
+    uint h = (90u >> level) + 1u;
+    if (y >= h) return;
+    uint dst = offsets[level] + y*widths[level] + x;
+    if (level == 0u) {
+        vec2 center = (vec2(x,y)*2.0 + 1.0) / vec2(161.0,91.0) - 1.0;
+        // Each candidate must cover the whole cell by itself.
+        float nearest = 1.0;
+        int count = clamp(int(cover[4].y),0,8);
+        for (int q = 0; q < count; ++q) {
+            int k = q * 5;
+            bool inside = true;
+            for (int i = 0; i < 4; ++i) {
+                vec4 edge = cover[k+i];
+                inside = inside && dot(edge.xy,center) > edge.z;
+            }
+            if (inside) nearest = min(nearest,cover[k+4].x);
+        }
+        bank[dst] = nearest;
+        return;
+    }
+    uint w = widths[level-1u];
+    uint prev = offsets[level-1u] + 2u*(y*w+x);
+    float z = bank[prev];
+    if (2u*x+1u < w) z = max(z,bank[prev+1u]);
+    if (2u*y+1u < (90u >> (level-1u))+1u) {
+        z = max(z,bank[prev+w]);
+        if (2u*x+1u < w) z = max(z,bank[prev+w+1u]);
+    }
+    bank[dst] = z;
+}
+
+// Descend if a boundary tile includes a hole outside the requested
+// rectangle. A hole wholly inside it already proves we must draw.
+bool behindDepth(uvec2 lo, uvec2 hi, float nearest) {
+    for (int level = 8; level >= 0; --level) {
+        uint scale = 1u << uint(level);
+        uvec2 a = lo / scale;
+        uvec2 b = hi / scale;
+        bool proven = true;
+        for (uint y = a.y; y <= b.y && proven; ++y) {
+            for (uint x = a.x; x <= b.x; ++x) {
+                if (bank[offsets[level]+y*widths[level]+x] < nearest) continue;
+                uvec2 tile = uvec2(x,y)*scale;
+                if (all(greaterThanEqual(tile,lo)) && all(lessThanEqual(tile+scale-1u,hi))) return false;
+                proven = false;
+                break;
+            }
+        }
+        if (proven) return true;
+    }
+    return false;
+}
+
+bool hiddenBox(uint leaf) {
+    uint base = 19665u + 6u*leaf;
+    vec3 lo = model[3].xyz, hi = lo, mag = 1.0 + abs(lo);
+    for (uint k = 0u; k < 3u; ++k) {
+        vec3 a = model[k].xyz * bank[base+k];
+        vec3 b = model[k].xyz * bank[base+k+3u];
+        lo += min(a,b);
+        hi += max(a,b);
+        mag += max(abs(a),abs(b));
+    }
+    lo -= 0.0000025*mag;
+    hi += 0.0000025*mag;
+    vec2 l = vec2(1.0), r = vec2(-1.0);
+    float nearest = 1.0;
+    for (uint i = 0u; i < 8u; ++i) {
+        vec3 p = mix(lo,hi,notEqual(uvec3(i)&uvec3(1u,2u,4u),uvec3(0u)));
+        if (!all(lessThanEqual(abs(p),vec3(1e8)))) return false;
+        vec4 c = vp*vec4(p,1.0);
+        vec4 bound = abs(vp[0]*p.x)+abs(vp[1]*p.y)+abs(vp[2]*p.z)+abs(vp[3]);
+        float m = max(max(bound.x,bound.y),max(bound.z,bound.w));
+        if (!(c.w > 0.00001 && m <= 1e37)) return false;
+        vec3 ndc = c.xyz / c.w;
+        float pad = 0.0000025*(1.0 + m/c.w)*(1.0 + max(abs(ndc.x),abs(ndc.y)));
+        if (!(pad < 0.005 && ndc.z > pad && ndc.z < 1.0-pad)) return false;
+        l = min(l,ndc.xy-(pad+0.003));
+        r = max(r,ndc.xy+(pad+0.003));
+        nearest = min(nearest,ndc.z-pad);
+    }
+    l = max(l,vec2(-1.0));
+    r = min(r,vec2(1.0));
+    if (any(greaterThanEqual(l,r))) return false;
+    uvec2 a = uvec2((l+1.0)*vec2(80.5,45.5));
+    uvec2 b = min(uvec2((r+1.0)*vec2(80.5,45.5)),uvec2(160u,90u));
+    return all(lessThanEqual(a,b)) && behindDepth(a,b,nearest-2.0/65535.0);
+}
+
+bool outside(vec4 plane, vec4 sphere, float epsilon) {
+    return dot(plane, vec4(sphere.xyz, 1.0)) < -sphere.w * length(plane.xyz) - epsilon;
+}
+
+bool visible(vec4 s) {
+    mat4 planes = transpose(vp * model);
+    vec3 extent = abs(s.xyz) + vec3(s.w);
+    vec4 world = abs(model[0])*extent.x + abs(model[1])*extent.y
+               + abs(model[2])*extent.z + abs(model[3]);
+    vec4 clip = abs(vp[0])*world.x + abs(vp[1])*world.y
+              + abs(vp[2])*world.z + abs(vp[3]);
+    float pad = 0.000004 * (1.0 + dot(clip, vec4(1.0)));
+    vec4 w = planes[3];
+    // Current-frame opaque rectangle. Reject only a sphere strictly
+    // inside all four eye planes and fully behind the depth plane.
+    if (bypass == 2) {
+        bool hidden = true;
+        for (uint k = 0u; k < 5u; k++) {
+            vec4 p = cover[k];
+            vec4 local = transpose(model) * p;
+            float margin = 0.00002 * (1.0 + dot(abs(p),world));
+            if (dot(local,vec4(s.xyz,1.0)) <= s.w * length(local.xyz) + margin) { hidden = false; }
+        }
+        if (hidden) { return false; }
+    }
+    return !(outside(w + planes[0], s, pad) || outside(w - planes[0], s, pad) ||
+             outside(w + planes[1], s, pad) || outside(w - planes[1], s, pad) ||
+             outside(planes[2], s, pad) || outside(w - planes[2], s, pad));
+}
+
+// Phase zero always runs a full workgroup, including the inactive lanes.
+// The ordered inclusive sums double as exclusive end offsets.
+shared uint prefix[128];
+
+void main() {
+    uint i = gl_LocalInvocationIndex;
+    if (phase == 2) {
+        buildDepth(gl_WorkGroupID.x,i);
+        return;
+    }
+    if (phase == 0) {
+        uint count = 0u;
+        if (i < uint(clusters.length())) {
+            Cluster c = clusters[i];
+            if (bypass == 1 || visible(c.sphere)) {
+                if (bypass != 3 || !hiddenBox(i)) count = c.span.y;
+            }
+        }
+        prefix[i] = count;
+        barrier();
+        for (uint stride = 1u; stride < 128u; stride *= 2u) {
+            uint delta = 0u;
+            if (i >= stride) delta = prefix[i - stride];
+            barrier();
+            prefix[i] += delta;
+            barrier();
+        }
+        if (i == 0u) {
+            // DrawElementsIndirectCommand followed by 128 index ends.
+            args[0] = prefix[127];
+            args[1] = 1u;
+            args[2] = 0u;
+            args[3] = 0u;
+            args[4] = 0u;
+        }
+        args[5u+i] = prefix[i];
+    } else {
+        // Phase one starts after a shader-storage barrier, one group per
+        // cluster. Empty selections write no indices and draw count zero.
+        uint leaf = gl_WorkGroupID.x;
+        uint start = 0u;
+        if (leaf != 0u) start = args[4u+leaf];
+        uint count = args[5u+leaf] - start;
+        uint base = clusters[leaf].span.x;
+        for (uint j = i; j < count; j += 128u) {
+            compacted[start+j] = source[base+j];
+        }
+    }
+}
+"#
+}
+
+// Rendering is already open during setup. Declining the optional compute
+// path leaves the same vertex bank available to the 3.3 CPU selector.
+priv fn prepare_mesh_device() -> i32 needs { Host } {
+    Host.compute(visibility_glsl())
+}

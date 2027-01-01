@@ -1,0 +1,11 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 4 || output.len() != 3 { return 0 }
+    let c = EFFECT_KERNEL(args[0],args[1],args[2],args[3])
+    output[0] = fx_sat(c.r)
+    output[1] = fx_sat(c.g)
+    output[2] = fx_sat(c.b)
+    3
+}

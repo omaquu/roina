@@ -1,0 +1,151 @@
+namespace roina
+
+// The same wall data generates the opaque front face and the depth proxy.
+// The roof, gold rails and suspended lights are deliberately ignored.
+priv const STALLS:[[f64;4];8] = [
+    [0.0,0.0,2.1,2.76],[-8.75,0.0,3.8,3.13],[8.75,0.0,3.8,3.13],
+    [-5.4,-5.0,3.5,3.55],[5.4,-5.0,3.5,3.55],
+    [0.0,-10.0,4.0,4.23],[-11.8,-10.0,4.3,4.23],[11.8,-10.0,4.3,4.23]
+]
+
+priv fn facade(s:[f64;4]) -> [[f64;3];4] {
+    [[s[0]-s[2],0.0,s[1]],[s[0]+s[2],0.0,s[1]],
+        [s[0]+s[2],s[3],s[1]],[s[0]-s[2],s[3],s[1]]]
+}
+
+priv fn stall(mut v:Vec<f32>,s:[f64;4],accent:[f64;3]) {
+    let x = s[0]
+    let z = s[1]
+    let r = s[2]
+    let h = s[3]
+    let up:[f64;3] = [0.0,1.0,0.0]
+    quad(mut v,facade(s),[0.0,0.0,1.0],[0.085,0.038,0.089],0)
+    block(mut v,[x,h*0.5,z-0.26],[r,h*0.5,0.25],INK,0)
+    block(mut v,[x,0.19,z+0.03],[r+0.06,0.19,0.076],TILE,0)
+    // Ombré paper shades. Keep the opaque back behind the painted glass.
+    for i in 0i32..8 {
+        for j in 0i32..3 {
+            for k in [0i32,1,3,3,2,0] {
+                let u = (i+k%2).to_f64()*0.25-1.0
+                let t = (j+k/2).to_f64()/3.0
+                let l = [0.09f64,0.56,0.75,0.066][(j+k/2).to_u64()]*(0.6+0.4*std.f64.abs(u))
+                vertex(mut v,[x+(r-0.21)*u,h*(0.22+0.64*t),z+0.057],[0.0,0.0,1.0],
+                    [accent[0]*l,accent[1]*l,accent[2]*l],4)
+            }
+        }
+    }
+    for i in -4i32..5 {
+        block(mut v,[x+i.to_f64()*(r-0.19)*0.25,h*0.54,z+0.085],[0.037,h*0.34,0.04],INK,0)
+    }
+    for f in [0.215f64,0.33,0.73,0.861] {
+        block(mut v,[x,h*f,z+0.083],[r-0.1,0.038,0.05],BRASS,1)
+    }
+    for side in [-1.0f64,1.0] {
+        let bx = x+side*(r-0.09)
+        block(mut v,[bx,h*0.5,z+0.06],[0.115,h*0.5,0.13],[0.26,0.046,0.037],0)
+        let lx = bx-side*0.31
+        let y = h-0.91
+        block(mut v,[lx,h-0.18,z+0.36],[0.017,0.2,0.017],INK,0)
+        rim(mut v,[lx,y,z+0.36],0.107,0.208,0.149,HONEY,3)
+        rim(mut v,[lx,y+0.149,z+0.36],0.208,0.18,0.265,HONEY,3)
+        rim(mut v,[lx,y+0.414,z+0.36],0.18,0.085,0.105,HONEY,3)
+        block(mut v,[lx,y+0.527,z+0.36],[0.117,0.04,0.124],BRASS,1)
+        block(mut v,[lx,y-0.023,z+0.36],[0.117,0.034,0.124],BRASS,1)
+        block(mut v,[lx,y-0.18,z+0.36],[0.023,0.139,0.021],[0.81,0.013,0.019],4)
+    }
+    let e = r+0.421
+    block(mut v,[x,h-0.046,z-0.15],[e,0.075,0.73],INK,0)
+    block(mut v,[x,h-0.036,z+0.59],[e,0.029,0.013],BRASS,1)
+    for side in [-1.0f64,1.0] {
+        let front = z-0.15+0.738*side
+        let back = z-0.15
+        quad(mut v,[[x-e,h+0.021,front],[x+e,h+0.021,front],[x+r,h+0.44,back],[x-r,h+0.44,back]],
+            [0.0,1.0,side*0.57],TILE,0)
+    }
+    block(mut v,[x,h+0.431,z-0.15],[r+0.045,0.045,0.051],BRASS,1)
+    // Shaded cloth with an inlaid lozenge.
+    block(mut v,[x,h*0.635,z+0.157],[0.434,h*0.29,0.045],[0.011,0.073,0.139],0)
+    for k in [0.39f64,0.413] {
+        block(mut v,[x,h*k,z+0.208],[0.427,0.011,0.013],BRASS,1)
+    }
+    for k in -7i32..8 {
+        let dx = k.to_f64()/7.0
+        let a = x+dx*(e-0.01)
+        let b = x+dx*(r-0.01)
+        quad(mut v,[[a-0.017,h+0.03,z+0.588],[a+0.017,h+0.03,z+0.588],
+            [b+0.017,h+0.449,z-0.15],[b-0.017,h+0.449,z-0.15]],up,INK,0)
+    }
+    let y = h*0.66
+    for side in [-1.0f64,1.0] {
+        let o = x+0.197*side
+        quad(mut v,[[o-0.167,y,z+0.223],[o,y+0.28,z+0.223],
+            [o+0.167,y,z+0.223],[o,y-0.28,z+0.223]],up,HONEY,3)
+    }
+}
+
+priv fn lamplit(x:f64,z:f64,base:[f64;3]) -> [f64;3] {
+    let light = 0.0
+    let ambient = 1.0f64
+    for s in STALLS {
+        let edge = std.f64.abs(x-s[0])-s[2]
+        let dx = edge+0.4
+        let dz = z-s[1]-0.64
+        let d = 0.79+dx*dx+dz*dz
+        light += 0.39/(d*d)
+        if edge<0.05 && z-s[1]> -1.5 && z-s[1]<0.39 { ambient = 0.41 }
+    }
+    [base[0]*ambient+light,base[1]*ambient+light*0.28,base[2]*ambient+light*0.078]
+}
+
+priv fn skyline(mut v:Vec<f32>) {
+    let n:[f64;3] = [0.0,0.0,1.0]
+    for k in [0i32,1,3,3,2,0] {
+        let top = k>=2
+        let p:[f64;3] = [if k%2==0 { -44.0 } else { 44.0 },if top { 16.0 } else { -1.0 },-30.0]
+        let color:[f64;3] = if top { [0.001,0.002,0.063] } else { [0.171,0.055,0.193] }
+        vertex(mut v,p,n,color,0)
+    }
+    for i in 0i32..80 {
+        let x = -26.0+(i*137%353).to_f64()*0.15
+        let y = 5.3+(i*i*197%355).to_f64()*0.02
+        let r = 0.023+0.011*(i%4).to_f64()
+        quad(mut v,[[x-r,y,-29.97],[x,y+r*2.0,-29.97],[x+r,y,-29.97],[x,y-r*2.0,-29.97]],n,ICE,4)
+    }
+    for i in 0i32..32 {
+        for j in [i,i+1] {
+            let a = j.to_f64()*0.19634954084936207
+            vertex(mut v,[-9.5+1.273*std.f64.sin(a),7.15+1.273*std.f64.cos(a),-29.9],n,HONEY,3)
+        }
+        vertex(mut v,[-9.5,7.15,-29.9],n,[1.0,0.84,0.37],3)
+    }
+}
+
+priv fn market() -> Vec<f32> {
+    let v = Vec.with_capacity<f32>(220000)
+    let up:[f64;3] = [0.0,1.0,0.0]
+    quad(mut v,[[-50.0,0.0,-44.0],[50.0,0.0,-44.0],[50.0,0.0,45.0],[-50.0,0.0,45.0]],up,INK,0)
+    skyline(mut v)
+    for i in -17i32..17 {
+        for j in -18i32..10 {
+            let color:[f64;3] = if (i+j)%2==0 { [0.016,0.039,0.083] } else { [0.024,0.059,0.123] }
+            for k in [0i32,1,3,3,2,0] {
+                let x = i.to_f64()+0.012+0.977*(k%2).to_f64()
+                let z = j.to_f64()+0.012+0.977*(k/2).to_f64()
+                vertex(mut v,[x,0.002,z],up,lamplit(x,z,color),0)
+            }
+        }
+    }
+    for lane in [-2.0f64,3.15] {
+        for k in -20i32..21 {
+            let x = k.to_f64()*0.47
+            let color = if lane<0.0 { HONEY } else { ICE }
+            quad(mut v,[[x-0.15,0.009,lane-0.025],[x+0.15,0.009,lane-0.025],
+                [x+0.15,0.009,lane+0.025],[x-0.15,0.009,lane+0.025]],up,color,4)
+        }
+    }
+    for i in 0u64..8 {
+        let palette = [[0.75f64,0.08,0.05],[0.11,0.335,0.552],[0.45,0.068,0.322]]
+        stall(mut v,STALLS[i],palette[i%3])
+    }
+    move v
+}

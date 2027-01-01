@@ -1,0 +1,27 @@
+namespace roina
+
+// Two authored waypoints, optional dwell and return. The runtime accepts
+// arbitrary waypoint lists. This agent probe can sample any tick directly.
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=8 || output.len()!=4 { return 0 }
+    for i in 0u64..8 {
+        let v = args[i]
+        let lo = if i<4 { -2147483648.0f64 } else if i==4 { 1.0f64 } else { 0.0f64 }
+        let hi = if i==7 { 9007199254740991.0f64 } else { 2147483647.0f64 }
+        if !(v>=lo && v<=hi && v==std.f64.floor(v)) { return 0 }
+    }
+    let a = [args[0].to_i32(),args[1].to_i32(),args[4].to_i32()]
+    let b = [args[2].to_i32(),args[3].to_i32(),args[6].to_i32()]
+    let wait = [b[0],b[1],args[5].to_i32()]
+    let tick = args[7].to_u64()
+    let looped = args[6]>0.0
+    let pos = if args[5]>0.0 { routes.follow([a,wait,b],tick,looped) }
+        else { routes.follow([a,b],tick,looped) }
+    if !pos.valid { return 0 }
+    output[0] = pos.x_mm.to_f64()
+    output[1] = pos.z_mm.to_f64()
+    output[2] = pos.goal.to_f64()
+    output[3] = if pos.arrived { 1.0 } else { 0.0 }
+    4
+}

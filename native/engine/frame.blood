@@ -1,0 +1,132 @@
+namespace roina
+
+// Frame ABI 1. Slices use f64 elements and occupy disjoint storage.
+// Camera: eye.xyz, target.xyz, tan(fovY/2), aspect, near, far.
+// Bounds: world-space spheres (x,y,z,radius), in submission order.
+// Output: 16 matrix entries followed by room for one index per sphere.
+// Return 16 + visible count, or zero without writes on failure.
+pub fn plan(camera: [f64], bounds: [f64], mut output: [f64]) -> u32 {
+    if camera.len() != 10 || bounds.len() > 1024 || bounds.len() % 4 != 0 { return 0 }
+    let count = bounds.len() / 4
+    if output.len() != 16 + count { return 0 }
+    for i in 0u64..10 {
+        if !(std.f64.abs(camera[i]) <= 100000000.0) { return 0 }
+    }
+    for i in 0u64..bounds.len() {
+        if !(std.f64.abs(bounds[i]) <= 100000000.0) { return 0 }
+        if i % 4 == 3 && bounds[i] < 0.0 { return 0 }
+    }
+    let ty = camera[6]
+    let tx = ty * camera[7]
+    let near = camera[8]
+    let far = camera[9]
+    if ty < 0.000001 || camera[7] < 0.000001 || near < 0.000001 || far <= near { return 0 }
+
+    // Right, up and backward form an orthonormal right-handed basis.
+    // Choose +X as right when the camera points straight along Y.
+    let x = camera[0] - camera[3]
+    let y = camera[1] - camera[4]
+    let z = camera[2] - camera[5]
+    let length = std.f64.sqrt(x * x + y * y + z * z)
+    if length < 0.00000001 { return 0 }
+    let bx = x / length
+    let by = y / length
+    let bz = z / length
+    let horizontal = std.f64.sqrt(x * x + z * z)
+    let rx = 1.0
+    let rz = 0.0
+    if horizontal > 0.0 {
+        rx = z / horizontal
+        rz = -x / horizontal
+    }
+    let ux = by * rz
+    let uy = bz * rx - bx * rz
+    let uz = -by * rx
+
+    // Column-major perspective projection. Near maps to zero, far to one.
+    let depth = far / (far - near)
+    let offset = bx * camera[0] + by * camera[1] + bz * camera[2]
+    output[0] = rx / tx
+    output[1] = ux / ty
+    output[2] = -bx * depth
+    output[3] = -bx
+    output[4] = 0.0
+    output[5] = uy / ty
+    output[6] = -by * depth
+    output[7] = -by
+    output[8] = rz / tx
+    output[9] = uz / ty
+    output[10] = -bz * depth
+    output[11] = -bz
+    output[12] = -(rx * camera[0] + rz * camera[2]) / tx
+    output[13] = -(ux * camera[0] + uy * camera[1] + uz * camera[2]) / ty
+    output[14] = (offset - near) * depth
+    output[15] = offset
+
+    // Scale each radius by its plane normal's length. A sphere crossing
+    // a clip plane must survive even when its centre lies outside.
+    let sx = std.f64.sqrt(1.0 + tx * tx)
+    let sy = std.f64.sqrt(1.0 + ty * ty)
+    let words = 16u64
+    for i in 0u64..count {
+        let j = i * 4
+        let dx = bounds[j] - camera[0]
+        let dy = bounds[j + 1] - camera[1]
+        let dz = bounds[j + 2] - camera[2]
+        let r = bounds[j + 3]
+        let d = -(bx * dx + by * dy + bz * dz)
+        if d + r < near || d - r > far { continue }
+        if std.f64.abs(rx * dx + rz * dz) > d * tx + r * sx { continue }
+        if std.f64.abs(ux * dx + uy * dy + uz * dz) > d * ty + r * sy { continue }
+        output[words] = i.to_f64()
+        words += 1
+    }
+    words.to_u32()
+}
+
+test "clip depth and ordered sphere intersections" {
+    let c: [f64] = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 2.0, 1.0, 9.0]
+    let b: [f64] = [0.0, 0.0, 1.0, 1.0, 6.0, 0.0, -2.0, 1.0, 0.0, 0.0, -11.0, 1.0, 0.0, 0.0, -10.0, 1.0]
+    let m: Vec<f64> = Vec.filled(20, -1.0)
+    assert plan(c, b, mut m) == 18
+    assert m[0] == 0.5 && m[5] == 1.0 && m[11] == -1.0
+    assert m[10] == -1.125 && m[14] == -1.125
+    assert m[16] == 1.0 && m[17] == 3.0 && m[18] == -1.0
+}
+
+test "translated oblique view maps target to centre and culls behind eye" {
+    let c: [f64] = [4.0, 7.0, 2.0, 1.0, 3.0, 2.0, 1.0, 1.0, 1.0, 10.0]
+    let b: [f64] = [1.0, 3.0, 2.0, 0.0, 7.0, 11.0, 2.0, 1.0]
+    let m: Vec<f64> = Vec.filled(18, -1.0)
+    assert plan(c, b, mut m) == 17
+    assert m[16] == 0.0
+    // Multiply the target by the view-projection matrix, before division by w.
+    let target: [f64] = [0.0, 0.0, 40.0 / 9.0, 5.0]
+    for i in 0u64..4 {
+        let v = m[i] + 3.0 * m[i + 4] + 2.0 * m[i + 8] + m[i + 12]
+        assert std.f64.abs(v - target[i]) < 0.000000001
+    }
+}
+
+test "vertical camera handles a full draw list without reordering" {
+    let c: [f64] = [0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 0.1, 100.0]
+    let b: Vec<f64> = Vec.filled(1024, 0.0)
+    let m: Vec<f64> = Vec.filled(272, -1.0)
+    assert plan(c, b, mut m) == 272
+    assert m[0] == 2.0 && m[9] == -2.0 && m[7] == -1.0
+    for i in 0u64..256 { assert m[i + 16] == i.to_f64() }
+}
+
+test "invalid bounds and clip planes leave the destination intact" {
+    let c: Vec<f64> = Vec.filled(10, 1.0)
+    c[5] = -1.0
+    let m: Vec<f64> = Vec.filled(17, 91.0)
+    assert plan(c, [1.0, 1.0, 1.0, 0.0], mut m) == 0
+    c[9] = 9.0
+    assert plan(c, [], mut m) == 0
+    assert plan(c, [1.0, 1.0, 1.0, -1.0], mut m) == 0
+    assert plan(c, [1.0, 1.0, std.f64.NAN, 1.0], mut m) == 0
+    c[5] = c[2]
+    assert plan(c, [1.0, 1.0, 1.0, 0.0], mut m) == 0
+    for i in 0u64..17 { assert m[i] == 91.0 }
+}

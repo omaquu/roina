@@ -1,0 +1,250 @@
+namespace hiz
+
+// Disposable CPU reference for one view and one set of opaque draws.
+// Normal Z in [0,1]. Empty cells contain 1, so a hole survives every max.
+// Offsets are in f32 words, starting at the finest level.
+// Renderers submit views at least 48 px on both axes. Allow one 1/16
+// pixel subpixel-grid step on each side in normalized coordinates.
+// LEQUAL may draw a later fragment at equal quantized depth.
+priv const PIXEL_GUARD:f64 = 0.003
+priv const DEPTH_GUARD:f64 = 2.0/65535.0
+
+pub struct Pyramid {
+    matrix: [f64;16] = [0.0;16]
+    width: [i32;9] = [0;9]
+    height: [i32;9] = [0;9]
+    start_at: [u64;9] = [0;9]
+    levels: u64 = 0
+    z: Vec<f32> = []
+    sealed: bool = false
+}
+
+pub fn start(vp:[f32],width:i32,height:i32) -> Pyramid {
+    let h = Pyramid {}
+    if vp.len()<16 || width<1 || height<1 || width>256 || height>256 { return move h }
+    for i in 0u64..16 {
+        if !std.f32.is_finite(vp[i]) { return move h }
+        h.matrix[i] = vp[i].to_f64()
+    }
+    let w = width
+    let d = height
+    let count = 0u64
+    while true {
+        h.width[h.levels] = w
+        h.height[h.levels] = d
+        h.start_at[h.levels] = count
+        count += (w*d).to_u64()
+        h.levels += 1
+        if w==1 && d==1 { break }
+        w = (w+1)/2
+        d = (d+1)/2
+    }
+    h.z = Vec.filled<f32>(count,1.0)
+    move h
+}
+
+pub fn bytes(h:Pyramid) -> i32 { h.z.len().to_i32()*4 }
+
+@derive(Copy)
+priv struct Point {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    z: f64 = 0.0
+    error: f64 = 1.0
+}
+
+// Project using the actual uploaded matrix and a bound on f32 roundoff.
+// Reject near/far intersections, unstable w and high cancellation. Never
+// project through the eye or use stale data from another view.
+priv fn project(m:[f64],p:[f64;3]) -> Point {
+    let clip:[f64;4] = [0.0;4]
+    let mag = 0.0f64
+    for v in p { if !(std.f64.abs(v)<=100000000.0) { return Point {} } }
+    for i in 0u64..4 {
+        let a = m[i]*p[0]
+        let b = m[4+i]*p[1]
+        let c = m[8+i]*p[2]
+        let d = m[12+i]
+        clip[i] = a+b+c+d
+        mag = std.f64.max(mag,std.f64.abs(a)+std.f64.abs(b)+std.f64.abs(c)+std.f64.abs(d))
+    }
+    if !(clip[3]>0.00001 && mag<=1.0e37) { return Point {} }
+    let x = clip[0]/clip[3]
+    let y = clip[1]/clip[3]
+    let z = clip[2]/clip[3]
+    let error = 0.000002*(1.0+mag/clip[3])*(1.0+std.f64.max(std.f64.abs(x),std.f64.abs(y)))
+    if !(error<0.005 && z>error && z<1.0-error) { return Point {} }
+    Point {x,y,z,error}
+}
+
+priv fn cross(a:Point,b:Point,c:Point) -> f64 {
+    (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+}
+
+priv struct Footprint {
+    left:i32 = 0, right:i32 = 0, bottom:i32 = 0, top:i32 = 0
+    far:f64 = 1.0
+    edges:[[f64;3];4] = [[0.0;3];4]
+}
+
+// Compute the same inward half spaces for the CPU rasterizer and
+// the optional GPU upload. No depth storage or per-cell work here.
+priv fn footprint(matrix:[f64],w:i32,d:i32,polygon:[[f64;3]]) -> Footprint {
+    let n = polygon.len()
+    if n!=3 && n!=4 { return Footprint {} }
+    let p:[Point;4] = [Point {};4]
+    let x0 = 1.0f64
+    let y0 = 1.0f64
+    let x1 = -1.0f64
+    let y1 = -1.0f64
+    let far = 0.0f64
+    let margin = 0.0f64
+    for i in 0u64..n {
+        let a = project(matrix,polygon[i])
+        if a.error>=1.0 { return Footprint {} }
+        p[i] = a
+        x0 = std.f64.min(x0,a.x)
+        x1 = std.f64.max(x1,a.x)
+        y0 = std.f64.min(y0,a.y)
+        y1 = std.f64.max(y1,a.y)
+        far = std.f64.max(far,a.z+a.error)
+        margin = std.f64.max(margin,a.error+PIXEL_GUARD)
+    }
+    x0 = std.f64.max(x0,-1.0)
+    y0 = std.f64.max(y0,-1.0)
+    x1 = std.f64.min(x1,1.0)
+    y1 = std.f64.min(y1,1.0)
+    if x0>=x1 || y0>=y1 { return Footprint {} }
+    let half_x = 1.0/w.to_f64()
+    let half_y = 1.0/d.to_f64()
+    let left = ((x0+1.0)*0.5*w.to_f64()).to_i32()
+    let right = ((x1+1.0)*0.5*w.to_f64()).to_i32()
+    let bottom = ((y0+1.0)*0.5*d.to_f64()).to_i32()
+    let top = ((y1+1.0)*0.5*d.to_f64()).to_i32()
+    let sign = if cross(p[0],p[1],p[2])>0.0 { 1.0f64 } else { -1.0f64 }
+    let edges:[[f64;3];4] = [[0.0;3];4]
+    for i in 0u64..n {
+        let a = p[i]
+        let b = p[(i+1)%n]
+        if sign*cross(a,b,p[(i+2)%n])<=0.0000000001 { return Footprint {} }
+        let nx = sign*(a.y-b.y)
+        let ny = sign*(b.x-a.x)
+        // Minimum edge function over the entire expanded tile.
+        let pad = std.f64.abs(nx)*(half_x+margin)+std.f64.abs(ny)*(half_y+margin)
+        edges[i] = [nx,ny,nx*a.x+ny*a.y+pad]
+    }
+    Footprint {left,right,bottom,top,far,edges}
+}
+
+// Submit three vertices or an ordered convex quad. The caller guarantees
+// continuous opaque coverage (both triangles for a quad) in this draw.
+// Each cell needs a *single* complete witness. Never join partial coverage.
+pub fn cover(mut h:Pyramid,polygon:[[f64;3]]) {
+    if h.sealed || h.levels==0 { return }
+    let w = h.width[0]
+    let d = h.height[0]
+    let half_x = 1.0/w.to_f64()
+    let half_y = 1.0/d.to_f64()
+    let face = footprint(h.matrix,w,d,polygon)
+    let n = polygon.len()
+    for row in face.bottom..face.top {
+        let y = (2.0*row.to_f64()+1.0)*half_y-1.0
+        for col in face.left..face.right {
+            let at = (row*w+col).to_u64()
+            if h.z[at]<=face.far.to_f32() { continue }
+            let x = (2.0*col.to_f64()+1.0)*half_x-1.0
+            let inside = for i in 0u64..n {
+                let edge = face.edges[i]
+                if x*edge[0]+y*edge[1]<=edge[2] { break false }
+            } else { true }
+            if inside { h.z[at] = face.far.to_f32() }
+        }
+    }
+}
+
+pub fn build(mut h:Pyramid) {
+    if h.sealed || h.levels==0 { return }
+    for level in 1u64..h.levels {
+        let w = h.width[level-1]
+        let d = h.height[level-1]
+        for y in 0i32..h.height[level] {
+            for x in 0i32..h.width[level] {
+                let at = h.start_at[level-1]+(2*y*w+2*x).to_u64()
+                let z = h.z[at]
+                if 2*x+1<w { z = std.f32.max(z,h.z[at+1]) }
+                if 2*y+1<d {
+                    z = std.f32.max(z,h.z[at+w.to_u64()])
+                    if 2*x+1<w { z = std.f32.max(z,h.z[at+w.to_u64()+1]) }
+                }
+                h.z[h.start_at[level]+(y*h.width[level]+x).to_u64()] = z
+            }
+        }
+    }
+    h.sealed = true
+}
+
+@derive(Copy)
+priv struct Node { x:i32 = 0, y:i32 = 0, level:u64 = 0 }
+
+// Descend only where a coarse cell is inconclusive. An odd-sized right
+// or top edge never reads a nonexistent child. At most 1+3*8 live nodes.
+priv fn behind(h:Pyramid,left:i32,bottom:i32,right:i32,top:i32,near:f64) -> bool {
+    let pending:[Node;25] = [Node {};25]
+    pending[0].level = h.levels-1
+    let count = 1u64
+    while count>0 {
+        count -= 1
+        let a = pending[count]
+        let k = a.level
+        let at = h.start_at[k]+(a.y*h.width[k]+a.x).to_u64()
+        if h.z[at].to_f64()<near { continue }
+        if k==0 { return false }
+        let scale = 1i32<<(k-1).to_i32()
+        for dz in 0i32..2 {
+            let y = a.y*2+dz
+            if y*scale>top || (y+1)*scale<=bottom { continue }
+            for dx in 0i32..2 {
+                let x = a.x*2+dx
+                if x*scale>right || (x+1)*scale<=left { continue }
+                pending[count] = Node {x,y,level:k-1}
+                count += 1
+            }
+        }
+    }
+    true
+}
+
+pub fn hidden(h:Pyramid,lo:[f64;3],hi:[f64;3]) -> bool {
+    if !h.sealed || h.levels==0 { return false }
+    for i in 0u64..3 { if !(lo[i]<=hi[i]) { return false } }
+    let near = 1.0f64
+    let x0 = 1.0f64
+    let y0 = 1.0f64
+    let x1 = -1.0f64
+    let y1 = -1.0f64
+    for x in [lo[0],hi[0]] {
+        for y in [lo[1],hi[1]] {
+            for z in [lo[2],hi[2]] {
+                let a = project(h.matrix,[x,y,z])
+                if a.error>=1.0 { return false }
+                near = std.f64.min(near,a.z-a.error)
+                x0 = std.f64.min(x0,a.x-(a.error+PIXEL_GUARD))
+                y0 = std.f64.min(y0,a.y-(a.error+PIXEL_GUARD))
+                x1 = std.f64.max(x1,a.x+(a.error+PIXEL_GUARD))
+                y1 = std.f64.max(y1,a.y+(a.error+PIXEL_GUARD))
+            }
+        }
+    }
+    x0 = std.f64.max(x0,-1.0)
+    y0 = std.f64.max(y0,-1.0)
+    x1 = std.f64.min(x1,1.0)
+    y1 = std.f64.min(y1,1.0)
+    if x0>=x1 || y0>=y1 { return false }
+    let w = h.width[0]
+    let d = h.height[0]
+    let left = ((x0+1.0)*0.5*w.to_f64()).to_i32()
+    let bottom = ((y0+1.0)*0.5*d.to_f64()).to_i32()
+    let right = std.num.min(w-1,((x1+1.0)*0.5*w.to_f64()).to_i32())
+    let top = std.num.min(d-1,((y1+1.0)*0.5*d.to_f64()).to_i32())
+    behind(h,left,bottom,right,top,near-DEPTH_GUARD)
+}

@@ -1,0 +1,101 @@
+namespace roina
+
+// Adapted from GameDev-AI vfx-portal. See native/notices/GameDev-AI.txt.
+// Follow the flared tunnel in local metres. The same profile controls
+// the shader and the moving sparks. Turns are expressed in radians.
+pub fn vortex_path(depth: f64, twist: f64, radius: f64) -> [f64;3] {
+    let z = 1.4*depth*(0.72+0.28*depth)
+    [radius*(1.0-depth),z*radius,twist*z*(0.4+0.2*z)]
+}
+
+pub fn vortex_glsl() -> str {
+    r#"
+vec3 vortexPath(float depth, float twist, float radius) {
+    float z=1.4*depth*(.72+.28*depth);
+    return vec3(radius*(1.-depth),z*radius,twist*z*(.4+.2*z));
+}
+
+float vortexHash(vec2 p) {
+  vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x+q.y)*q.z);
+}
+float vortexNoise(vec2 p) {
+  vec2 i=floor(p), f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(vortexHash(i),vortexHash(i+vec2(1,0)),f.x),
+             mix(vortexHash(i+vec2(0,1)),vortexHash(i+1.),f.x),f.y);
+}
+float vortexCloud(vec2 p) {
+  return .55*vortexNoise(p)+.28*vortexNoise(p*2.07)+.17*vortexNoise(p*4.09);
+}
+
+// Warp along a tangent, then sample in Cartesian space to keep the polar seam continuous.
+vec3 vortex(vec2 p, float t, float twist, vec3 ice, vec3 violet) {
+  float r=max(.001,length(p));
+  vec2 v=p/r;
+  float a=atan(p.y,p.x+.000001);
+  float u=a-.33*t+twist*log(r);
+  vec2 q=vec2(cos(u),sin(u))*r;
+  float n=vortexCloud(3.1*q+vec2(t*.07,0.));
+  float band=r+.085*(n-.5)+.018*sin(5.*u+t*.52);
+  float side=.5+.5*sin(a+.75+.53*sin(3.*u+.12*t));
+  vec3 hue=mix(violet*vec3(1.8,.65,1.),ice,smoothstep(.04,.98,side));
+  float fall=exp(-3.5*abs(band-1.));
+  float grain=vortexNoise(q*23.+t*.07);
+  float wisps=vortexCloud(vec2(5.*n+4.*q.x,band*18.-t*.22));
+  float flux=pow(max(.0,.3*n+.7*wisps),3.)*(.4+1.25*grain);
+  vec3 light=hue*(.10+flux*2.4)*fall*fall;
+  light+=violet*flux*exp(-4.*abs(band-.75))*.54;
+  // Nested wave fronts. Use a screen derivative to conserve energy on thin, distant arcs.
+  float px=clamp(fwidth(r),.0006,.06);
+  float thread=0.;
+  for(int i=0;i<7;i++){
+    float k=float(i);
+    float arc=(k+2.)*a+k*5.73-t*(.36+.08*k)+.9*n;
+    float d=r-1.+(.026+.015*k)*sin(arc)+.027*(n-.5)*k;
+    float width=.003+px*.64;
+    float focus=.5+.5*sin(a*3.+k*1.79-t*.59);
+    thread+=(.14+focus*focus)*(.004/width)/(1.+(d*d)/(width*width));
+    thread+=.18*exp(-abs(d)*40.)*focus;
+  }
+  float core=abs(band-1.);
+  light+=hue*thread*(.48+1.5*flux);
+  light+=(hue+.18)*(.03/(.006+core))*fall*(.18+flux*3.);
+  // Faint fine lines on the outer spiral, broken into moving streaks.
+  float wave=sin(68.*band+6.*sin(u*3.+t*.17)+n*13.);
+  light+=hue*pow(.5+.5*wave,8.)*flux*fall*1.35;
+  light*=smoothstep(.32,.83,r);
+  float inner=abs(r-.56-.05*sin(2.*u+t*.4));
+  light+=violet*exp(-inner*80.)*(.06+flux*.8);
+  return light;
+}
+
+vec3 gateLight(vec2 p, float t, float twist, float opening, vec3 ice, vec3 violet) {
+    float r=length(p);
+    vec3 rings=vortex(p,t,twist,ice,violet);
+    vec3 path=vortexPath(1.-min(r,1.),twist,1.);
+    float a=atan(p.y,p.x+.00001)+path.z-t*.48;
+    vec2 flow=vec2(cos(a),sin(a))*r;
+    float dust=vortexCloud(4.*flow+vec2(.17*t,.12*t));
+    float whorl=pow(.5+.5*sin(6.*a+18.*path.y+9.*dust),4.);
+    float fade=smoothstep(.04,.75,r)*(1.-smoothstep(.85,1.14,r));
+    vec3 light=rings+mix(violet,ice,dust)*(.1+whorl)*dust*dust*fade*.76;
+    float edge=.13+.87*dust;
+    float alive=smoothstep(-.06,.06,opening+edge-1.)*smoothstep(0.,.1,opening);
+    return light*alive*(1.-smoothstep(1.25,1.6,r));
+}
+"#
+}
+
+test "vortex profile joins the ring and keeps depth and twist continuous" {
+    let start = vortex_path(0.0,2.0,3.0)
+    assert start[0] == 3.0 && start[1] == 0.0 && start[2] == 0.0
+    let prev = start
+    for i in 1u64..65 {
+        let p = vortex_path(i.to_f64()/64.0,2.0,3.0)
+        assert p[0] < prev[0] && p[1] > prev[1] && p[2] > prev[2]
+        prev = p
+    }
+    assert prev[0] == 0.0 && std.f64.abs(prev[1]-4.2) < 0.000001
+}

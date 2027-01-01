@@ -1,0 +1,175 @@
+namespace roina
+
+// Identify a transient by ear. Five trials. Replay the same direction with
+// the same noise seed. A visual training mode is also usable without a device.
+@repr(C)
+pub struct Scene {
+    mixer: Mixer = Mixer {}
+    output: i32 = -1
+    selected: i32 = 1
+    target: i32 = 0
+    score: i32 = 0
+    trial: i32 = 0
+    heard: i32 = 0
+    last: i32 = 0
+    previous: i32 = 0
+    plays: u64 = 0
+    time: f64 = 0.0
+    age: f64 = 10.0
+    stamp: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+pub fn game_setup() -> bool needs { Host } {
+    let backdrop: [f32;30] = [
+        -1.0,-1.0,0.0, 0.0,0.0,0.0, 0.0,0.0,0.0,0.0,
+         3.0,-1.0,0.0, 0.0,0.0,0.0, 0.0,0.0,0.0,0.0,
+        -1.0, 3.0,0.0, 0.0,0.0,0.0, 0.0,0.0,0.0,0.0]
+    Host.title("ECHO STATION    W listen    A/D select    S lock    C assist    P pause    R reset")
+    Host.mesh(0,backdrop) == 1
+}
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    s.time += 1.0 / 60.0
+    s.age += 1.0 / 60.0
+    let held = keys[3] + 2*keys[4] + 4*keys[5] + 8*keys[6]
+    let edge = held & ~s.previous
+    s.previous = held
+    if s.trial == 5 { return }
+    if (edge & 4) != 0 { s.selected = (s.selected + 2) % 3 }
+    if (edge & 8) != 0 { s.selected = (s.selected + 1) % 3 }
+    if (edge & 1) != 0 {
+        // Equal radius for all three positions. Loudness is not a clue.
+        let dx = (s.target-1).to_f64() * 3.0
+        let dz = if s.target == 1 { 3.125 } else { 0.875 }
+        mixer_reset(mut s.mixer)
+        if mixer_at(mut s.mixer,s.trial % 3,0.85,dx,dz) {
+            s.plays += 1
+            s.heard = 1
+            s.age = 0.0
+            s.last = 0
+        }
+    } else if (edge & 2) != 0 && s.heard == 1 {
+        s.last = if s.selected == s.target { 1 } else { 2 }
+        if s.last == 1 { s.score += 1 }
+        s.trial += 1
+        s.heard = 0
+        s.age = 10.0
+        s.selected = 1
+        // Timing of the answer picks the next direction. Reproducible
+        // given the same 60 Hz input recording, independent of render FPS.
+        s.target = ((s.time * 60.0 + 0.5).to_u64() % 3).to_i32()
+    }
+}
+
+pub fn game_metric(s: Scene) -> f64 { s.plays.to_f64() }
+
+priv fn numeral(x: i32) -> str {
+    match x {
+        0 => "0"
+        1 => "1"
+        2 => "2"
+        3 => "3"
+        4 => "4"
+        _ => "5"
+    }
+}
+
+priv fn console_hud(s: Scene, paused: i32, view: i32, width: i32, height: i32) -> Vec<f32> {
+    let scale = if width >= 1200 && height >= 675 { 3 } else if width >= 800 && height >= 450 { 2 } else { 1 }
+    let w = width/scale
+    let high = height/scale
+    let h = Hud { dx: 2.0f32/w.to_f32(), dy: 2.0f32/high.to_f32(), vertices: Vec.with_capacity<f32>(48000) }
+    let x = w/2
+    let y = high/2
+    let ink = 0xe7fff7u32
+    let mint = 0x5dfadau32
+    let amber = 0xffc767u32
+    let muted = 0x85a9bcu32
+    let gap = if w*9 < high*16 { w*3/10 } else { high*8/15 }
+    if w >= 300 && high >= 195 {
+        for i in 0i32..7 {
+            let bars: [i32;7] = [4,10,16,6,12,8,2]
+            let a = bars[i.to_u64()]
+            h.rect(14+3*i,22-a/2,2,a,mint)
+        }
+        h.label(42,15,2,"ECHO STATION",ink)
+        h.label(w-99,18,1,"SCORE",muted)
+        h.label(w-55,15,2,numeral(s.score),mint)
+        h.label(w-40,15,2,"/5",ink)
+        h.rect(14,37,w-28,1,0x18465a)
+        if s.output == 0 { h.label(14,46,1,"AUDIO GAP / C FOR GUIDE",amber) }
+        else { h.label(14,46,1,if view == 0 { "STEREO / BLIND" } else if view == 1 { "STEREO / GUIDE" } else { "STEREO / LEVELS" },muted) }
+        for i in 0i32..5 {
+            h.rect(w-87+i*15,47,12,4,if i < s.trial { mint } else if i == s.trial { amber } else { 0x23495d })
+        }
+        if paused == 1 || s.trial == 5 {
+            h.panel(x-96,y-18,192,36)
+            h.label(x-70,y-7,2,if paused == 1 { "PAUSE / PLAY" } else { "END / R REDO" },amber)
+        } else {
+            for i in 0i32..3 {
+                h.label(x+(i-1)*gap-5,y-7,2,if i == 0 { "L" } else if i == 1 { "C" } else { "R" },if i == s.selected { amber } else { ink })
+            }
+        }
+        let prompt = if paused != 0 { "P / RESUME" } else if s.trial == 5 { "SESSION COMPLETE" }
+            else if s.last == 1 { "CORRECT / W NEXT" } else if s.last == 2 { "MISS / W NEXT" }
+            else if s.heard == 1 { "WHERE WAS THE SOUND" } else { "W / PLAY SOUND" }
+        h.label(x-prompt.len().to_i32()*3,high-60,1,prompt,if s.last == 2 { amber } else { mint })
+        let left = x-145
+        h.key(left,high-31,"W","PLAY")
+        h.key(left+47,high-31,"A/D","PICK")
+        h.key(left+104,high-31,"S","LOCK")
+        h.key(left+150,high-31,"C","HELP")
+        h.key(left+197,high-31,"P","PAUSE")
+        h.key(left+249,high-31,"R","NEW")
+    } else {
+        h.label(x-35,y-3,1,"ECHO STATION",ink)
+    }
+    h.vertices
+}
+
+pub fn game_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32) -> bool needs { Host } {
+    let frame: [f32;48] = [0.0;48]
+    frame[20] = width.to_f32()
+    frame[21] = height.to_f32()
+    frame[22] = s.time.to_f32()
+    frame[23] = s.age.to_f32()
+    frame[24] = s.selected.to_f32()
+    frame[25] = if view == 0 || s.heard == 0 { -1.0f32 } else { s.target.to_f32() }
+    frame[26] = view.to_f32()
+    let id = transform(0.0,0.0,0.0,0.0,1.0)
+    let q = Queue {}
+    q.add(0,id,1.0)
+    let camera: [f64;10] = [0.0,0.0,2.0,0.0,0.0,0.0,1.0,1.0,0.1,10.0]
+    if !submit(q,camera,mut frame) { return false }
+    let stamp = paused + 2*view + 6*s.selected + 18*s.score + 108*s.trial + 648*s.heard + 1296*s.last + 3888*(s.output+1)
+    if s.stamp != stamp || s.width != width || s.height != height {
+        if Host.mesh(1,console_hud(s,paused,view,width,height)) != 1 { return false }
+        s.width = width
+        s.height = height
+        s.stamp = stamp
+    }
+    Host.draw(1,id)
+    true
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let k: [i32;10] = [0;10]
+    for _ in 0..5 {
+        k[3] = 1
+        k[5] = if s.target == 0 { 1 } else { 0 }
+        k[6] = if s.target == 2 { 1 } else { 0 }
+        for _ in 0..3 { game_tick(mut s,k) }
+        if mixer_active(s.mixer) != 1 { return false }
+        k[3] = 0
+        k[4] = 1
+        game_tick(mut s,k)
+        k = [0;10]
+        game_tick(mut s,k)
+    }
+    s.plays == 5 && s.score == 5 && s.trial == 5
+}
+
+test "echo rising edges, five rounds and end condition" { assert game_test() }

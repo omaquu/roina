@@ -1,0 +1,33 @@
+# Metres, +Y up. East and west gardens, ramps and the mail dock.
+o Terrace
+v -8.5 2 -1.5
+v -8.5 2 1.5
+v -5.5 2 -1.5
+v -5.5 2 1.5
+v -1.5 0 -1.5
+v -1.5 0 1.5
+v 1.5 0 -1.5
+v 1.5 0 1.5
+v 5.5 2 -1.5
+v 5.5 2 1.5
+v 8.5 2 -1.5
+v 8.5 2 1.5
+v -1.5 0 6.5
+v 1.5 0 6.5
+v -5.5 1.3 1.5
+v -1.5 -0.7 1.5
+v 1.5 -0.7 1.5
+v 5.5 1.3 1.5
+
+g Paths
+f 1 2 4 3
+f 3 4 6 5
+f 5 6 8 7
+f 7 8 10 9
+f 9 10 12 11
+f 6 13 14 8
+
+# Visible retaining walls. Vertical faces cannot enter the walk graph.
+g Walls
+f 4 15 16 6
+f 8 17 18 10

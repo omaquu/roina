@@ -1,0 +1,82 @@
+namespace roina
+
+@repr(C)
+pub struct Scene {
+    grid: spatial.Grid = spatial.Grid {}
+    x_mm: i32 = 0
+    z_mm: i32 = 0
+    tick: u32 = 0
+    score: i32 = 0
+    caught: [u64;64] = [0;64]
+    masks: [u64;64] = [0;64]
+    collected: [u64;64] = [0;64]
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+priv fn lantern_bit(id:u64) -> u64 { 1u64 << (id%64).to_u8() }
+
+priv fn gold(id:u64) -> bool {
+    let row = id/64
+    (id+3*row*row)%11==3
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    s.tick = s.tick.wrapping_add(1)
+    spatial.procession(mut s.grid,s.tick)
+    let dx = keys[6]-keys[5]
+    let dz = keys[4]-keys[3]
+    let step = if dx*dz==0 { 125i32 } else { 88i32 }
+    s.x_mm = std.num.clamp(s.x_mm+dx*step,-58000,58000)
+    s.z_mm = std.num.clamp(s.z_mm+dz*step,-58000,58000)
+    if s.score==6 { return }
+
+    // Lanes are 2 m apart with <0.44 m depth jitter. At most two lanes
+    // and two neighbours per lane can cross the 0.94 m collection ring.
+    let ids: [i32;8] = [0;8]
+    let result = spatial.radius(s.grid,s.x_mm.to_f64()*0.001,s.z_mm.to_f64()*0.001,0.94,mut ids)
+    for k in 0u64..std.num.min(ids.len(),result.hits.to_u64()) {
+        let id = ids[k].to_u64()
+        if gold(id) && (s.caught[id/64] & lantern_bit(id))==0 {
+            s.caught[id/64] |= lantern_bit(id)
+            s.score += 1
+            if s.score==6 { break }
+        }
+    }
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    s.score.to_f64()*1.0e11+(s.x_mm+60000).to_f64()*200000.0+(s.z_mm+60000).to_f64()
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys: [i32;11] = [0;11]
+    for _ in 0..3 { game_tick(mut s,keys) }
+    if s.grid.count!=4096 || s.score!=0 { return false }
+    keys[3] = 1
+    for _ in 0..12 { game_tick(mut s,keys) }
+    s.score==1 && s.z_mm == -1500 && s.caught[31]==lantern_bit(2015)
+}
+
+test "a pass through the same lantern scores once" {
+    assert game_test()
+}
+
+test "all six spirits are reachable and the score stops at six" {
+    let s = Scene {}
+    let keys: [i32;11] = [0;11]
+    for lane in 27u64..35 {
+        spatial.procession(mut s.grid,s.tick+1)
+        for id in (lane*64+25)..(lane*64+39) {
+            if gold(id) {
+                s.x_mm = (s.grid.x[id]*1000.0).to_i32()
+                s.z_mm = (s.grid.z[id]*1000.0).to_i32()
+                break
+            }
+        }
+        game_tick(mut s,keys)
+        assert s.score == std.num.min(6,lane.to_i32()-26)
+    }
+}

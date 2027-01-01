@@ -1,0 +1,32 @@
+namespace svt
+
+@derive(Copy)
+pub struct Request { id: i32, mip: i32, coverage: i32 }
+
+// A feedback pixel is RGBA8UI. RGB encodes the flat page ID in little
+// endian order. Alpha gives its mip. White is the clear value. Drop stale
+// level/ID pairs and incomplete or oversized buffers without indexing them.
+pub fn requests(l: Layout, rgba: [u8]) -> Vec<Request> {
+    if !valid(l) || rgba.len()%4 != 0 || rgba.len() > 16777216 { return [] }
+    let counts: Map<i32,i32> = Map.new()
+    for i in 0u64..rgba.len()/4 {
+        let j = 4*i
+        let mip = rgba[j+3].to_i32()
+        if mip > 10 { continue }
+        let id = rgba[j].to_i32() + 256*rgba[j+1].to_i32() + 65536*rgba[j+2].to_i32()
+        if decode(l,id).mip != mip { continue }
+        let count = counts.get_cloned(id) ?? 0
+        counts.insert(id,count+1)
+    }
+    let out = Vec.with_capacity<Request>(counts.len())
+    for item in counts.into_entries() {
+        out.push(Request { id: item.0, mip: decode(l,item.0).mip, coverage: item.1 })
+    }
+    // More covered pixels first, then finer detail. ID breaks exact ties.
+    out.sort_by { a, b =>
+        if a.coverage != b.coverage { b.coverage.cmp(a.coverage) }
+        else if a.mip != b.mip { a.mip.cmp(b.mip) }
+        else { a.id.cmp(b.id) }
+    }
+    move out
+}

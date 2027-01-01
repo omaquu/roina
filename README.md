@@ -1,73 +1,71 @@
-# ROINA ENGINE
+# ROINA · Blood game engine
 
-[**Play ROINA in your browser**](https://omaquu.github.io/roina/) · [Gameplay screenshots](docs/worlds.jpg) · [Controls](#quick-start-guide)
+**0.1.0-alpha** · [Play the engine demos](https://omaquu.github.io/roina/) · [Build a game](docs/GAME-SDK.md) · [Guide for agents](docs/AGENT-GAME.md) · [Download builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-Explore 20 playable Three.js prototypes through a single 3D hub. Surf dunes, lead a lane assault, build a supply network or sing paper cranes home. Use a desktop browser with WebGL 2, a keyboard and a mouse.
+Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This first alpha includes 15 editable starters, 48 selectable modules and 82 headless calls for tools and agents.
 
-![ROINA portal hub showing Dune Pilgrimage](docs/hub.png)
+## Try a module before you build
 
-The production artifact is `dist/index.html`: open it locally or serve it under any static path, including `/roina/`. No CDN, server API, account or service worker required.
+The [Finnish and English gallery](https://omaquu.github.io/roina/) launches 23 playable examples and eight comparison builds. Each preview comes from the compiled game. Search for a module such as `ocean` or a topic such as `vesi`. Use a desktop keyboard to play. Open a source link below to see how a game uses the engine.
 
-## Run
+| Water and buoyancy | Deformable sand | Positional sound |
+| --- | --- | --- |
+| [![Sund Passage](https://omaquu.github.io/roina/images/sund.webp)](https://omaquu.github.io/roina/games/sund.html) | [![Sand Hopper](https://omaquu.github.io/roina/images/sand.webp)](https://omaquu.github.io/roina/games/sand.html) | [![Echo Station](https://omaquu.github.io/roina/images/echo.webp)](https://omaquu.github.io/roina/games/echo.html) |
+| Sail between gates in [Sund Passage](native/samples/sund/). | Leave tracks in [Sand Hopper](native/samples/sand/). | Follow the stereo cues in [Echo Station](native/samples/echo/). |
 
-With Node 24 and npm:
+## Build your first game
+
+Start at the root of a source checkout. Follow [toolchain setup](docs/BLOOD.md#build-from-source) for Blood **0.0.28**, Python 3.10+, Clang, LLD and SDL2. On Linux the reference build uses LLVM 19 including wasm-ld. On Windows use PowerShell 7 in a developer shell with the Windows SDK and MSVC C++ tools. Replace `./roina` with `.\roina.cmd` on Windows.
 
 ```sh
-npm ci
-npm test
-npm run build
-npx playwright install chromium
-npm run qa
-node tools/subpath.mjs
+./roina examples ocean
+./roina new regatta --template sund --title "Regatta"
+./roina test regatta
+./roina build regatta both
 ```
 
-For live development, run `npm run dev` in a separate terminal.
+Open `dist-web/regatta.html` offline. Run `dist-native/regatta/Roina` on Linux or `.\dist-native\regatta\Roina.exe` on Windows. Keep the desktop package together, including notices, libraries and any asset packs. Build on each desktop target. For a machine without a display use `./roina run regatta --self-test`.
 
-QA opens the actual build with networking disabled. `npm run qa -- --hub` limits the pass to the launcher, inspector, audio and render presets. Inspect the PNGs and JSON under `checks/`. The QA sweep checks module startup, rendering, basic inputs, pause/resume, restarting and switching. It does **not** establish completion times or represent full campaign playthroughs.
+Edit the copy in `native/samples/regatta/`. Start with a small rule such as a bonus for passing a gate, write a Blood test and rebuild. For a different starting point use `--template sand`, `--template echo` or [the Relay tutorial](docs/AGENT-GAME.md). The [SDK reference](docs/GAME-SDK.md) describes the game hooks, state, actions and export contract.
 
-For GitHub Pages, push the **source project** to a `roina` repository using the `main` branch and select **Settings → Pages → Source → GitHub Actions**. The included Pages workflow builds `dist/` and uploads only the static output. Do not put private keys in the project.
+## What the engine does
 
-## Controls
+| Area | Capability and example |
+| --- | --- |
+| Simulation and jobs | Fixed 60 Hz simulation, action mapping, CPU jobs, serial fallback, worker ownership and [recorded frame profiling](docs/PROFILER.md). [Dispatch](docs/DISPATCH.md) compares local and parallel work. |
+| Worlds | [Frontier](docs/FRONTIER.md) generates terrain from a seed with bounded residency. [World partition](docs/PARTITION.md) separates active, preloaded and retained cells. Patrols can resume from elapsed ticks after eviction. |
+| NPCs | [Spatial queries](docs/SPATIAL.md), [NavMesh and A*](docs/NAVIGATION.md), [3D walkable faces](docs/WALKMESH.md), [local avoidance](docs/AVOIDANCE.md) and [simulation LOD](docs/SIMLOD.md). Hidden actors in [Patrol](docs/PATROL.md) keep moving when their draws are culled. |
+| Physics | Ocean sampling, sand deformation, [rigid bodies and contacts](docs/SYMPLECT.md), [hair strands](docs/STRANDS.md) and [spring motion](docs/WOBBLE.md). |
+| Materials and lighting | [PBR materials](docs/GAME-SDK.md#pbr-materials), [moving lights and analytic shadows](docs/LIGHTING.md), [streaming virtual textures and UDIM](docs/BLOOD-SVT.md) with tile feedback and fallback. |
+| Geometry and visibility | [Hierarchical terrain](docs/ATLAS.md), [mesh simplification](docs/LOD-COOK.md), [paged indices](docs/MESH-PAGES.md), frustum tests, [CPU depth culling](docs/HIZ.md) and optional [GPU depth and indirect draws](docs/MULTI-HIZ.md). |
+| Art and animation | [OBJ import](docs/MESH-ASSETS.md), [Bloodlathe skinned GLB workflow](docs/LATHE-AGENT.md) and [searchable effects](docs/EFFECTS.md) for materials, combat, magic and environments. |
+| Audio | Generated stereo sound, gain, panning and a shared [Blood mixer and host contract](docs/BLOOD.md) on both targets. |
 
-- Left/right or A/D rotates the observatory. Click a portal or thumbnail to select, click again or press Enter to play. **All games** launches directly.
-- In a world, follow the HUD. Use a keyboard and mouse. Click the canvas to capture mouse look in supporting games. Esc releases the pointer; P pauses. The pause menu provides restart and return to hub. Switching games starts a new session.
-- M toggles audio. A click/key unlocks Web Audio. Optional spoken lines use an installed local English Web Speech voice; no downloaded narration. When speech is unavailable, use visual prompts.
-- Backquote opens the developer inspector. Its free camera suspends simulation: drag to look, WASD to move, Q/E to descend or ascend, Shift for speed. Uncheck it to resume. Pipeline selection affects rendering, not the underlying simulation. The weather slider grades atmospheric haze; game-specific weather may also run.
-- URL options: `?game=dune`, `?hud=0`, `?cam=hero`, `?qa` (exposes `window.roina` for local tests). No telemetry.
+## Give an agent a task
 
-## Quick-start guide
+> Read AGENTS.md and docs/AGENT-GAME.md. Run blood guide. Create a new game from Relay. Give the player a 12-tick boost after a gate. Test the start and end ticks, keep the example intact, build native and HTML, and report which packages you ran.
 
-| Portal | Start here |
-|---|---|
-| Dune Pilgrimage | Q faces a glyph. Shift surfs, Space flies. E chimes; repeat the song at the gate. |
-| Relic of the Sunken Temple | Light both braziers with E, then climb with Space. J opens your journal. F attacks, Q swaps. |
-| Cyber Breach | Mouse or arrows to look. Click or Space to pulse. Q disrupts, E links the relay. |
-| Aether Lanes | Escort waves east. Click to move or focus. Q burst, X mend, E nova, R recall. |
-| Iron Dominion | Drag-select and right-click to command. Put a barracks near HQ with 1; recruit with 3–5. |
-| Crypt of Ash | Move into range for automatic strikes. Q sunburst, X frost, E dash, R flask, F temper. |
-| Skybound Clockwork | WASD, double jump or wall kick with Space, Shift dash. R returns to a checkpoint. |
-| Chronicles of Vael | Visit Elder Orrin. E talks, G opens roads, I inventory, J journal. |
-| Shattered Crown | Q locks on, J/K attack, Space rolls, F heals. Watch for recovery windows. |
-| Horizon Wilds | Q faces the next echo. F gathers materials, C crafts, E binds. Hold Space to glide. |
-| Deep Core 2.5D | E chops or awakens. F mines; use S to dig down. R lifts, G opens crafting. |
-| BlockCraft Infinite | Click or F to mine, right-click or Q to build, C crafts. E raises a ward; R defends. |
-| Zero Hour Extraction | E searches and collects. I opens your pack, H heals, B shows routes. Beat the clock. |
-| Nordic Flight | Space starts, W tucks. Tap Space near the lip, use W/S to trim and A/D to balance, Space to land. |
-| Arcana Duel | Choose a card with 1–7, then a column with ASDFG. Space resolves the clash. |
-| Gridopolis Sim | Drag roads. Connect farms, mills and markets. Q/E orbit, wheel zoom, Space changes speed. |
-| Apex Striker | Skate with WASD. Space shoots, Z powers up, Shift tackles, E passes, Q switches. |
-| The Hollow Signal | Listen for movement. F toggles light, C creeps, Q lures. Use E and the tape tones. |
-| Cretaceous & Dust | Q scans, E inspects. V switches to Outlaw Dust, where H rides and Q slows time. |
-| Tide Choir | A/D shift one lane; sing with Space on the gold rings. Rescue cranes and echo the lighthouse. |
+```sh
+./roina modules
+./roina examples ocean
+./roina effects --ready
+python3 tools/modules.py catalog
+python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
+```
 
-## Architecture
+`examples` returns JSON with source paths, selected modules, a template when available and build commands. [Headless calls](docs/BLOOD.md#call-a-module-from-an-agent) run individual Blood kernels without opening a game. Use them to check input ranges and behavior. Link the module in the game for live simulation. Read [AGENTS.md](AGENTS.md) before contributing.
 
-`CoreEngine` owns the timer, fixed-step accumulator, input inbox, audio and WebGL renderer. `BaseGame` owns a scene and camera for one session. Subclasses implement `setup`, `step` and `draw`; inherited lifecycle methods control initialization, fixed simulation, presentation, rendering and disposal. Each game is discovered from `src/games/<id>/index.js`. See [BaseGame](src/core/BaseGame.js) and the [Dune Pilgrimage simulation](src/games/dune/sim.js) for an example.
+## Targets and current limits
 
-Simulation is intended to be ported at the tick boundary. Keep game rules and RNG outside the scene graph. For a native port, replace state evolution first and feed the same input snapshots to JS and native code, then compare state assertions before replacing rendering. This project contains JavaScript, not a Rust toolchain or an existing WASM binary.
+| Target | How it runs |
+| --- | --- |
+| Native | Compiled Blood with a small SDL2 and OpenGL 3.3 host. Optional OpenGL 4.3 compute for supported mesh builds. |
+| HTML | Blood compiled to WebAssembly, with a JavaScript adapter for browser devices, workers and WebGL 2. Selected mesh builds also support [WebGPU](docs/WEBGPU.md). The gallery has no game logic. |
 
-`RenderPipeline` switches between ACES/PMREM, cel edges, low-resolution analog, toy glow and voxel color. Geometry-specific treatments (e.g. voxel batching) are authored at mesh creation, not automatic conversion of arbitrary worlds. `ProceduralFactory` provides terrain, texture and mesh utilities. Audio uses generated oscillators, noise, stereo pan, ambience and an adaptive pulse.
+GPU mesh selection is experimental. Quarry streams index pages over resident vertices. Its multi-surface depth test uses up to eight supplied opaque rectangles. World partition keeps edits in memory. The alpha has no Vulkan backend, frame generation or Steamworks integration. See [release coverage and limitations](docs/RELEASE.md) for device testing, download retention and package requirements.
 
-## Credits
+## Develop and release
 
-Original ROINA designs. Destination art and mountain backdrop generated with GPT Image, cropped locally as WebP. The portal preview paintings are intentionally illustrative, not gameplay screenshots. No third-party game assets. The observatory reference photos were used for visual comparison only; see `refs/CREDITS.md`. Three.js (MIT), Barlow Condensed and IBM Plex Mono (SIL OFL) notices are included in the HTML. Source-only tooling: Vite, vite-plugin-singlefile, Playwright, Prettier and Sharp.
+- Use [develop](https://github.com/omaquu/roina/tree/develop) for new work. [main](https://github.com/omaquu/roina/tree/main) publishes the first alpha and its gallery. Read [the handoff](HANDOFF.md) and [architecture notes](docs/GEN2.md).
+- To rebuild the gallery, install the Blood toolchain and Node 24, then run `npm ci`, `npx playwright install chromium` and `npm run verify`. The gallery build compiles the reviewed [catalog](hub/catalog.json), captures previews and tests the resulting site. A game built with the SDK runs independently of the gallery.
+- The previous Three.js games and Atelier are available in [Git history](https://github.com/omaquu/roina/tree/048c0b82af4dd9609f0b84a7a84786e8e5258c32). The reusable portable Blood kernels remain in [engine](engine/). See [package notices](native/notices/) and the [Blood license](engine/voxel/LICENSE-Blood).

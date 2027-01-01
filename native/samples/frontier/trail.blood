@@ -1,0 +1,109 @@
+namespace roina
+
+// Fixed-step simulation. Neither travel nor pickups depend on the order in
+// which streamed geometry arrives. The portal demonstrates full-width keys.
+@repr(C)
+pub struct Scene {
+    camps: Outposts = Outposts {}
+    terrain: Region = Region {}
+    field: population.Field = population.Field {}
+    player: world.Position = world.Position {key:world.Key {x:0,z:0},x_mm:16000,z_mm:16000}
+    tick: u32 = 0
+    away: i32 = 0
+    warp_down: i32 = 0
+    full: i32 = 0
+    moving: i32 = 0
+    yaw: f64 = 2.75
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+    floor_revision: i32 = 0
+    floor_mask: i32 = -1
+}
+
+priv fn safe_move(p:world.Position,dx:i32,dz:i32) -> world.Position {
+    let next = world.translate(p,dx,dz) ?? p
+    if !region_valid(next.key) { return p }
+    next
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    s.tick = s.tick.wrapping_add(1)
+    let jump = keys[5] != 0 && keys[6] != 0
+    s.moving = 0
+    if jump && s.warp_down==0 {
+        s.away = 1-s.away
+        s.player = if s.away!=0 {
+            world.Position {key:world.Key {x:9007199254740993,z:-9007199254740995},x_mm:50,z_mm:50}
+        } else { world.Position {key:world.Key {x:0,z:0},x_mm:16000,z_mm:16000} }
+    } else if !jump {
+        let dx = keys[6]-keys[5]
+        let dz = keys[4]-keys[3]
+        if dx!=0 || dz!=0 {
+            let step = if dx!=0 && dz!=0 { 354i32 } else { 500i32 }
+            s.player = safe_move(s.player,dx*step,dz*step)
+            s.yaw = std.f64.atan2(dx.to_f64(),-dz.to_f64())
+            s.moving = 1
+        }
+    }
+    s.warp_down = if jump { 1 } else { 0 }
+    if population.sync(mut s.field,WORLD_SEED,s.player.key,s.tick) {
+        let id = population.collect(mut s.field,s.player.x_mm.to_f64()*0.001,s.player.z_mm.to_f64()*0.001,2.2)
+        if id== -2 { s.full = 1 }
+    }
+    outpost_tick(mut s)
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    population.digest(s.field).to_f64()*1024.0+s.field.saved.to_f64()
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    // A fresh run must not inherit occupants or a blocked light from the
+    // preceding scene. Exercise both limits in the packaged self-test.
+    spatial.procession(mut s.field.grid,0)
+    if s.field.grid.count!=4096 { return false }
+    s = Scene {}
+    let rig = LightRig {}
+    if !rig.point([0.0,2.0,0.0],[1.0,0.4,0.11],15.0,6.6,0.21) ||
+        rig.visibility(0,[0.0,0.0,0.0],[0.0,1.0,0.0])!=1.0 ||
+        !rig.box([0.0,1.0,0.0],[0.5,0.25,0.5]) ||
+        rig.visibility(0,[0.0,0.0,0.0],[0.0,1.0,0.0])!=0.0 ||
+        lighting.probe(0.0,0.0,-2.0,0.21,-1.0,0.91,0.0)[0]!=0.0 { return false }
+    let keys:[i32;11] = [0;11]
+    game_tick(mut s,keys)
+    let saved = s.field.saved
+    if saved!=1 { return false }
+    keys[5] = 1
+    keys[6] = 1
+    game_tick(mut s,keys)
+    game_tick(mut s,keys)
+    if s.player.key.x!=9007199254740993 { return false }
+    keys[6] = 0
+    keys[3] = 1
+    game_tick(mut s,keys)
+    if s.player.key.z!= -9007199254740996 || s.player.x_mm!=31696 { return false }
+    keys[3] = 0
+    keys[6] = 1
+    game_tick(mut s,keys)
+    // The return tick can pick up a second, seed-dependent neighbour.
+    s.player.key.x==0 && s.player.key.z==0 && s.field.saved>=saved &&
+        !spatial.contains(s.field.grid,5) && s.field.grid.count>=142 && s.field.grid.count<=143
+}
+
+test "player edits survive a warp and even held portal keys trigger once" {
+    assert game_test()
+    let p = world.Position {key:world.Key {x:72057594037927934,z:0},x_mm:31999}
+    assert safe_move(p,1,0).x_mm==31999
+}
+
+@export("roina_stream_job")
+pub fn frontier_worker(id:i32,data:[i32]) -> i32 needs { Host } {
+    region_result(id,data,frontier_land)
+}
+
+@export("roina_live_job")
+pub fn frontier_web_worker(id:i32,data:[i32]) -> i32 needs { Host } {
+    region_result(id,data,frontier_land)
+}

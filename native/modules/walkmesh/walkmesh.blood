@@ -1,0 +1,266 @@
+namespace walkmesh
+
+// One Y-up region. XYZ and distances use integer millimetres. Keep all
+// positions local so signed 64-bit barycentric products stay in range.
+@repr(C)
+pub struct Surface {
+    mesh:navmesh.Mesh = navmesh.Mesh {}
+    elevations:[[i32;3];64] = [[0;3];64]
+    skipped_seams:u64 = 0
+    source:[u64;64] = [0;64]
+    crossing_y:[i32;192] = [0;192]
+}
+
+@repr(C)
+pub struct Path {
+    points:[[i32;3];65] = [[0;3];65]
+    cells:[[[i32;2];3];64] = [[[0;2];3];64]
+    duration:[u64;64] = [0;64]
+    count:u64 = 0
+    ticks:u64 = 0
+    cost:i64 = 0
+    expanded:u64 = 0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Pose {
+    valid:bool = false
+    arrived:bool = false
+    pos:[i32;3] = [0;3]
+}
+
+priv fn local(p:[i32;3]) -> bool {
+    for value in p { if value< -500000 || value>500000 { return false } }
+    true
+}
+
+priv fn xz(p:[i32;3]) -> [i32;2] { [p[0],p[2]] }
+
+priv fn cross(a:[i32;2],b:[i32;2],p:[i32;2]) -> i64 {
+    (b[0]-a[0]).to_i64()*(p[1]-a[1]).to_i64()-(b[1]-a[1]).to_i64()*(p[0]-a[0]).to_i64()
+}
+
+// A scaled normal component is at most 8e15. Compare its square as
+// two base-1e18 words. Splitting at 1e9 keeps every product in i64
+// and includes exact slope ties on all platforms.
+priv fn square(component:i64) -> [i64;2] {
+    let n = std.num.max(component,-component)
+    let base = 1000000000i64
+    let a = n/base
+    let b = n%base
+    let middle = 2*a*b+b*b/base
+    [a*a+middle/base,(middle%base)*base+b*b%base]
+}
+
+priv fn walkable(a:[i32;3],b:[i32;3],c:[i32;3],grade:i32) -> bool {
+    let ny = cross(xz(a),xz(c),xz(b))
+    if ny<=0 { return false }
+    let nx = cross([a[1],a[2]],[b[1],b[2]],[c[1],c[2]])
+    let nz = cross([a[0],a[1]],[b[0],b[1]],[c[0],c[1]])
+    let x = square(nx*1000)
+    let z = square(nz*1000)
+    let limit = square(ny*grade.to_i64())
+    let low = x[1]+z[1]
+    let base = 1000000000000000000i64
+    let high = x[0]+z[0]+low/base
+    high<limit[0] || (high==limit[0] && low%base<=limit[1])
+}
+
+priv fn length(a:[i32;3],b:[i32;3]) -> i64 {
+    let n = 0i64
+    for i in 0u64..3 {
+        let d = a[i].to_i64()-b[i].to_i64()
+        n += std.num.max(d,-d)
+    }
+    n
+}
+
+priv fn centre(s:Surface,id:u64) -> [i32;3] {
+    let p = s.mesh.centres[id]
+    let y = s.elevations[id]
+    [p[0],(y[0]+y[1]+y[2])/3,p[1]]
+}
+
+priv fn vertex(s:Surface,id:u64,j:u64) -> [i32;3] {
+    let p = s.mesh.faces[id].corners[j]
+    [p[0],s.elevations[id][j],p[1]]
+}
+
+// Match positions across UV/normal seams, never just the projected edge.
+// Opposite winding is mandatory. A repeated half-edge is non-manifold.
+priv fn connect(mut s:Surface,id:u64) -> bool {
+    for i in 0u64..3 {
+        let a = vertex(s,id,i)
+        let b = vertex(s,id,(i+1)%3)
+        for previous in 0u64..id {
+            for j in 0u64..3 {
+                let p = vertex(s,previous,j)
+                let q = vertex(s,previous,(j+1)%3)
+                if a==p && b==q { return false }
+                if a!=q || b!=p { continue }
+                // Stay exactly on the projected edge, including odd lengths.
+                let dx = b[0]-a[0]
+                let dz = b[2]-a[2]
+                let g = std.num.max(dx,-dx)
+                let h = std.num.max(dz,-dz)
+                while h!=0 {
+                    let r = g%h
+                    g = h
+                    h = r
+                }
+                if g<2 {
+                    s.skipped_seams += 1
+                    continue
+                }
+                let half = g/2
+                let y = (a[1].to_i64()*(g-half).to_i64()+b[1].to_i64()*half.to_i64())/g.to_i64()
+                let mid = [a[0]+dx/g*half,y.to_i32(),a[2]+dz/g*half]
+                let k = s.mesh.links
+                let cost = length(centre(s,previous),mid)+length(centre(s,id),mid)
+                s.mesh.portals[k] = navmesh.Portal {a:previous,b:id,midpoint:xz(mid),cost:cost,
+                    width_squared:dx.to_i64()*dx.to_i64()+dz.to_i64()*dz.to_i64()}
+                s.crossing_y[k] = mid[1]
+                s.mesh.links += 1
+            }
+        }
+    }
+    true
+}
+
+// Feed indexed collision or draw triangles directly. Positive normal Y
+// points up. Negative winding, vertical walls and steep slopes are skipped.
+// Bad indices, bounds or capacity reject the entire region.
+pub fn bake(vertices:[[i32;3]],indices:[u32],max_grade:i32) -> Surface {
+    if max_grade<0 || max_grade>4000 || indices.len()%3!=0 || indices.len()>49152 { return Surface {} }
+    let s = Surface {}
+    for t in 0u64..indices.len()/3 {
+        let i = indices[t*3].to_u64()
+        let j = indices[t*3+1].to_u64()
+        let k = indices[t*3+2].to_u64()
+        if i>=vertices.len() || j>=vertices.len() || k>=vertices.len() { return Surface {} }
+        let a = vertices[i]
+        let b = vertices[j]
+        let c = vertices[k]
+        if !local(a) || !local(b) || !local(c) { return Surface {} }
+        if !walkable(a,b,c,max_grade) { continue }
+        let id = s.mesh.count
+        if id==64 { return Surface {} }
+        // Reverse the projected winding for the planar graph convention.
+        s.mesh.faces[id] = navmesh.triangle(xz(a),xz(c),xz(b))
+        s.mesh.centres[id] = [(a[0]+b[0]+c[0])/3,(a[2]+b[2]+c[2])/3]
+        s.elevations[id] = [a[1],c[1],b[1]]
+        s.source[id] = t
+        if !connect(mut s,id) { return Surface {} }
+        s.mesh.count += 1
+    }
+    s
+}
+
+@derive(Copy)
+pub struct Hit {
+    face:i32 = -1
+    y:i32 = 0
+}
+
+// Project onto the nearest open surface within snap_mm vertically.
+// Identical heights on a seam use the first face. Equidistant floors
+// at different heights are ambiguous, so do not select either one.
+pub fn locate(s:Surface,pos:[i32;3],snap_mm:i32) -> Hit {
+    if !local(pos) || snap_mm<0 { return Hit {} }
+    let best = Hit {}
+    let distance = std.i32.MAX
+    let p = xz(pos)
+    for i in 0u64..s.mesh.count {
+        if s.mesh.blocked[i] { continue }
+        let c = s.mesh.faces[i].corners
+        let a = cross(c[1],c[2],p)
+        let b = cross(c[2],c[0],p)
+        let d = cross(c[0],c[1],p)
+        if a<0 || b<0 || d<0 { continue }
+        let y = s.elevations[i]
+        let height = ((a*y[0].to_i64()+b*y[1].to_i64()+d*y[2].to_i64())/(a+b+d)).to_i32()
+        let delta = std.num.max(height-pos[1],pos[1]-height)
+        if delta>snap_mm || delta>distance { continue }
+        if delta==distance {
+            if height!=best.y { best.face = -1 }
+            continue
+        }
+        distance = delta
+        best = Hit {face:i.to_i32(),y:height}
+    }
+    best
+}
+
+priv fn append(mut path:Path,p:[i32;3],speed:i32,cell:navmesh.Face) {
+    if path.count>0 {
+        let j = path.count-1
+        let d = length(path.points[j],p)
+        if d==0 { return }
+        let time = (1+(d-1)/speed.to_i64()).to_u64()
+        path.cells[j] = [cell.corners[0],cell.corners[1],cell.corners[2]]
+        path.duration[j] = time
+        path.ticks += time
+    }
+    path.points[path.count] = p
+    path.count += 1
+}
+
+pub fn find(s:Surface,start:[i32;3],goal:[i32;3],snap_mm:i32,min_width:i32,speed:i32) -> Path {
+    if speed<=0 { return Path {} }
+    let a = locate(s,start,snap_mm)
+    let b = locate(s,goal,snap_mm)
+    if a.face<0 || b.face<0 { return Path {} }
+    let route = navmesh.search(s.mesh,a.face.to_u64(),b.face.to_u64(),min_width)
+    let path = Path {cost:route.cost,expanded:route.expanded}
+    if !route.found { return path }
+    let face = a.face.to_u64()
+    append(mut path,[start[0],a.y,start[2]],speed,s.mesh.faces[face])
+    let n = route.count
+    while n>0 {
+        n -= 1
+        let k = route.reverse[n]
+        let portal = s.mesh.portals[k]
+        let p = portal.midpoint
+        append(mut path,[p[0],s.crossing_y[k],p[1]],speed,s.mesh.faces[face])
+        face = if face==portal.a { portal.b } else { portal.a }
+    }
+    append(mut path,[goal[0],b.y,goal[2]],speed,s.mesh.faces[face])
+    path
+}
+
+priv fn inside(c:[[i32;2];3],p:[i32;2]) -> bool {
+    cross(c[0],c[1],p)>=0 && cross(c[1],c[2],p)>=0 && cross(c[2],c[0],p)>=0
+}
+
+// Independent XYZ truncation can put a boundary sample just outside the
+// triangle. Test adjacent lattice points in this leg's own cell only.
+// A sub-millimetre sliver may have no representable position nearby.
+priv fn sample(c:[[i32;2];3],pos:[i32;3]) -> Pose {
+    if inside(c,xz(pos)) { return Pose {valid:true,pos:pos} }
+    for offset in [[1i32,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]] {
+        let p = [pos[0]+offset[0],pos[1],pos[2]+offset[1]]
+        if inside(c,xz(p)) { return Pose {valid:true,pos:p} }
+    }
+    Pose {}
+}
+
+// Random access by elapsed simulation time, independent of render or AI cadence.
+pub fn follow(path:Path,tick:u64) -> Pose {
+    if path.count==0 || path.count>65 { return Pose {} }
+    let t = tick
+    for j in 0u64..(path.count-1) {
+        let duration = path.duration[j]
+        if duration==0 || duration>3000000 { return Pose {} }
+        if t<duration {
+            let at = path.points[j]
+            for k in 0u64..3 {
+                let delta = path.points[j+1][k].to_i64()-at[k].to_i64()
+                at[k] = (at[k].to_i64()+delta*t.to_i64()/duration.to_i64()).to_i32()
+            }
+            return sample(path.cells[j],at)
+        }
+        t -= duration
+    }
+    Pose {valid:true,arrived:true,pos:path.points[path.count-1]}
+}

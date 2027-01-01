@@ -1,0 +1,32 @@
+namespace roina
+
+// JSON covers the exact integer range of binary64. Exercise an eviction
+// and return to the requested tick regardless of whether a pickup occurs.
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=8 || output.len()!=7 { return 0 }
+    for i in [0u64,1,2,3,7] {
+        if !(std.f64.abs(args[i])<=9007199254740991.0 && args[i]==std.f64.floor(args[i])) { return 0 }
+    }
+    for i in [0u64,3] { if args[i]<0.0 || args[i]>4294967295.0 { return 0 } }
+    for i in [4u64,5] { if !(args[i]>=-32.0 && args[i]<=64.0) { return 0 } }
+    if !(args[6]>=0.0 && args[6]<=96.0 && args[7]>=0.0 && args[7]<=1.0) { return 0 }
+    let seed = args[0].to_u64()
+    let key = world.Key {x:args[1].to_i64(),z:args[2].to_i64()}
+    let tick = args[3].to_u32()
+    let f = population.Field {}
+    if !population.sync(mut f,seed,key,tick) { return 0 }
+    let ids:[i32;1] = [0]
+    let q = spatial.radius(f.grid,args[4],args[5],args[6],mut ids[..0])
+    let picked = if args[7]==1.0 { population.collect(mut f,args[4],args[5],args[6]) } else { -1i32 }
+    let away = world.Key {x:key.x+3,z:key.z-3}
+    if !population.sync(mut f,seed,away,tick) || !population.sync(mut f,seed,key,tick) { return 0 }
+    output[0] = q.hits.to_f64()
+    output[1] = q.nearest_id.to_f64()
+    output[2] = q.distance
+    output[3] = picked.to_f64()
+    output[4] = f.grid.count.to_f64()
+    output[5] = f.saved.to_f64()
+    output[6] = population.digest(f).to_f64()
+    7
+}

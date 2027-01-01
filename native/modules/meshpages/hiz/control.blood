@@ -1,0 +1,14 @@
+namespace roina
+
+// The regular meshpages package has no hierarchy dependency.
+priv const PAGE_EXPERIMENT: bool = false
+priv const PAGE_HIZ: bool = false
+priv const PAGE_MANY: bool = false
+
+priv fn page_hiz(walls: [Cover], selection: [f64], model: [f32;16],
+        active: [i32], coarse: [i32], full: [i32], profile: i32) -> [u8;128] needs { Host } {
+    [0;128]
+}
+
+priv fn upload_depth_bank() -> bool { true }
+priv fn depth_packets(walls:[Cover],camera:[f64],selection:[f64],mut packet:[f32],mut accepted:[Cover]) -> u64 { 0 }

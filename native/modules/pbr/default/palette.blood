@@ -1,0 +1,36 @@
+namespace roina
+
+pub fn fragment_shader() -> str {
+    let source = pbr_inputs()
+    source.push(r#"vec3 surface(vec3 n, vec3 v, vec3 l, vec3 base, vec4 m) {
+"#)
+    source.push(pbr_lobe())
+    source.push(r#"    direct *= nl*max(sun.w,0.0)*warmth;
+
+    vec3 envF = f0 + (max(vec3(1.0-rough),f0)-f0)*fifth(1.0-nv);
+    vec3 indirect = (1.0-envF)*diffuse*atmosphere(n,l,1.0)
+                  + envF*atmosphere(reflect(-v,n),l,rough);
+    return direct + m.z*indirect + m.w*base;
+}
+
+"#)
+    source.push(pbr_display())
+    source.push(r#"void main() {
+    if (slot == -2) {
+        fragment = vec4(pigment,1.0);
+        return;
+    }
+    vec3 v = unitVector(eyeTime.xyz-world);
+    vec3 l = unitVector(sun.xyz);
+    vec3 color;
+    if (slot < 0) {
+        float disk = 1.0-smoothstep(0.018,0.021,length(-v-l));
+        color = atmosphere(-v,l,0.0) + disk*warmth*max(sun.w,0.0)*3.0;
+    } else {
+        color = surface(unitVector(axis),v,l,clamp(pigment,0.0,1.0),materials[slot]);
+    }
+    fragment = vec4(displayColor(color),1.0);
+}
+"#)
+    source
+}

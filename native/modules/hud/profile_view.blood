@@ -1,0 +1,74 @@
+namespace roina
+
+// Interactive runs use the reserved final slot. A replay deliberately omits
+// the panel so the measured workload matches the unprofiled recording.
+priv fn scope_mesh(p: Profiler, width: i32, height: i32) -> Vec<f32> {
+    let scale = if width >= 960 && height >= 1040 { 2 } else { 1 }
+    let h = Hud {
+        dx: 2.0f32*scale.to_f32()/width.to_f32()
+        dy: 2.0f32*scale.to_f32()/height.to_f32()
+        vertices: Vec.with_capacity<f32>(48000)
+    }
+    let x = width/scale - 173
+    // Keep room for the scene's top readings as the game HUD scales up.
+    let y = if height/scale >= 250 { std.num.max(64,height/scale*23/100) } else { 40 }
+    let ink = 0xe6fcf5u32
+    let mint = 0x5de9c3u32
+    let blue = 0x91bcd5u32
+    let amber = 0xffc971u32
+    h.rect(x,y,162,112,0x071626)
+    h.rect(x,y,3,112,mint)
+    h.label(x+10,y+8,1,"BLOOD / FRAME",ink)
+    let n = (p.frame-1).to_u64()
+    let latest = std.num.min(p.history[(n+47)%48],99999u64)
+    let t = std.num.min(p.tick_cost,99999u64)
+    let d = std.num.min(p.draw_cost,99999u64)
+    let gpu = std.num.min(p.gpu,99999i64)
+    let lanes = p.last_lanes
+    let jobs = p.last_jobs
+    h.label(x+105,y+8,1,"$latest US",mint)
+    h.rect(x+10,y+22,143,26,0x102d40)
+    h.rect(x+10,y+35,143,1,0x426674)
+    for i in 0u64..48 {
+        let v = p.history[(n+i)%48]
+        let bar = std.num.min(26,(v/1282).to_i32()+1)
+        h.rect(x+10+3*i.to_i32(),y+48-bar,2,bar,if v <= 16667 { mint } else { amber })
+    }
+    h.label(x+10,y+55,1,"TICK $t",ink)
+    h.label(x+85,y+55,1,"DRAW $d",ink)
+    let g = if p.gpu < 0 { "N/A" } else { "$gpu" }
+    h.label(x+10,y+68,1,"GPU  $g",blue)
+    h.label(x+85,y+68,1,"60 HZ LINE",blue)
+    h.rect(x+10,y+80,143,1,0x254058)
+    let source = if p.last_backend == 3 { "WEB" } else if p.last_backend == 4 { "ASYNC" }
+        else if p.last_backend == 2 { "POOL" }
+        else if p.last_backend == 1 { "SERIAL" } else { "NONE" }
+    let kb = p.last_bytes/1024
+    let lane_label = if lanes == 1 { "LANE" } else { "LANES" }
+    let job_label = if jobs == 1 { "JOB" } else { "JOBS" }
+    h.label(x+10,y+86,1,"LAST $source / $lanes $lane_label",mint)
+    h.label(x+10,y+99,1,"$jobs $job_label / $kb KIB",ink)
+    h.vertices
+}
+
+pub fn draw_profile(mut p: Profiler, width: i32, height: i32) -> bool needs { Host } {
+    if width < 360 || height < 200 { return true }
+    if p.panel_width != width || p.panel_height != height || p.frame % 12 == 2 {
+        if Host.mesh(255,scope_mesh(p,width,height)) != 1 { return false }
+        p.panel_width = width
+        p.panel_height = height
+    }
+    Host.draw(255,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}
+
+test "profile overlay fits compact and desktop views" {
+    let p = Profiler { frame: 51, last_jobs: 8, last_backend: 2, last_lanes: 4, last_bytes: 983040 }
+    for size in [(360i32,200i32),(480,270),(1280,720)] {
+        let m = scope_mesh(p,size.0,size.1)
+        assert m.len() > 0 && m.len() % 30 == 0
+        for i in 0u64..m.len()/10 {
+            assert std.f32.abs(m[i*10]) <= 1.0 && std.f32.abs(m[i*10+1]) <= 1.0
+        }
+    }
+}

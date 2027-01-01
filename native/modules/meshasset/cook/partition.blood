@@ -1,0 +1,226 @@
+namespace meshcook
+
+// Triangle IDs are zero-based. Each end is an exclusive triangle offset
+// into order. Consecutive xyzw records are local sphere centres and radii.
+pub struct Partition {
+    order: Vec<i32> = []
+    ends: Vec<i32> = []
+    spheres: Vec<f64> = []
+    boxes: Vec<f64> = []
+}
+
+// At each level take the widest centroid axis (X, then Y on ties).
+// Stable sorting preserves the inherited order of coincident centroids.
+// Split in proportion to the number of leaves to keep every leaf within
+// one triangle of the others. At most seven partition levels for 128 leaves.
+priv fn subdivide(mut ids: [i32], centres: [[f64;3]], ends: [i32], first: u64, last: u64) {
+    if last-first == 1 { return }
+    let low = centres[ids[0].to_u64()]
+    let high = low
+    for id in ids {
+        let c = centres[id.to_u64()]
+        for a in 0u64..3 {
+            low[a] = std.f64.min(low[a],c[a])
+            high[a] = std.f64.max(high[a],c[a])
+        }
+    }
+    let axis = 0u64
+    for a in 1u64..3 {
+        if high[a]-low[a] > high[axis]-low[axis] { axis = a }
+    }
+    if high[axis] > low[axis] {
+        ids.sort_by { left,right =>
+            let x = centres[left.to_u64()][axis]
+            let y = centres[right.to_u64()][axis]
+            if x < y { .Less } else if x > y { .Greater } else { .Equal }
+        }
+    }
+    let mid = (first+last)/2
+    let start = if first == 0 { 0 } else { ends[first-1] }
+    let split = (ends[mid-1]-start).to_u64()
+    let count = ids.len()
+    subdivide(mut ids[0..split],centres,ends,first,mid)
+    subdivide(mut ids[split..count],centres,ends,mid,last)
+}
+
+// Bound the actual corners, including faces that cross a split plane.
+priv fn enclose(data: [f32], ids: [i32], mut spheres: Vec<f64>) -> [f64;6] {
+    let low: [f64;3] = [100000.0;3]
+    let high: [f64;3] = [-100000.0;3]
+    for id in ids {
+        for j in 0u64..3 {
+            let at = id.to_u64()*30+j*10
+            for a in 0u64..3 {
+                let v = data[at+a].to_f64()
+                low[a] = std.f64.min(low[a],v)
+                high[a] = std.f64.max(high[a],v)
+            }
+        }
+    }
+    let centre: [f64;3] = [0.0;3]
+    for a in 0u64..3 {
+        centre[a] = (low[a]+high[a])*0.5
+        spheres.push(centre[a])
+    }
+    let far = 0.0f64
+    for id in ids {
+        for j in 0u64..3 {
+            let at = id.to_u64()*30+j*10
+            let d2 = 0.0f64
+            for a in 0u64..3 {
+                let delta = data[at+a].to_f64()-centre[a]
+                d2 += delta*delta
+            }
+            far = std.f64.max(far,d2)
+        }
+    }
+    // Round outwards by a small relative margin and a floor in metres.
+    spheres.push(std.f64.sqrt(far)*(1.0+1e-12)+1e-12)
+    [low[0],low[1],low[2],high[0],high[1],high[2]]
+}
+
+// Ten f32 words per vertex. Validate all attributes before sorting.
+// Return an empty result if any limit would require dropping a triangle.
+pub fn partition(data: [f32], limit: i32) -> Partition {
+    if data.len() == 0 || data.len()%30 != 0 || data.len() > 16384*30 ||
+        limit < 1 || limit > 256 { return Partition {} }
+    let n = data.len()/30
+    let leaves = (n+limit.to_u64()-1)/limit.to_u64()
+    if leaves > 128 { return Partition {} }
+    let centres = Vec.with_capacity<[f64;3]>(n)
+    let out = Partition {
+        order:Vec.with_capacity<i32>(n), ends:Vec.with_capacity<i32>(leaves),
+        spheres:Vec.with_capacity<f64>(leaves*4), boxes:Vec.with_capacity<f64>(leaves*6)
+    }
+    for i in 0u64..n {
+        let c: [f64;3] = [0.0;3]
+        for j in 0u64..3 {
+            for a in 0u64..10 {
+                let v = data[30*i+10*j+a]
+                if !std.f32.is_finite(v) { return Partition {} }
+                if a < 3 {
+                    if std.f32.abs(v) > 100000.0 { return Partition {} }
+                    // Three times the centroid retains the same order.
+                    c[a] += v.to_f64()
+                }
+            }
+        }
+        centres.push(c)
+        out.order.push(i.to_i32())
+    }
+    for i in 0u64..leaves { out.ends.push(((i+1)*n/leaves).to_i32()) }
+    subdivide(mut out.order,centres,out.ends,0,leaves)
+    let start = 0u64
+    for end in out.ends {
+        let box = enclose(data,out.order.view_of()[start..end.to_u64()],mut out.spheres)
+        for v in box { out.boxes.push(v) }
+        start = end.to_u64()
+    }
+    move out
+}
+
+priv fn triangle_strip(n: u64) -> Vec<f32> {
+    let v = Vec.filled<f32>(30*n,0.0)
+    for i in 0u64..n {
+        let start = 30*i
+        v[start+10] = 1.0
+        v[start+21] = 1.0
+        for j in 0u64..3 { v[start+10*j+5] = 1.0 }
+    }
+    move v
+}
+
+test "scrambled faces separate along the widest centroid axis" {
+    let data = triangle_strip(6)
+    let z: [f32;6] = [50.0,-52.0,51.0,-50.0,-51.0,52.0]
+    for i in 0u64..6 {
+        for j in 0u64..3 { data[30*i+10*j+2] = z[i] }
+    }
+    let cut = partition(data,3)
+    assert cut.ends.len() == 2 && cut.ends[0] == 3 && cut.ends[1] == 6
+    let ids: [i32;6] = [1,4,3,0,2,5]
+    for i in 0u64..6 { assert cut.order[i] == ids[i] }
+    assert cut.spheres[2] == -51.0 && cut.spheres[6] == 51.0
+    assert cut.spheres[3] < 1.23 && cut.spheres[7] < 1.23
+}
+
+test "identical centroids keep source order at the triangle and cluster caps" {
+    let data = triangle_strip(16384)
+    let cut = partition(data,128)
+    assert cut.order.len() == 16384 && cut.ends.len() == 128 && cut.spheres.len() == 512
+    for i in 0u64..16384 { assert cut.order[i] == i.to_i32() }
+    for i in 0u64..128 { assert cut.ends[i] == (128*(i+1)).to_i32() }
+    assert partition(data,127).order.is_empty()
+    // Also cover the large-buffer sort path with 16,384 distinct keys.
+    // Multiplication by this odd number permutes every 14-bit integer.
+    for i in 0u64..16384 {
+        data[i*30+2] = ((i*71)%16384).to_f32()
+    }
+    let dense = partition(data,256)
+    assert dense.ends.len() == 64
+    for i in 0u64..16384 { assert (dense.order[i].to_u64()*71)%16384 == i }
+    assert partition(triangle_strip(16385),256).order.is_empty()
+}
+
+test "invalid limits, truncated vertices and nonfinite attributes leave no partial clusters" {
+    let data = triangle_strip(2)
+    assert partition([],1).order.is_empty()
+    assert partition(data,0).order.is_empty()
+    assert partition(data,-1).ends.is_empty()
+    assert partition(data,257).spheres.is_empty()
+    assert partition(data.view_of()[0..59],1).order.is_empty()
+    data[52] = 100000.0
+    assert partition(data,1).ends.len() == 2
+    data[52] = -100001.0
+    assert partition(data,1).order.is_empty()
+    data[52] = 0.0
+    data[59] = std.f32.NAN
+    assert partition(data,1).order.is_empty()
+    data[59] = std.f32.INFINITY
+    assert partition(data,1).order.is_empty()
+}
+
+test "balanced clusters enclose every triangle exactly once under varying limits" (seed: u64) {
+    let n = 1+seed.wrapping_mul(151)%307
+    let limit = 3+((seed.wrapping_mul(29))%61).to_i32()
+    let data = triangle_strip(n)
+    let x = seed
+    for i in 0u64..n*3 {
+        for j in 0u64..3 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1)
+            data[10*i+j] = ((x>>32)%200001).to_f32()-100000.0
+        }
+    }
+    let cut = partition(data,limit)
+    let size = limit.to_u64()
+    let groups = (n+size-1)/size
+    assert cut.ends.len() == groups && cut.spheres.len() == groups*4
+    assert cut.order.len() == n && cut.boxes.len() == 6*groups
+    let seen = Vec.filled<bool>(n,false)
+    let start = 0u64
+    for g in 0u64..groups {
+        let end = cut.ends[g].to_u64()
+        assert end > start && end-start <= size && end <= n
+        assert end-start >= n/groups && end-start <= n/groups+1
+        let radius = cut.spheres[4*g+3]
+        assert radius >= 0.0 && radius < 200000.0
+        for i in start..end {
+            let face = cut.order[i].to_u64()
+            assert face < n && !seen[face]
+            seen[face] = true
+            for j in 0u64..3 {
+                let d2 = 0.0f64
+                for axis in 0u64..3 {
+                    let v = data[30*face+10*j+axis].to_f64()
+                    assert v>=cut.boxes[6*g+axis] && v<=cut.boxes[6*g+3+axis]
+                    let delta = v-cut.spheres[4*g+axis]
+                    d2 += delta*delta
+                }
+                assert d2 <= radius*radius
+            }
+        }
+        start = end
+    }
+    assert start == n
+    for found in seen { assert found }
+}

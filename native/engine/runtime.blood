@@ -1,0 +1,230 @@
+namespace roina
+
+// The two targets own identical instance data. No process-global game state.
+// A sample supplies a flat Scene and five hooks, checked together at build time.
+@repr(C)
+pub struct Runtime {
+    scene: Scene = Scene {}
+    profile: Profiler = Profiler {}
+    bindings: Bindings = Bindings {}
+    pending: [i32;4] = [0;4]
+    pool_width: i32 = 1
+    ticks: u64 = 0
+    previous: i32 = 0
+    paused: i32 = 0
+    view: i32 = 0
+    lag: f64 = 0.0
+}
+
+// Edges and presentation are processed once per frame. Use a fixed 60 Hz
+// simulation with bounded catch-up so restoring a window cannot fast-forward.
+priv fn advance(mut app: Runtime, keys: [i32;10], elapsed: f64) {
+    let discard: Vec<f32> = []
+    simulate(mut app,keys,elapsed,mut discard)
+}
+
+priv fn simulate(mut app: Runtime, keys: [i32;10], elapsed: f64, mut pcm: Vec<f32>) {
+    let held = keys[7] + keys[8]*2 + keys[9]*4
+    let edge = held & ~app.previous
+    app.previous = held
+    if (edge & 2) != 0 {
+        app.scene = Scene {}
+        app.pending = [0;4]
+        app.paused = 0
+        app.ticks = 0
+        app.view = 0
+        app.lag = 0.0
+        return
+    }
+    if (edge & 1) != 0 { app.paused = 1 - app.paused }
+    if (edge & 4) != 0 { app.view = (app.view + 1) % 3 }
+    if app.paused != 0 || !std.f64.is_finite(elapsed) {
+        app.pending = [0;4]
+        return
+    }
+    // Append the resolved view for the current tick, including every catch-up
+    // step. The first ten words keep the established action layout.
+    let actions: [i32;11] = [0;11]
+    for i in 0u64..10 { actions[i] = keys[i] }
+    actions[10] = app.view
+    for i in 0u64..4 {
+        app.pending[i] |= keys[i+3]
+        actions[i+3] = app.pending[i]
+    }
+    app.lag += std.f64.clamp(elapsed, 0.0, 0.25)
+    for _ in 0..15 {
+        if app.lag + 0.000000001 < 1.0 / 60.0 { break }
+        app.lag -= 1.0 / 60.0
+        game_tick(mut app.scene, actions)
+        sound_tick(mut app.scene,mut pcm)
+        for i in 0u64..4 { actions[i+3] = keys[i+3] }
+        app.pending = [0;4]
+        app.ticks += 1
+    }
+}
+
+@export("roina_size")
+pub fn state_size() -> u32 { std.mem.size_of<Runtime>().to_u32() }
+
+@export("roina_metric")
+pub fn metric(app: Runtime) -> f64 { game_metric(app.scene) }
+
+@export("roina_pool_width")
+pub fn pool_width(app: Runtime) -> i32 { app.pool_width }
+
+@export("roina_bind")
+pub fn change_binding(mut app: Runtime, action: i32, letter: i32) -> i32 {
+    if rebind(mut app.bindings,action,letter) { 1 } else { 0 }
+}
+
+@export("roina_start")
+pub fn start(mut app: Runtime) -> i32 {
+    provide { Host, std.tasks.PoolTasks } { startup(mut app,0,0.0) }
+}
+
+// Flag 1 enables timing, 2 replaces live controls with the same input tape
+// on every host. The original start ABI stays uninstrumented.
+@export("roina_launch")
+pub fn launch(mut app: Runtime, flags: i32, prepare: f64) -> i32 {
+    if flags < 0 || flags > 3 || !(prepare >= 0.0 && prepare < 86400.0) { return 0 }
+    provide { Host, std.tasks.PoolTasks } { startup(mut app,flags,prepare) }
+}
+
+priv fn startup(mut app: Runtime, flags: i32, prepare: f64) -> i32 needs { Host, std.tasks.Tasks } {
+    app = Runtime { pool_width: std.tasks.Tasks.width().to_i32() }
+    app.profile.enabled = flags & 1
+    app.profile.replay = (flags >> 1) & 1
+    let sample = Sample { start: clock_if(app.profile.enabled), prepare: prepare }
+    let factor = 1 + app.profile.replay
+    if Host.open(1280/factor,720/factor,vertex_shader(),fragment_shader()) != 1 { return 0 }
+    if app.profile.enabled != 0 { Host.profile_begin(0) }
+    let work = Work { enabled: app.profile.enabled }
+    if !profiled_setup(mut work) {
+        Host.close()
+        return 0
+    }
+    finish_sample(mut app.profile,sample,work,app.pool_width)
+    1
+}
+
+@export("roina_step")
+pub fn step(mut app: Runtime, dt: f64, snapshot: i32) -> i32 {
+    provide { Host, std.tasks.PoolTasks } { draw_frame(mut app,dt,snapshot) }
+}
+
+priv fn draw_frame(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host, std.tasks.Tasks } {
+    let enabled = app.profile.enabled
+    let sample = Sample { start: clock_if(enabled), interval: dt }
+    let raw: [i32;16] = [0;16]
+    Host.input(mut raw)
+    let keys = controls(app.bindings,raw)
+    if keys[2] != 0 {
+        flush_profile(mut app.profile)
+        return 1
+    }
+    if keys[0] <= 0 || keys[1] <= 0 { return if snapshot != 0 { -1 } else { 0 } }
+    if enabled != 0 || app.profile.replay != 0 { app.profile.frame += 1 }
+    if enabled != 0 { Host.profile_begin(app.profile.frame) }
+    let elapsed = dt
+    if app.profile.replay != 0 {
+        recorded_input(app.profile.frame,mut keys)
+        elapsed = 1.0/60.0
+    }
+    let reset = keys[8] != 0 && (app.previous & 2) == 0
+    if reset { Host.live_cancel() }
+    let clear = reset ||
+        (keys[7] != 0 && (app.previous & 1) == 0 && app.paused == 0)
+    let pcm: Vec<f32> = []
+    let previous = app.ticks
+    let tick_start = clock_if(enabled)
+    simulate(mut app,keys,elapsed,mut pcm)
+    sample.tick_time = clock_if(enabled)-tick_start
+    sample.ticks = app.ticks
+    sample.steps = if reset { 0u64 } else { app.ticks-previous }
+    sound_submit(mut app.scene,pcm,clear)
+    let work = Work { enabled: enabled }
+    let draw_start = clock_if(enabled)
+    if !profiled_draw(mut app.scene,keys[0],keys[1],app.paused,app.view,mut work) { return -1 }
+    if enabled != 0 && app.profile.replay == 0 {
+        if !draw_profile(mut app.profile,keys[0],keys[1]) { return -1 }
+    }
+    if snapshot != 0 && Host.capture() != 1 { return -1 }
+    let submitted = clock_if(enabled)
+    sample.draw_time = submitted - draw_start
+    Host.present()
+    if enabled != 0 {
+        sample.present = Host.now()-submitted
+        finish_sample(mut app.profile,sample,work,std.tasks.Tasks.width().to_i32())
+    }
+    if app.profile.replay != 0 && app.profile.frame == 96 {
+        flush_profile(mut app.profile)
+        let result = "{\"type\":\"result\",\"ticks\":${app.ticks},\"metric\":${game_metric(app.scene)},\"paused\":${app.paused},\"view\":${app.view}"
+        if work.stream.revision > 0 {
+            result.push(",\"terrain_digest\":${work.stream.digest},\"terrain_missing\":${work.stream.missing}")
+        }
+        result.push("}")
+        Host.trace(result)
+        return 2
+    }
+    0
+}
+
+@export("roina_finish")
+pub fn finish(mut app: Runtime) needs { Host } {
+    flush_profile(mut app.profile)
+}
+
+@export("roina_stop")
+pub fn stop() needs { Host } { Host.close() }
+
+@export("roina_test")
+pub fn run_test() -> i32 {
+    provide { std.tasks.PoolTasks } { if game_test() { 1 } else { 0 } }
+}
+
+test "key edges do not repeat and restart resets even when paused" {
+    let game = Runtime {}
+    let keys: [i32;10] = [0;10]
+    keys[3] = 1
+    advance(mut game,keys,1.0)
+    assert game.ticks == 15
+    keys[7] = 1
+    for _ in 0..5 { advance(mut game, keys, 0.1) }
+    assert game.paused == 1 && game.ticks == 15
+    keys[8] = 1
+    advance(mut game, keys, 0.1)
+    assert game.paused == 0 && game.ticks == 0 && game.lag == 0.0
+}
+test "30 and 120 Hz presentation produce an identical 60 Hz trajectory" {
+    let a = Runtime {}
+    let b = Runtime {}
+    let keys: [i32;10] = [0;10]
+    keys[3] = 1
+    keys[6] = 1
+    for _ in 0..60 { advance(mut a,keys,1.0/30.0) }
+    for _ in 0..240 { advance(mut b,keys,1.0/120.0) }
+    assert a.ticks == 120 && a.ticks == b.ticks && metric(a) == metric(b)
+}
+
+test "reset preserves custom assignments and pool configuration" {
+    let a = Runtime { pool_width: 4 }
+    assert rebind(mut a.bindings,0,8)
+    let k: [i32;10] = [0;10]
+    k[8] = 1
+    advance(mut a,k,0.0)
+    assert a.bindings.letters[0] == 8 && a.pool_width == 4 && a.ticks == 0
+}
+
+test "a press between simulation ticks is delivered once" {
+    let a = Runtime {}
+    let b = Runtime {}
+    let k: [i32;10] = [0;10]
+    k[3] = 1
+    advance(mut a,k,1.0/120.0)
+    assert a.pending[0] == 1 && a.ticks == 0
+    advance(mut b,k,1.0/60.0)
+    k[3] = 0
+    advance(mut a,k,1.0/40.0)
+    advance(mut b,k,1.0/60.0)
+    assert a.pending[0] == 0 && a.ticks == 2 && metric(a) == metric(b)
+}

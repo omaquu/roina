@@ -1,0 +1,77 @@
+namespace simlod
+
+// Per-agent fixed-step state. Keep it on the simulation side of the game.
+// No camera, frustum, renderer, wall clock or worker order enters the policy.
+@repr(C)
+@derive(Copy)
+pub struct State {
+    last_tick:u64 = 0
+    last_seen:u64 = 0
+    tier:i32 = -1
+}
+
+@derive(Copy)
+pub struct Policy {
+    near_mm:i32 = 4000
+    medium_mm:i32 = 9000
+    hysteresis_mm:i32 = 500
+    medium_stride:u64 = 4
+    far_stride:u64 = 16
+}
+
+@derive(Copy)
+pub struct Step {
+    tier:i32 = 0
+    stride:u64 = 1
+    due:bool = false
+    elapsed:u64 = 0
+}
+
+pub fn valid(p:Policy) -> bool {
+    p.near_mm>=0 && p.medium_mm>p.near_mm && p.hysteresis_mm>=0 &&
+    p.medium_mm.to_i64()+p.hysteresis_mm.to_i64()<=2147483647 &&
+    p.medium_stride>=1 && p.far_stride>=p.medium_stride
+}
+
+priv fn tier_of(p:Policy,previous:i32,eye:[i32;2],pos:[i32;2]) -> i32 {
+    // Invalid settings fail open to full-rate updates.
+    if !valid(p) { return 0 }
+    let dx = pos[0].to_i64()-eye[0].to_i64()
+    let dz = pos[1].to_i64()-eye[1].to_i64()
+    // Limit both axes before squaring. 2 * i32.MAX^2 fits in i64
+    // but even a single full-range coordinate difference might not.
+    let far = p.medium_mm.to_i64()+if previous==0 || previous==1 { p.hysteresis_mm.to_i64() } else { 0 }
+    if dx>far || dx< -far || dz>far || dz< -far { return 2 }
+    let d = dx*dx+dz*dz
+    if d>far*far { return 2 }
+    let near = p.near_mm.to_i64()+if previous==0 { p.hysteresis_mm.to_i64() } else { 0 }
+    if d<=near*near { 0 } else { 1 }
+}
+
+// Stable slot in each stride. Use the first slot *after* the last
+// decision so a jump across a slot catches up once. Never add to tick.
+priv fn next_slot(id:u64,last:u64,stride:u64) -> u64 {
+    let phase = id%stride
+    let at = last%stride
+    if phase>at { phase-at } else { stride-(at-phase) }
+}
+
+// Call on simulation ticks. urgent wakes an agent for a deadline or
+// invalidated path. elapsed counts ticks to integrate only when due.
+pub fn plan(mut s:State,id:u64,tick:u64,eye:[i32;2],pos:[i32;2],urgent:bool,p:Policy) -> Step {
+    let fresh = s.tier<0 || s.tier>2 || tick<s.last_seen || tick<s.last_tick
+    let tier = tier_of(p,if fresh { -1 } else { s.tier },eye,pos)
+    let stride = if tier==0 { 1u64 } else if tier==1 { p.medium_stride } else { p.far_stride }
+    let dt = if fresh { 0u64 } else { tick-s.last_tick }
+    let due = fresh || (dt>0 && (urgent || tier!=s.tier || dt>=next_slot(id,s.last_tick,stride)))
+    s.last_seen = tick
+    if due {
+        s.last_tick = tick
+        s.tier = tier
+    }
+    Step {tier,stride,due,elapsed:if due { dt } else { 0 }}
+}
+
+pub fn schedule(mut s:State,id:u64,tick:u64,eye:[i32;2],pos:[i32;2],urgent:bool) -> Step {
+    plan(mut s,id,tick,eye,pos,urgent,Policy {})
+}

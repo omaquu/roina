@@ -1,0 +1,422 @@
+namespace roina
+
+// Pure image operations. The game supplies its own samples to optics_*.
+// fx_* use the same calibration scenes so changing filters keeps the subject fixed.
+// All plate coordinates are centred with positive Y up. Length unit = half height.
+
+priv fn optics_limit(c: FxRgb) -> FxRgb { fx_rgb(fx_sat(c.r),fx_sat(c.g),fx_sat(c.b)) }
+
+priv fn optics_luma(c: FxRgb) -> f64 { 0.2126*c.r+0.7152*c.g+0.0722*c.b }
+
+priv fn optics_sun(t: f64) -> f64 { 0.38+0.21*std.f64.sin(t*1.05) }
+
+// The harbour has straight lines, an off-axis light, dark gradients, fine detail
+// and saturated areas. The three camera warps share the same sampling function.
+priv fn optics_plate(x: f64, y: f64, t: f64) -> FxRgb {
+    let sun = optics_sun(t)
+    let dx = x-sun
+    let r = fx_len(dx,y-0.27)
+    let water = y < -0.21
+    let h = if water { -y-0.42 } else { y }
+    let sky = fx_mix(fx_rgb(1.0,0.26,0.34),fx_rgb(0.39,0.10,0.55),fx_smooth(-0.15,0.59,h))
+    sky = fx_mix(sky,fx_rgb(0.026,0.025,0.16),fx_smooth(0.33,1.04,h))
+    let grid = std.f64.floor(x*6.6)
+    let width = fx_frac(x*6.6)
+    let height = 0.07+fx_hash(grid,6.0)*(0.15+0.42*fx_sat(std.f64.abs(dx)))
+    let roof = height-0.21
+    if width < 0.91 && h < roof {
+        let w = fx_hash(std.f64.floor(x*33.0),std.f64.floor(h*26.0))
+        let lamp = if w>0.71 && fx_frac(26.0*h)<0.48 && fx_frac(33.0*x)<0.52 { w } else { 0.0f64 }
+        let block = fx_mix(fx_rgb(0.04,0.035,0.16),fx_rgb(0.21,0.07,0.28),width)
+        sky = fx_add(block,fx_scale(fx_rgb(0.6,0.79,1.0),lamp))
+    } else if !water {
+        let stars = fx_hash(std.f64.floor(x*69.0),std.f64.floor(y*69.0))
+        if stars > 0.995 && h>0.35 { sky=fx_add(sky,fx_rgb(0.6,0.63,0.7)) }
+        let disc = fx_mix(fx_rgb(1.0,0.42,0.17),fx_rgb(1.0,0.96,0.64),fx_sat(0.34+h))
+        let band = if h>0.26 || fx_frac(14.0*h)<0.74 { 1.0f64 } else { 0.0f64 }
+        sky = fx_mix(sky,disc,band*fx_smooth(0.365,0.352,r))
+        sky = fx_add(sky,fx_scale(fx_rgb(0.32,0.20,0.04),fx_glow(r,0.55)))
+    }
+    if water {
+        let ripple = fx_hash(std.f64.floor(y*72.0),std.f64.floor(x*5.0+t))
+        let coast = fx_mix(fx_rgb(0.025,0.045,0.19),sky,0.15+0.54*ripple)
+        let light = fx_glow(dx,0.24+0.23*ripple)*fx_sat(1.18+y)
+        return optics_limit(fx_add(coast,fx_scale(fx_rgb(1.0,0.54,0.30),light*(0.6+ripple))))
+    }
+    optics_limit(sky)
+}
+
+// Exposure is a positive linear multiplier. Meter in scene luminance once per
+// frame and carry the returned multiplier forward as the next previous value.
+pub fn optics_exposure(mean_luma: f64, previous: f64, seconds: f64, rate: f64) -> f64 {
+    let target = std.f64.min(8.0, std.f64.max(0.125,0.18/std.f64.max(0.0001,mean_luma)))
+    let a = 1.0-std.f64.exp(-std.f64.max(0.0,seconds)*std.f64.max(0.0,rate))
+    previous+a*(target-previous)
+}
+
+pub fn fx_auto_exposure(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    // Reproducible step response to alternating bright and dim illumination.
+    let phase = fx_frac(t/6.0)
+    let bright = phase >= 0.5
+    let light = if bright { 2.8f64 } else { 0.25f64 }
+    let previous = if bright { 4.0f64 } else { 1.0/2.8 }
+    let gain = optics_exposure(0.18*light,previous,fx_frac(phase*2.0)*3.0,1.8)
+    optics_limit(fx_scale(optics_plate(x,y,t),light*(1.0+strength*(gain-1.0))))
+}
+
+pub fn optics_grain(c: FxRgb, pixel_x: f64, pixel_y: f64, frame: f64, amount: f64) -> FxRgb {
+    let a = fx_hash(pixel_x+frame,pixel_y)
+    let b = fx_hash(pixel_x,pixel_y-frame-5.0)
+    let l = fx_sat(optics_luma(c))
+    let n = amount*(a-b)*4.0*l*(1.0-l)
+    optics_limit(fx_add(c,fx_rgb(n,n,n)))
+}
+
+pub fn fx_film_grain(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    optics_grain(optics_plate(x,y,t),std.f64.floor(x*80.0),std.f64.floor(y*80.0),
+                 std.f64.floor(t*24.0),0.38*strength)
+}
+
+// Inverse radial warp. Positive coefficients pull the source edges inward.
+pub fn optics_distort(x: f64, y: f64, k1: f64, k2: f64) -> [f64;2] {
+    let r2 = x*x+y*y
+    let gain = 1.0+r2*(k1+k2*r2)
+    [x*gain,y*gain]
+}
+
+pub fn fx_lens_distortion(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = optics_distort(x,y,0.42*strength,0.03*strength)
+    optics_plate(p[0],p[1],t)
+}
+
+// Additive lens radiance. Modulate by light visibility before compositing.
+pub fn optics_flare(x: f64, y: f64, light_x: f64, light_y: f64) -> FxRgb {
+    let dx = x-light_x
+    let dy = y-light_y
+    let streak = fx_glow(dy,0.016)*fx_glow(dx,1.1)
+    let halo = fx_glow(fx_len(dx,dy)-0.47,0.024)
+    let a = fx_len(x+light_x*0.52,y+light_y*0.52)
+    let b = fx_len(x+light_x*1.78,y+light_y*1.78)
+    let ghosts = fx_glow(a,0.105)+fx_glow(b-0.225,0.022)+0.4*fx_smooth(0.24,0.20,b)
+    let orange = fx_scale(fx_rgb(1.0,0.61,0.28),0.54*halo+fx_glow(fx_len(dx,dy),0.21))
+    let teal = fx_scale(fx_rgb(0.14,0.65,0.93),ghosts+0.98*streak)
+    fx_add(orange,teal)
+}
+
+pub fn fx_lens_flare(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let glow = optics_flare(x,y,optics_sun(t),0.27)
+    optics_limit(fx_add(optics_plate(x,y,t),fx_scale(glow,strength)))
+}
+
+// Invert x=(d+1)sin(a)/(d+cos(a)) on the forward hemisphere to get the
+// rectilinear source ray. The 1.78-wide plate fits d in [0,1].
+pub fn optics_panini(x: f64, y: f64, d: f64) -> [f64;2] {
+    let depth = fx_sat(d)
+    if depth == 0.0 { return [x,y] }
+    let k = x*x/((depth+1.0)*(depth+1.0))
+    let cosine = (std.f64.sqrt(1.0+k*(1.0-depth*depth))-k*depth)/(1.0+k)
+    let s = (depth+cosine)/((depth+1.0)*std.f64.max(0.001,cosine))
+    [x*s,y*s]
+}
+
+pub fn fx_panini_projection(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let p = optics_panini(x,y,strength)
+    optics_plate(p[0],p[1],t)
+}
+
+pub fn optics_vignette(x: f64, y: f64, radius: f64, softness: f64) -> f64 {
+    1.0-fx_smooth(radius,radius+std.f64.max(0.0001,softness),fx_len(x,y))
+}
+
+pub fn fx_vignette(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let mask = optics_vignette(x*0.63,y,0.31,0.98)
+    fx_scale(optics_plate(x,y,t),1.0+strength*(mask-1.0))
+}
+
+test "exposure approaches mid-grey independently of frame subdivision" {
+    let one = optics_exposure(0.09,1.0,1.0,3.0)
+    let two = optics_exposure(0.09,optics_exposure(0.09,1.0,0.5,3.0),0.5,3.0)
+    assert std.f64.abs(one-two)<0.0000001 && one>1.0 && one<2.0
+    assert optics_exposure(0.0,1.0,0.0,3.0)==1.0
+    assert optics_exposure(0.0,1.0,10.0,3.0)<=8.0
+}
+
+test "radial and Panini warps preserve the axis and support neutral parameters" {
+    assert optics_panini(1.3,0.5,0.0)[0] == 1.3
+    assert optics_panini(0.0,0.5,1.0)[1] == 0.5
+    assert std.f64.abs(optics_panini(1.0,0.0,1.0)[0]-4.0/3.0)<0.0000001
+    assert optics_distort(1.0,0.5,0.0,0.0)[1]==0.5
+    assert optics_distort(-1.0,0.0,0.5,0.0)[0]== -1.5
+    assert optics_vignette(0.0,0.0,0.2,0.7)==1.0
+    assert optics_vignette(1.0,1.0,0.2,0.7)==0.0
+}
+
+// Cubic Bezier tone curve with fixed endpoints and uniformly spaced knots.
+pub fn optics_curve(value: f64, shadows: f64, highlights: f64) -> f64 {
+    let v = fx_sat(value)
+    let u = 1.0-v
+    fx_sat(v*v*v+3.0*v*u*(shadows*u+highlights*v))
+}
+
+pub fn fx_color_curves(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let c = optics_plate(x,y,t)
+    let adjusted = fx_rgb(optics_curve(c.r,0.07,0.88),optics_curve(c.g,0.64,1.0),optics_curve(c.b,0.02,0.42))
+    fx_mix(c,adjusted,strength)
+}
+
+// Trilinear 3D colour cube. Index = red + side*(green + side*blue).
+// Reject malformed volumes before computing offsets. Invalid LUTs pass through.
+pub fn optics_lut(c: FxRgb, cube: [FxRgb], side: u64) -> FxRgb {
+    if side<2 || side>256 || cube.len()!=side*side*side { return c }
+    let p = fx_sat(c.r)*(side-1).to_f64()
+    let q = fx_sat(c.g)*(side-1).to_f64()
+    let s = fx_sat(c.b)*(side-1).to_f64()
+    let i = std.num.min(side-2,std.f64.floor(p).to_u64())
+    let j = std.num.min(side-2,std.f64.floor(q).to_u64())
+    let k = std.num.min(side-2,std.f64.floor(s).to_u64())
+    let r = p-i.to_f64()
+    let g = q-j.to_f64()
+    let b = s-k.to_f64()
+    let a = i+side*(j+side*k)
+    let z = a+side*side
+    let low = fx_mix(fx_mix(cube[a],cube[a+1],r),fx_mix(cube[a+side],cube[a+side+1],r),g)
+    let high = fx_mix(fx_mix(cube[z],cube[z+1],r),fx_mix(cube[z+side],cube[z+side+1],r),g)
+    fx_mix(low,high,b)
+}
+
+pub fn fx_color_grading_lut(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let c = optics_plate(x,y,t)
+    let lagoon: [FxRgb;8] = [
+        fx_rgb(0.01,0.04,0.11),fx_rgb(0.98,0.60,0.25),fx_rgb(0.08,0.81,0.50),fx_rgb(1.0,0.91,0.50),
+        fx_rgb(0.02,0.39,0.51),fx_rgb(0.20,0.65,0.73),fx_rgb(0.54,1.0,0.91),fx_rgb(1.0,0.97,0.90)
+    ]
+    fx_mix(c,optics_lut(c,lagoon,2),strength)
+}
+
+pub fn optics_lgg(value: f64, lift: f64, gamma: f64, gain: f64) -> f64 {
+    let raised = fx_sat(value*(1.0-lift)+lift)
+    fx_sat(gain*std.f64.pow(raised,1.0/std.f64.max(0.01,gamma)))
+}
+
+pub fn fx_lift_gamma_gain(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let c = optics_plate(x,y,t)
+    let adjusted = fx_rgb(optics_lgg(c.r,0.08,1.5,1.13),optics_lgg(c.g,0.01,0.91,0.87),
+                          optics_lgg(c.b,0.15,1.48,1.06))
+    fx_mix(c,adjusted,strength)
+}
+
+// Temperature and tint are signed artistic sliders in [-1,1]. Positive
+// temperature favours amber, positive tint favours magenta. Preserve luma
+// up to display clipping. This is a relative grade, not a Kelvin conversion.
+pub fn optics_balance(c: FxRgb, temperature: f64, tint: f64) -> FxRgb {
+    let warm = std.f64.max(-1.0,std.f64.min(1.0,temperature))
+    let pink = std.f64.max(-1.0,std.f64.min(1.0,tint))
+    let adjusted = fx_rgb(c.r*(1.0+0.52*warm),c.g*(1.0-0.44*pink),c.b*(1.0-0.52*warm))
+    let l = optics_luma(adjusted)
+    if l<=0.0 { return c }
+    optics_limit(fx_scale(adjusted,optics_luma(c)/l))
+}
+
+pub fn fx_white_balance(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    optics_balance(optics_plate(x,y,t),strength,-0.46*strength)
+}
+
+test "trilinear lookup preserves identity, upper endpoints and malformed input" {
+    let identity: [FxRgb;8] = [
+        fx_rgb(0.0,0.0,0.0),fx_rgb(1.0,0.0,0.0),fx_rgb(0.0,1.0,0.0),fx_rgb(1.0,1.0,0.0),
+        fx_rgb(0.0,0.0,1.0),fx_rgb(1.0,0.0,1.0),fx_rgb(0.0,1.0,1.0),fx_rgb(1.0,1.0,1.0)
+    ]
+    let mid = fx_rgb(0.25,0.5,0.75)
+    let v = optics_lut(mid,identity,2)
+    assert v.r==mid.r && v.g==mid.g && v.b==mid.b
+    assert optics_lut(identity[7],identity,2).b==1.0
+    assert optics_lut(mid,identity,0).g==mid.g
+    assert optics_lut(mid,identity,3).b==mid.b
+}
+
+test "neutral grading preserves grey and a warmer balance keeps luminance" {
+    let c = fx_rgb(0.3,0.3,0.3)
+    let a = optics_balance(c,0.56,0.38)
+    assert a.r>a.b && std.f64.abs(optics_luma(c)-optics_luma(a))<0.000001
+    assert std.f64.abs(optics_lgg(c.g,0.0,1.0,1.0)-c.g)<0.000001
+    assert std.f64.abs(optics_curve(c.r,1.0/3.0,2.0/3.0)-c.r)<0.000001
+}
+
+// Software sampling kernels for the effect layer. Both spatial filters take a
+// 3x3 neighbourhood in row order, centre at 4. No full-frame history or driver
+// AA state is required. The preview pitch is 0.02 in plate coordinates.
+priv fn optics_bilinear(p: [FxRgb;9], dx: f64, dy: f64) -> FxRgb {
+    let a = if dx>0.0 { 1u64 } else { 0u64 }
+    let b = if dy>0.0 { 1u64 } else { 0u64 }
+    let k = a+3*b
+    let u = dx+1.0-a.to_f64()
+    let v = dy+1.0-b.to_f64()
+    fx_mix(fx_mix(p[k],p[k+1],u),fx_mix(p[k+3],p[k+4],u),v)
+}
+
+// Compact FXAA. Estimate the tangent from diagonal luminance, compare a
+// narrow and a wide reconstruction and reject out-of-range wide blends.
+pub fn optics_fxaa(p: [FxRgb;9]) -> FxRgb {
+    let a = optics_luma(p[0])
+    let b = optics_luma(p[2])
+    let c = optics_luma(p[6])
+    let d = optics_luma(p[8])
+    let m = optics_luma(p[4])
+    let lo = std.f64.min(m,std.f64.min(std.f64.min(a,b),std.f64.min(c,d)))
+    let hi = std.f64.max(m,std.f64.max(std.f64.max(a,b),std.f64.max(c,d)))
+    if hi-lo < std.f64.max(0.035,hi*0.12) { return p[4] }
+    let dx = a+b-c-d
+    let dy = b+d-a-c
+    let span = std.f64.max(std.f64.abs(dx),std.f64.abs(dy))
+    if span<0.00001 { return p[4] }
+    let u = dx/span
+    let v = dy/span
+    let inner = fx_mix(optics_bilinear(p,u/3.0,v/3.0),optics_bilinear(p,-u/3.0,-v/3.0),0.5)
+    let outer = fx_mix(optics_bilinear(p,u,v),optics_bilinear(p,-u,-v),0.5)
+    let wide = fx_mix(inner,outer,0.5)
+    let lum = optics_luma(wide)
+    if lum<lo || lum>hi { return inner }
+    wide
+}
+
+// Local SMAA-style edge classification. Estimate coverage on each side of
+// the edge from its two immediate crossings. The one-pixel search omits the
+// long-edge search and precomputed area textures of a multipass SMAA pass.
+priv fn optics_area(center: f64, adjacent: f64, left: f64, right: f64,
+                    far_left: f64, far_right: f64, threshold: f64) -> f64 {
+    let diff = std.f64.abs(center-adjacent)
+    if diff<threshold { return 0.0 }
+    let crossing_a = fx_sat((left-center)/(adjacent-center))
+    let crossing_b = fx_sat((right-center)/(adjacent-center))
+    let extent_a = fx_sat(std.f64.abs(left-far_left)/diff)
+    let extent_b = fx_sat(std.f64.abs(right-far_right)/diff)
+    let coverage = crossing_a*(1.0-extent_a)+crossing_b*(1.0-extent_b)
+    std.f64.min(0.375,0.25*coverage)
+}
+
+pub fn optics_smaa(p: [FxRgb;9]) -> FxRgb {
+    let q: [f64;9] = [0.0;9]
+    let contrast = 0.0
+    let m = optics_luma(p[4])
+    for i in 0u64..9 {
+        q[i] = optics_luma(p[i])
+        contrast = std.f64.max(contrast,std.f64.abs(m-q[i]))
+    }
+    if contrast<0.06 { return p[4] }
+    let limit = 0.5*contrast
+    let w = optics_area(m,q[3],q[1],q[7],q[0],q[6],limit)
+    let e = optics_area(m,q[5],q[1],q[7],q[2],q[8],limit)
+    let n = optics_area(m,q[1],q[3],q[5],q[0],q[2],limit)
+    let s = optics_area(m,q[7],q[3],q[5],q[6],q[8],limit)
+    let total = w+e+n+s
+    if total<=0.0 { return p[4] }
+    let horizontal = fx_add(fx_scale(p[3],w),fx_scale(p[5],e))
+    let vertical = fx_add(fx_scale(p[1],n),fx_scale(p[7],s))
+    let edge = fx_scale(fx_add(horizontal,vertical),1.0/total)
+    fx_mix(p[4],edge,std.f64.min(0.42,total))
+}
+
+// Resolve a four-bit coverage mask for two opaque layers, shading each once.
+// The caller owns depth and visibility tests at each subpixel position.
+pub fn optics_msaa4(background: FxRgb, foreground: FxRgb, mask: u32) -> FxRgb {
+    let hits = (mask&1)+((mask>>1)&1)+((mask>>2)&1)+((mask>>3)&1)
+    fx_mix(background,foreground,hits.to_f64()*0.25)
+}
+
+pub fn optics_sharpen(center: FxRgb, left: FxRgb, right: FxRgb, top: FxRgb, bottom: FxRgb, gain: f64) -> FxRgb {
+    let surround = fx_scale(fx_add(fx_add(left,right),fx_add(top,bottom)),0.25)
+    optics_limit(fx_add(fx_scale(center,1.0+gain),fx_scale(surround,-gain)))
+}
+
+// A rotating cutout provides high-contrast curved edges and thin diagonals.
+// Geometry is evaluated separately from the metallic gradients.
+priv fn optics_crest(x: f64, y: f64) -> bool {
+    let r2 = x*x+y*y
+    if r2>0.58 && r2<0.62 { return true }
+    let u = std.f64.abs(x)
+    let v = std.f64.abs(y)
+    if u+0.52*v<0.14 { return true }
+    if std.f64.abs(u+0.6*v-0.39)<0.026 { return true }
+    if std.f64.abs(u+0.6*v-0.51)<0.016 { return true }
+    if u<0.41 || u>1.31 { return false }
+    let feathers = y-0.57*u+0.48
+    feathers>0.0 && feathers<0.32 && fx_frac(9.375*feathers)<0.65 && u<0.76+1.75*feathers
+}
+
+priv fn optics_card(x: f64, y: f64, t: f64, aa: i32, strength: f64) -> FxRgb {
+    let angle = std.f64.sin(t*1.1)*0.42
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    let u = c*x+s*y
+    let v = c*y-s*x
+    let halo = fx_glow(fx_len(u,v)-0.75,0.24)
+    let bg = fx_mix(fx_rgb(0.015,0.04,0.14),fx_rgb(0.32,0.055,0.49),halo)
+    let fg = fx_mix(fx_rgb(0.12,0.82,1.0),fx_rgb(1.0,0.70,0.28),fx_smooth(-0.15,0.18,v+0.17*u))
+    fg = fx_mix(fg,fx_rgb(1.0,0.98,0.92),fx_glow(u-0.33*v+std.f64.sin(t*1.5),0.21))
+    let center = if optics_crest(u,v) { fg } else { bg }
+    let pitch = 0.02
+    if aa==4 {
+        let ox: [f64;4] = [-0.125,0.375,-0.375,0.125]
+        let oy: [f64;4] = [-0.375,-0.125,0.125,0.375]
+        let mask: u32 = 0
+        for i in 0u64..4 {
+            let du = pitch*(c*ox[i]+s*oy[i])
+            let dv = pitch*(c*oy[i]-s*ox[i])
+            if optics_crest(u+du,v+dv) { mask |= 1u32<<i.to_u32() }
+        }
+        return fx_mix(center,optics_msaa4(bg,fg,mask),strength)
+    }
+    let pixels: [FxRgb;9] = [bg;9]
+    for i in 0u64..9 {
+        let dx = (i%3).to_f64()-1.0
+        let dy = (i/3).to_f64()-1.0
+        let du = pitch*(c*dx+s*dy)
+        let dv = pitch*(c*dy-s*dx)
+        if optics_crest(u+du,v+dv) { pixels[i] = fg }
+    }
+    let filtered = if aa==1 { optics_fxaa(pixels) } else { optics_smaa(pixels) }
+    fx_mix(center,filtered,strength)
+}
+
+pub fn fx_fxaa(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    optics_card(x,y,t,1,strength)
+}
+
+pub fn fx_smaa(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    optics_card(x,y,t,2,strength)
+}
+
+pub fn fx_msaa(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    optics_card(x,y,t,4,strength)
+}
+
+pub fn fx_image_sharpening(x: f64, y: f64, t: f64, strength: f64) -> FxRgb {
+    let pitch = 0.022
+    optics_sharpen(optics_plate(x,y,t),optics_plate(x-pitch,y,t),optics_plate(x+pitch,y,t),
+                   optics_plate(x,y+pitch,t),optics_plate(x,y-pitch,t),strength*1.8)
+}
+
+test "all coverage masks resolve exactly at quarter increments" {
+    let a = fx_rgb(0.0,0.0,1.0)
+    let b = fx_rgb(1.0,0.0,0.0)
+    for i in 0u32..16 {
+        let c = optics_msaa4(a,b,i)
+        let inverse = optics_msaa4(a,b,15-i)
+        assert c.r+inverse.r==1.0 && c.r+c.b==1.0
+    }
+    assert optics_msaa4(a,b,8).r==0.25
+    assert optics_msaa4(a,b,31).r==1.0
+}
+
+test "filters preserve flat patches and smooth a diagonal edge" {
+    let a = fx_rgb(0.0,0.0,0.0)
+    let b = fx_rgb(1.0,1.0,1.0)
+    let patch: [FxRgb;9] = [b;9]
+    assert optics_fxaa(patch).r==1.0 && optics_smaa(patch).r==1.0
+    assert optics_sharpen(b,b,b,b,b,1.5).b==1.0
+    let edge: [FxRgb;9] = [a,a,b,a,b,b,b,b,b]
+    let f = optics_fxaa(edge)
+    let m = optics_smaa(edge)
+    assert f.r>0.0 && f.r<1.0
+    assert m.r>0.0 && m.r<1.0
+}

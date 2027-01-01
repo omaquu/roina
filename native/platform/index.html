@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{TITLE}} · Roina</title>
+    <style>
+      html, body { margin: 0; background: #071c2a; color: #fff3d9; font: 16px/1.5 system-ui, sans-serif }
+      body { height: 100vh; height: 100dvh; overflow: hidden }
+      canvas { display: block; width: 100%; height: 100%; outline: none }
+      [hidden] { display: none !important }
+      #controls, body[data-state="running"] #status {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); top: 0;
+      }
+      body:not([data-state="running"]) canvas { visibility: hidden }
+      main { position: absolute; inset: 0; display: grid; align-content: safe center; justify-items: center; overflow: auto }
+      body[data-state="running"] main { pointer-events: none }
+      h1 { font-size: clamp(26px, 5vw, 46px); margin: 0 }
+      #status { max-width: min(90vw, 55ch); white-space: pre-wrap; overflow-wrap: anywhere }
+      #restart { margin: 0 auto; padding: 10px 24px; font: 700 16px system-ui; border: 0; background: #ffc767; color: #0c283b; cursor: pointer }
+      #tools { margin: 20px 10px 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px }
+      #tools a, #save { color: #83e9d8; background: none; font: inherit; border: 0; text-decoration: underline; padding: 3px; cursor: pointer }
+      #restart:focus-visible { outline: 3px solid white; outline-offset: 4px }
+      details { max-width: min(90vw, 62ch); margin: 24px auto; font-size: 13px; white-space: pre-wrap }
+      summary { color: #83e9d8; cursor: pointer; text-align: center }
+    </style>
+  </head>
+  <body data-state="loading">
+    <canvas id="screen" tabindex="0" aria-label="{{TITLE}}" aria-describedby="controls status">
+      This game requires WebGL 2 and WebAssembly.
+    </canvas>
+    <p id="controls">Use WASD or the arrow keys to move. C changes view. P or Space pauses. R restarts. Escape exits.</p>
+    <main>
+      <h1 id="heading">{{TITLE}}</h1>
+      <p id="status">Loading Roina…</p>
+      <div id="actions" hidden>
+        <button id="restart">Restart</button>
+        <nav id="tools" aria-label="Blood profiler">
+          <a href="?" id="normal" hidden>Play normally</a>
+          <a href="?profile">Profile live</a>
+          <a href="?benchmark">Run benchmark</a>
+          <button id="save" hidden>Save trace</button>
+        </nav>
+        <details><summary>Blood license</summary>{{NOTICE}}</details>
+      </div>
+      <noscript>Enable JavaScript to start the WebAssembly engine.</noscript>
+    </main>
+    <script type="module">
+{{HOST}}
+
+      const heading = document.getElementById("heading");
+      const status = document.getElementById("status");
+      const actions = document.getElementById("actions");
+      const restart = document.getElementById("restart");
+      const options = new URLSearchParams(location.search);
+      const qa = options.has("qa");
+      const profiling = options.has("profile") || options.has("benchmark");
+      const replay = options.has("replay") || options.has("benchmark");
+      document.getElementById("normal").hidden = !(profiling || replay);
+      const save = document.getElementById("save");
+      // Blood emits complete JSON records and computes all statistics. Keep
+      // the startup row and a bounded tail in memory until the next launch.
+      const trace = [];
+      function receive(line) {
+        const row = JSON.parse(line);
+        if (trace.length >= 602) trace.splice(1, 1);
+        trace.push(row);
+        save.hidden = !profiling;
+      }
+      if (profiling || replay) window.roinaProfile = {
+        get rows() { return trace.slice(); },
+      };
+      save.addEventListener("click", () => {
+        const jsonl = trace.map(row => JSON.stringify(row)).join("\n") + "\n";
+        const url = URL.createObjectURL(new Blob([jsonl], { type: "application/x-ndjson" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "roina-profile.jsonl";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+      let screen = document.getElementById("screen");
+      let compiled, host, wasm, size, state, raf, last, frames;
+
+      function show(mode, text) {
+        document.body.dataset.state = mode;
+        status.textContent = text;
+        heading.hidden = mode === "running";
+        actions.hidden = mode === "running" || mode === "loading";
+        if (!actions.hidden) restart.focus();
+      }
+
+      function release(trapped = false) {
+        cancelAnimationFrame(raf);
+        screen.removeEventListener("webglcontextlost", contextLost);
+        if (qa) delete window.roina;
+        try {
+          // A trapped instance must never be entered again.
+          if (state && !trapped) {
+            wasm.roina_finish(state);
+            wasm.roina_stop();
+            wasm.blood_free(state, size);
+          }
+        } finally {
+          host?.dispose();
+          state = 0;
+          host = wasm = last = null;
+        }
+      }
+
+      function contextLost(event) {
+        event.preventDefault();
+        release();
+        show("error", "The graphics context was lost. Restart to open a new one.");
+      }
+
+      function frame(now) {
+        try {
+          const result = wasm.roina_step(state, last == null ? 0 : (now - last) / 1000, 0);
+          last = now;
+          if (result !== 0) {
+            release();
+            if (result === 2) {
+              const summary = trace.findLast(row => row.type === "summary");
+              show("complete", summary
+                ? 'Frame time in µs · p50 ' + summary.p50_us + ' · p95 ' + summary.p95_us + ' · p99 ' + summary.p99_us
+                : "Replay complete.");
+            } else if (result === 1) show("stopped", "Game closed.");
+            else show("error", "Roina could not render this frame.");
+            return;
+          }
+          frames++;
+          raf = requestAnimationFrame(frame);
+        } catch (error) {
+          release(true);
+          show("error", error.message);
+        }
+      }
+
+      // A canvas keeps its first context type even after configuration fails.
+      function freshCanvas() {
+        screen.removeEventListener("webglcontextlost", contextLost);
+        const canvas = screen.cloneNode(false);
+        screen.replaceWith(canvas);
+        screen = canvas;
+        screen.addEventListener("webglcontextlost", contextLost);
+        return screen;
+      }
+
+      async function start() {
+        trace.length = 0;
+        save.hidden = true;
+        show("loading", "Loading Roina…");
+        try {
+          if (!window.WebAssembly) throw Error("WebAssembly is unavailable in this browser.");
+          compiled ??= await WebAssembly.compile(Uint8Array.from(atob("{{WASM}}"), c => c.charCodeAt(0)));
+          host = createHost(freshCanvas(), receive, freshCanvas);
+          wasm = new WebAssembly.Instance(compiled, { env: host.imports }).exports;
+          host.attach(wasm);
+          wasm.__wasm_call_ctors?.();
+          const currentHost = host;
+          const before = profiling ? performance.now() : 0;
+          const workers = await host.prepare(compiled, wasm, profiling);
+          const elapsed = profiling ? (performance.now() - before) / 1000 : 0;
+          if (host !== currentHost) return;
+          size = wasm.roina_size();
+          state = wasm.blood_alloc(size, 16) >>> 0;
+          if (!state) throw Error("Unable to allocate game state.");
+          status.textContent = "";
+          const flags = Number(profiling) + 2 * Number(replay);
+          const opened = flags ? wasm.roina_launch(state, flags, elapsed) : wasm.roina_start(state);
+          if (opened !== 1) {
+            const error = status.textContent || "Graphics setup failed. This game requires WebGL 2.";
+            release();
+            show("error", error);
+            return;
+          }
+          host.clearJobs();
+          frames = 0;
+          if (qa) window.roina = {
+            workers,
+            poolWidth: wasm.roina_pool_width(state),
+            get frames() { return frames; },
+            metric: () => wasm.roina_metric(state),
+            test: () => wasm.roina_test(),
+          };
+          show("running", status.textContent);
+          screen.focus();
+          raf = requestAnimationFrame(frame);
+        } catch (error) {
+          release(true);
+          show("error", error.message);
+        }
+      }
+
+      restart.addEventListener("click", start);
+      document.addEventListener("visibilitychange", () => { last = null; });
+      window.addEventListener("pagehide", event => { if (!event.persisted) release(); });
+      start();
+    </script>
+  </body>
+</html>

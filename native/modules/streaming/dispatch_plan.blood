@@ -1,0 +1,93 @@
+namespace roina
+
+// Pure admission policy. The owner submits at most one batch and installs
+// it on a later presentation. A worker does not submit device commands.
+@derive(Copy)
+pub struct DispatchCosts {
+    cell_us: i32 = 400
+    dispatch_us: i32 = 35
+    read_us: i32 = 20
+    upload_us: i32 = 30
+}
+
+@derive(Copy)
+pub struct DispatchPlan {
+    jobs: i32 = 0
+    lanes: i32 = 0
+    owner_us: i32 = 0
+    worker_us: i32 = 0
+    over_budget: bool = false
+}
+
+// A zero-length plan denotes no missing work or invalid configuration.
+// Inputs count background workers only. Costs are per cell except dispatch.
+// Never model a synchronous owner stall as worker time.
+pub fn dispatch_plan(missing: i32, inflight: i32, uploads: i32, workers: i32,
+    cost: DispatchCosts, budget_us: i32) -> DispatchPlan {
+    if missing < 1 || missing > 9 || inflight < 1 || inflight > 3 || uploads < 1 || uploads > 3 ||
+       workers < 0 || workers > 3 || budget_us < 1 || budget_us > 1000000 || cost.cell_us < 1 {
+        return DispatchPlan {}
+    }
+    for value in [cost.cell_us,cost.dispatch_us,cost.read_us,cost.upload_us] {
+        if value < 0 || value > 1000000 { return DispatchPlan {} }
+    }
+    let cap = std.num.min(missing,std.num.min(inflight,uploads))
+    let local_us = cost.cell_us+cost.upload_us
+    let serial = std.num.min(cap,std.num.max(1,budget_us/local_us))
+    let answer = DispatchPlan { jobs:serial, owner_us:serial*local_us, over_budget:local_us>budget_us }
+    // A small batch already fits. Keep the spare slots and avoid a frame
+    // of latency. Otherwise reserve the full return cost before dispatch.
+    if cap*local_us <= budget_us || workers == 0 { return answer }
+    let count = cap
+    while count > 1 {
+        let lanes = std.num.min(workers,count)
+        let execution = ((count+lanes-1)/lanes)*cost.cell_us
+        let publish = count*(cost.read_us+cost.upload_us)
+        let owner = std.num.max(cost.dispatch_us,publish)
+        let wall = cost.dispatch_us+execution+publish
+        // At least 12.5% modeled saving, including copies and validation.
+        // Ties prefer the owner. Never offload fewer cells than fit locally.
+        if count >= serial && owner <= budget_us && wall*8 <= count*local_us*7 {
+            return DispatchPlan { jobs:count, lanes:lanes, owner_us:owner, worker_us:execution }
+        }
+        count -= 1
+    }
+    answer
+}
+
+test "dense work fans out only when copy and scheduling costs are repaid" {
+    let c = DispatchCosts {}
+    let parallel = dispatch_plan(9,3,3,3,c,600)
+    assert parallel.jobs == 3 && parallel.lanes == 3
+    assert parallel.owner_us == 150 && parallel.worker_us == 400 && !parallel.over_budget
+    assert dispatch_plan(9,3,3,3,c,1290).lanes == 0
+    assert dispatch_plan(9,3,3,1,c,600).lanes == 0
+    assert dispatch_plan(9,3,3,0,c,600).jobs == 1
+    assert dispatch_plan(9,3,3,3,DispatchCosts {dispatch_us:700},600).lanes == 0
+    let pair = dispatch_plan(5,3,3,3,DispatchCosts {read_us:80},300)
+    assert pair.jobs == 2 && pair.lanes == 2
+    let slow = dispatch_plan(9,3,3,0,c,5)
+    assert slow.jobs == 1 && slow.over_budget
+    assert dispatch_plan(9,3,3,3,DispatchCosts {cell_us:-1},600).jobs == 0
+}
+
+test "all supported window sizes keep batch and upload bounds under changing load" {
+    for missing in 0i32..10 {
+        for workers in 0i32..4 {
+            for inflight in 1i32..4 {
+                for uploads in 1i32..4 {
+                    for budget in [1i32,200,600,1000,1000000] {
+                        for build in [1i32,130,400,1000000] {
+                            let p = dispatch_plan(missing,inflight,uploads,workers,DispatchCosts {cell_us:build},budget)
+                            assert (p.jobs > 0) == (missing > 0)
+                            assert p.jobs <= inflight && p.jobs <= uploads && p.jobs <= missing
+                            assert p.lanes <= workers && p.lanes <= p.jobs && p.lanes != 1
+                            assert p.over_budget == (p.owner_us > budget)
+                            if p.over_budget { assert p.jobs == 1 && p.lanes == 0 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

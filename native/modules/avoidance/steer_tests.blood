@@ -1,0 +1,118 @@
+namespace avoidance
+
+priv fn pair() -> [Agent;2] {
+    [Agent {id:14,pos:[-6000,0],goal:[6000,0],speed:200,radius:460},
+     Agent {id:7,pos:[6000,0],goal:[-6000,0],speed:200,radius:460}]
+}
+
+test "head-on couriers take opposite sides and reach both goals despite reversed input order" {
+    let a = pair()
+    let b = [a[1],a[0]]
+    let turns = 0i32
+    for _ in 0..90 {
+        let q = step(mut a,12)
+        assert q.valid && step(mut b,12).valid
+        turns += q.diverted
+        assert a[0].pos==b[1].pos && a[1].pos==b[0].pos
+        assert distance2(a[0].pos,a[1].pos)>=920*920
+    }
+    assert turns>0 && a[0].pos==a[0].goal && a[1].pos==a[1].goal
+}
+
+test "same coordinates on different floors have independent routes" {
+    let a = pair()
+    a[1].layer = 1
+    for _ in 0..30 {
+        let q = step(mut a,12)
+        assert q.valid && q.diverted==0 && q.neighbours==0
+    }
+    assert a[0].pos==a[1].pos
+}
+
+test "bad IDs, overlap, interval and bounds fail atomically" {
+    let a = pair()
+    assert !step(mut a,0).valid && !step(mut a,17).valid
+    a[1].id = a[0].id
+    assert !step(mut a,8).valid
+    a[1].id = 4096
+    assert !step(mut a,8).valid
+    a[1].id = 4095
+    a[1].goal = [10000001,0]
+    assert !step(mut a,8).valid
+    a[1].goal = [10000000,0]
+    a[1].pos = [-5100,0]
+    assert !step(mut a,8).valid && a[0].pos==[-6000,0] && a[1].pos==[-5100,0]
+    a[1].pos = [-5080,0]
+    a[1].speed = 0
+    a[0].lo[1] = 0
+    a[0].hi[1] = 0
+    let blocked = step(mut a,8)
+    assert blocked.valid && blocked.waiting==1 && a[0].pos==[-6000,0]
+}
+
+test "fast perpendicular motion cannot tunnel through the midpoint" {
+    let a = [Agent {id:0,pos:[-250,0],goal:[250,0],speed:500,radius:1},
+             Agent {id:1,pos:[0,-250],goal:[0,250],speed:500,radius:1}]
+    let q = step(mut a,1)
+    assert q.valid && q.diverted>0
+    for _ in 0..8 { assert step(mut a,8).valid }
+    assert a[0].pos==a[0].goal && a[1].pos==a[1].goal
+}
+
+test "full sparse snapshot queries fewer candidates than all pairs" {
+    let a = [Agent {id:0,pos:[0,0],goal:[0,0],speed:500,radius:2000};4097]
+    assert !step(mut a,16).valid
+    for i in 0u64..4096 {
+        let x = (i%64).to_i32()*24000
+        let z = (i/64).to_i32()*24000
+        a[i].id = i.to_i32()
+        a[i].pos = [x,z]
+        a[i].goal = [x+500,z]
+    }
+    let q = step(mut a[..4096],16)
+    assert q.valid && q.arrived==4096 && q.neighbours==0 && q.tested<4096*256
+}
+
+test "seeded crossings respect speed, spacing and stable IDs" (seed:u64) {
+    let a = [Agent {id:0,pos:[0,0],goal:[0,0],speed:0,radius:1};8]
+    let b = a
+    for i in 0u64..8 {
+        let bits = seed>>(i*8)
+        let x = if i%2==0 { -3000i32 } else { 3000i32 }
+        let z = (i/2).to_i32()*1100-1650
+        a[i].pos = [x,z]
+        a[i].goal = [-x,-z]
+        a[i].id = i.to_i32()
+        a[i].radius = 250+(bits%251).to_i32()
+        a[i].speed = 150+(bits%351).to_i32()
+        b[7-i] = a[i]
+    }
+    let horizon = 1+(seed%16).to_i32()
+    for _ in 0..24 {
+        let prev = a
+        assert step(mut a,horizon).valid && step(mut b,horizon).valid
+        for i in 0u64..8 {
+            assert a[i].pos==b[7-i].pos
+            assert distance2(a[i].pos,prev[i].pos)<=(a[i].speed*a[i].speed).to_i64()
+            for j in 0u64..i {
+                let r = a[i].radius+a[j].radius
+                assert distance2(a[i].pos,a[j].pos)>=(r*r).to_i64()
+                // Independently minimize squared separation along both
+                // segments. Endpoints alone can miss a mid-tick collision.
+                let x = (prev[i].pos[0]-prev[j].pos[0]).to_f64()
+                let z = (prev[i].pos[1]-prev[j].pos[1]).to_f64()
+                let dx = (a[i].pos[0]-a[j].pos[0]).to_f64()-x
+                let dz = (a[i].pos[1]-a[j].pos[1]).to_f64()-z
+                let speed2 = dx*dx+dz*dz
+                if speed2>0.0 {
+                    let t = -(x*dx+z*dz)/speed2
+                    if t>0.0 && t<1.0 {
+                        let u = x+t*dx
+                        let v = z+t*dz
+                        assert u*u+v*v+0.000001>=(r*r).to_f64()
+                    }
+                }
+            }
+        }
+    }
+}

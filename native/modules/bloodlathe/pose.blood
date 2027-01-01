@@ -1,0 +1,186 @@
+namespace lathe
+
+// Build-time GLB validation produces a little-endian, read-only bank.
+// Header (32 B), local TR and inverse bind (96 B), track descriptors
+// (16 B), keys (20 B), vertices (64 B), u16 indices, roughness/metal pairs.
+pub struct Pose {
+    vertices: Vec<f32> = []
+    palette: [f64;12] = [0.0;12]
+    materials: u64 = 0
+}
+
+@derive(Copy)
+priv struct Local {
+    t: [f64;3] = [0.0;3]
+    q: [f64;4] = [0.0,0.0,0.0,1.0]
+}
+
+priv fn word(data:[u8],at:u64) -> u64 { std.bytes.load_u32_le(data,at).to_u64() }
+priv fn scalar(data:[u8],at:u64) -> f64 { std.f32.from_bits(std.bytes.load_u32_le(data,at)).to_f64() }
+
+priv fn matrix(v:Local) -> [f64;16] {
+    let x = v.q[0]
+    let y = v.q[1]
+    let z = v.q[2]
+    let w = v.q[3]
+    [1.0-2.0*(y*y+z*z),2.0*(x*y+z*w),2.0*(x*z-y*w),0.0,
+     2.0*(x*y-z*w),1.0-2.0*(x*x+z*z),2.0*(y*z+x*w),0.0,
+     2.0*(x*z+y*w),2.0*(y*z-x*w),1.0-2.0*(x*x+y*y),0.0,
+     v.t[0],v.t[1],v.t[2],1.0]
+}
+
+priv fn mul(a:[f64;16],b:[f64;16]) -> [f64;16] {
+    let m:[f64;16] = [0.0;16]
+    for i in 0u64..16 {
+        let c = (i/4)*4
+        let r = i%4
+        m[i] = a[r]*b[c]+a[4+r]*b[c+1]+a[8+r]*b[c+2]+a[12+r]*b[c+3]
+    }
+    m
+}
+
+// Binary search clamps time before the first or after the last key.
+priv fn apply(mut local:Local,keys:[u8],rotation:bool,t:f64) {
+    let lo = 0u64
+    let hi = keys.len()/20-1
+    while lo+1 < hi {
+        let mid = (lo+hi)/2
+        if scalar(keys,mid*20) <= t { lo = mid } else { hi = mid }
+    }
+    let a = scalar(keys,lo*20)
+    let b = scalar(keys,hi*20)
+    let u = if b > a { std.f64.min(1.0,std.f64.max(0.0,(t-a)/(b-a))) } else { 0.0f64 }
+    let left:[f64;4] = [0.0;4]
+    let right:[f64;4] = [0.0;4]
+    for k in 0u64..4 {
+        left[k] = scalar(keys,lo*20+4+4*k)
+        right[k] = scalar(keys,hi*20+4+4*k)
+    }
+    if rotation { local.q = slerp(left,right,u) }
+    else { for k in 0u64..3 { local.t[k] = left[k]+u*(right[k]-left[k]) } }
+}
+
+priv fn deform(data:[u8],matrices:[[f64;16]],mut vertices:Vec<[f32;10]>) -> bool {
+    for i in 0u64..data.len()/64 {
+        let v = i*64
+        let p:[f64;6] = [0.0;6]
+        let out:[f64;6] = [0.0;6]
+        let vertex:[f32;10] = [0.0;10]
+        for j in 0u64..6 { p[j] = scalar(data,v+j*4) }
+        for j in 0u64..4 {
+            vertex[6+j] = scalar(data,v+24+4*j).to_f32()
+            let w = scalar(data,v+48+4*j)
+            if w == 0.0 { continue }
+            let id = std.bytes.load_u16_le(data,v+40+2*j).to_u64()
+            if id >= matrices.len() { return false }
+            let m = matrices[id]
+            for k in 0u64..3 {
+                out[k] += w*(m[k]*p[0]+m[4+k]*p[1]+m[8+k]*p[2]+m[12+k])
+                out[3+k] += w*(m[k]*p[3]+m[4+k]*p[4]+m[8+k]*p[5])
+            }
+        }
+        let length = std.f64.sqrt(out[3]*out[3]+out[4]*out[4]+out[5]*out[5])
+        for k in 0u64..3 {
+            vertex[k] = out[k].to_f32()
+            vertex[3+k] = if length > 1e-8 { (out[3+k]/length).to_f32() } else { p[3+k].to_f32() }
+            if !std.f32.is_finite(vertex[k]) || !std.f32.is_finite(vertex[3+k]) { return false }
+        }
+        vertices.push(vertex)
+    }
+    true
+}
+
+pub fn sample(data:[u8],time:f64,rest:bool) -> Pose {
+    if data.len()<32 || !std.f64.is_finite(time) { return Pose {} }
+    let bones = word(data,0)
+    let tracks = word(data,4)
+    let bytes = word(data,8)
+    let count = word(data,12)
+    let corners = word(data,16)
+    let slots = word(data,20)
+    let duration = scalar(data,24)
+    let t = phase(time,duration,word(data,28)!=0)*duration
+    let descriptors = 32+96*bones
+    let keys = descriptors+16*tracks
+    let points = keys+bytes
+    let indices = points+64*count
+    let materials = indices+2*corners
+    if bones>512 || tracks>2*bones || count>65535 || corners>196608 || corners%3!=0 ||
+        slots>6 || materials+8*slots!=data.len() { return Pose {} }
+    let locals = Vec.with_capacity<Local>(bones)
+    for i in 0u64..bones {
+        let at = 32+i*96
+        let v = Local {}
+        for j in 0u64..3 { v.t[j] = scalar(data,at+4+4*j) }
+        for j in 0u64..4 { v.q[j] = scalar(data,at+16+4*j) }
+        locals.push(v)
+    }
+    if !rest {
+        for i in 0u64..tracks {
+            let at = descriptors+16*i
+            let id = word(data,at)
+            let n = word(data,at+8)
+            let start = keys+word(data,at+12)
+            if n==0 || id>=bones || start+20*n>points { return Pose {} }
+            apply(mut locals[id],data[start..start+20*n],word(data,at+4)!=0,t)
+        }
+    }
+    let world = Vec.with_capacity<[f64;16]>(bones)
+    let skin = Vec.with_capacity<[f64;16]>(bones)
+    for i in 0u64..bones {
+        let at = 32+i*96
+        let parent = word(data,at)
+        if parent > i { return Pose {} }
+        let tr = matrix(locals[i])
+        if parent > 0 { tr = mul(world[parent-1],tr) }
+        world.push(tr)
+        let inv:[f64;16] = [0.0;16]
+        for j in 0u64..16 { inv[j] = scalar(data,at+32+4*j) }
+        skin.push(mul(tr,inv))
+    }
+    let vertices = Vec.with_capacity<[f32;10]>(count)
+    if !deform(data[points..indices],skin,mut vertices) { return Pose {} }
+    let pose = Pose {vertices:Vec.with_capacity<f32>(corners*10),materials:slots}
+    for i in 0u64..slots*2 { pose.palette[i] = scalar(data,materials+4*i) }
+    for i in 0u64..corners {
+        let k = std.bytes.load_u16_le(data,indices+2*i).to_u64()
+        if k>=count { return Pose {} }
+        for j in 0u64..10 { pose.vertices.push(vertices[k][j]) }
+    }
+    move pose
+}
+
+test "hierarchy composes local translation before rotating about parent" {
+    let r = std.f64.sqrt(0.5)
+    let m = mul(matrix(Local {q:[0.0,r,0.0,r]}),matrix(Local {t:[0.0,0.0,2.0]}))
+    assert std.f64.abs(m[12]-2.0)<1e-6 && std.f64.abs(m[14])<1e-6
+    assert sample(b"glTF",0.0,false).vertices.is_empty()
+}
+
+test "inverse bind cancels rest translation and keys move the triangle" {
+    let b:Vec<u8> = []
+    for n in [1u32,1,40,3,3,1,1.0f32.to_bits(),0] { b.push_u32_le(n) }
+    b.push_u32_le(0)
+    for x in [2.0f32,0.0,0.0,0.0,0.0,0.0,1.0] { b.push_u32_le(x.to_bits()) }
+    for x in [1.0f32,0.0,0.0,0.0, 0.0,1.0,0.0,0.0, 0.0,0.0,1.0,0.0, -2.0,0.0,0.0,1.0] {
+        b.push_u32_le(x.to_bits())
+    }
+    for n in [0u32,0,2,0] { b.push_u32_le(n) }
+    for x in [0.0f32,2.0,0.0,0.0,0.0, 1.0,4.0,0.0,0.0,0.0] { b.push_u32_le(x.to_bits()) }
+    for p in [[0.0f32,0.0],[1.0,0.0],[0.0,1.0]] {
+        for x in [p[0],p[1],0.0, 0.0,0.0,1.0, 1.0,1.0,1.0,0.0, 0.0,0.0, 1.0,0.0,0.0,0.0] {
+            b.push_u32_le(x.to_bits())
+        }
+    }
+    for k in 0u16..3 { b.push_u16_le(k) }
+    b.push_u32_le(0.5f32.to_bits())
+    b.push_u32_le(0)
+    let rest = sample(b,1.0,true)
+    let half = sample(b,0.5,false)
+    let done = sample(b,2.0,false)
+    assert rest.vertices.len()==30 && rest.vertices[0]==0.0 && rest.vertices[10]==1.0
+    assert half.vertices[0]==1.0 && half.vertices[10]==2.0 && half.vertices[5]==1.0
+    assert done.vertices[0]==2.0 && done.vertices[10]==3.0
+    b[32] = 1
+    assert sample(b,0.0,false).vertices.is_empty()
+}

@@ -1,0 +1,22 @@
+namespace roina
+
+// Only replace replay input in scratch builds. Travel by the same actions
+// as normal play, keeping both teleports on opposite sides of a long stop.
+pub fn frontier_recording(frame:i32,mut keys:[i32;10]) {
+    // Keep the regular recording's final pause and flush.
+    if frame == 96 {
+        recorded_input(frame,mut keys)
+        return
+    }
+    for k in 3u64..10 { keys[k] = 0 }
+    if frame == 21 || frame == 66 {
+        keys[5] = 1
+        keys[6] = 1
+    }
+    if frame >= 41 && frame <= 64 {
+        // At +50 mm from the corner each reversal changes both cell keys.
+        let k = (1-frame%2).to_u64()
+        keys[3+k] = 1
+        keys[5+k] = 1
+    }
+}

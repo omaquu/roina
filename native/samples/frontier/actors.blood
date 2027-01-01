@@ -1,0 +1,138 @@
+namespace roina
+
+// The trail keeper faces -Z. A teal mantle and a two-tailed coral scarf
+// keep the silhouette readable in the rear and overhead camera views.
+priv const INK_BOOT:[f64;3] = [0.017,0.013,0.043]
+priv const LAPIS:[f64;3] = [0.012,0.086,0.285]
+priv const SEA:[f64;3] = [0.012,0.49,0.63]
+priv const BRASS:[f64;3] = [0.81,0.36,0.057]
+priv const FLAME:[f64;3] = [0.99,0.39,0.021]
+
+priv fn keeper_lantern(mut mesh:Vec<f32>) {
+    let light:[f64;3] = [0.83,0.93,-0.10]
+    let base:[f64;3] = [0.83,0.745,-0.10]
+    let cap:[f64;3] = [0.83,1.115,-0.10]
+    let rim:[f64;3] = [0.24,0.095,0.013]
+    mantle(mut mesh,base,cap,[0.113,0.113],[0.141,0.141],FLAME,4)
+    for i in [0u64,2,4] {
+        let a = petal_point(base,0.122,0.122,i)
+        let b = petal_point(cap,0.151,0.151,i)
+        mantle(mut mesh,a,b,[0.013,0.013],[0.013,0.013],rim,2)
+    }
+    spindle(mut mesh,base,[0.16,0.072,0.16],rim,2)
+    spindle(mut mesh,cap,[0.185,0.094,0.185],BRASS,2)
+    spindle(mut mesh,light,[0.182,0.082,0.182],[0.98,0.78,0.16],4)
+    mantle(mut mesh,cap,[0.83,1.265,-0.10],[0.025,0.025],[0.025,0.025],rim,2)
+    spindle(mut mesh,[0.83,0.63,-0.10],[0.066,0.069,0.066],FLAME,4)
+}
+
+priv fn keeper_cape(mut mesh:Vec<f32>) {
+    let hem:[f64;3] = [0.0,0.34,0.14]
+    let neck:[f64;3] = [0.0,1.31,0.0]
+    mantle(mut mesh,[0.0,0.265,0.154],hem,[0.68,0.49],[0.65,0.48],BRASS,2)
+    mantle(mut mesh,hem,neck,[0.65,0.48],[0.33,0.267],LAPIS,3)
+    let ridge:[f64;3] = [0.0,1.30,0.287]
+    let jewel:[f64;3] = [0.0,0.77,0.502]
+    for s in [-1.0f64,1.0] {
+        let side = [0.58*s,0.34,0.385]
+        let fold = [0.27*s,0.40,0.543]
+        let n = [0.4*s,0.27,1.0]
+        for p in [ridge,fold,side] { paint_point(mut mesh,p,n,SEA,3) }
+        for p in [ridge,fold,[0.0,0.38,0.622]] {
+            paint_point(mut mesh,p,n,pigment(SEA,0.57),3)
+        }
+    }
+    spindle(mut mesh,jewel,[0.165,0.23,0.080],BRASS,2)
+    spindle(mut mesh,[0.0,0.78,0.558],[0.076,0.125,0.060],[0.11,0.97,0.94],5)
+}
+
+priv fn keeper_scarf(mut mesh:Vec<f32>) {
+    let coral:[f64;3] = [0.96,0.052,0.023]
+    mantle(mut mesh,[0.0,1.21,0.0],[0.0,1.35,0.0],[0.46,0.394],[0.47,0.39],coral,3)
+    let trail:[[f64;3];4] = [[-0.18,1.31,0.32],[-0.60,1.15,0.58],[-0.96,1.24,0.76],[-1.28,1.08,0.99]]
+    for i in 0u64..3 {
+        let a = trail[i]
+        let b = trail[i+1]
+        let c = [a[0],a[1]-0.18,a[2]-0.07]
+        let d = [b[0],b[1]-0.18,b[2]-0.07]
+        let n:[f64;3] = [-0.29,0.65,0.58]
+        let color = pigment(coral,if i==1 { 0.6 } else { 1.0 })
+        for p in [a,b,c,c,b,d] { paint_point(mut mesh,p,n,color,3) }
+    }
+    facet(mut mesh,[-0.31,1.25,0.41],[-0.90,0.57,0.74],[-0.36,1.01,0.47],FLAME,3)
+}
+
+pub fn frontier_hero() -> Vec<f32> {
+    let mesh = Vec.with_capacity<f32>(13000)
+    for s in [-1.0f64,1.0] {
+        let leg = [s*0.19,0.105,0.0]
+        spindle(mut mesh,[s*0.19,0.105,-0.059],[0.169,0.105,0.231],INK_BOOT,3)
+        mantle(mut mesh,leg,[s*0.16,0.51,0.0],[0.142,0.132],[0.134,0.126],INK_BOOT,3)
+        let wrist:[f64;3] = if s>0.0 { [0.80,1.26,-0.10] } else { [-0.54,0.86,0.10] }
+        let glove:[f64;3] = if s>0.0 { [0.83,1.26,-0.10] } else { [-0.54,0.805,0.10] }
+        mantle(mut mesh,wrist,[s*0.28,1.09,0.0],[0.11,0.12],[0.165,0.18],LAPIS,3)
+        spindle(mut mesh,glove,[0.14,0.135,0.14],[0.35,0.113,0.066],3)
+    }
+    keeper_cape(mut mesh)
+    keeper_lantern(mut mesh)
+    keeper_scarf(mut mesh)
+    let bottom:[f64;3] = [0.0,1.32,0.0]
+    let brim:[f64;3] = [0.0,1.83,-0.034]
+    let crown:[f64;3] = [0.0,2.073,0.071]
+    mantle(mut mesh,bottom,brim,[0.46,0.407],[0.58,0.531],SEA,3)
+    mantle(mut mesh,brim,crown,[0.58,0.531],[0.275,0.28],pigment(SEA,1.4),3)
+    spindle(mut mesh,crown,[0.28,0.085,0.29],SEA,3)
+    spindle(mut mesh,[0.0,1.59,-0.34],[0.429,0.350,0.23],INK_BOOT,3)
+    for s in [-1.0f64,1.0] {
+        spindle(mut mesh,[s*0.14,1.591,-0.543],[0.033,0.092,0.041],[0.3,1.0,0.96],5)
+    }
+    // A brass circlet crosses the hood under a single split plume.
+    mantle(mut mesh,[0.0,1.85,-0.034],[0.0,1.915,-0.013],[0.576,0.529],[0.50,0.475],BRASS,2)
+    let plume:[f64;3] = [-0.69,2.27,0.194]
+    facet(mut mesh,[-0.24,1.89,0.21],[-0.57,2.03,0.17],plume,FLAME,3)
+    facet(mut mesh,plume,[-0.30,2.15,0.245],[-0.24,1.89,0.21],BRASS,2)
+    move mesh
+}
+
+// A floating flame with two translucent-looking, folded amber wings.
+// Its local origin is the centre of the glowing body. The caller adds bob.
+pub fn frontier_wisp() -> Vec<f32> {
+    let mesh = Vec.with_capacity<f32>(3000)
+    let halo:[f64;3] = [1.0,0.65,0.092]
+    let body:[f64;3] = [0.0,0.0,0.0]
+    spindle(mut mesh,body,[0.258,0.298,0.197],halo,4)
+    spindle(mut mesh,[0.061,0.21,-0.021],[0.118,0.225,0.107],FLAME,4)
+    for s in [-1.0f64,1.0] {
+        let tip = [s*0.576,0.372,-0.090]
+        let vane = [s*0.289,0.273,0.016]
+        let edge = [s*0.44,0.075,0.069]
+        let joint = [s*0.138,-0.071,0.016]
+        let n = [s*0.4,0.52,0.83]
+        for p in [tip,vane,joint] { paint_point(mut mesh,p,n,[1.0,0.81,0.48],4) }
+        for p in [tip,edge,joint] { paint_point(mut mesh,p,n,FLAME,4) }
+        for p in [joint,[s*0.434,-0.13,0.051],[s*0.365,-0.035,0.003]] {
+            paint_point(mut mesh,p,n,halo,4)
+        }
+        spindle(mut mesh,[s*0.076,0.023,0.181],[0.035,0.076,0.039],INK_BOOT,3)
+    }
+    spindle(mut mesh,[0.0,-0.392,0.0],[0.051,0.075,0.052],FLAME,4)
+    move mesh
+}
+
+test "hero and spirit triangles stay within their camera culling spheres" {
+    let hero = frontier_hero()
+    let wisp = frontier_wisp()
+    assert hero.len()%30==0 && wisp.len()%30==0
+    for i in 0u64..hero.len()/10 {
+        let a = i*10
+        let r = hero[a]*hero[a]+hero[a+1]*hero[a+1]+hero[a+2]*hero[a+2]
+        assert r<=2.4*2.4 && hero[a+1]>=0.0
+        for k in 0u64..10 { assert std.f32.is_finite(hero[a+k]) }
+    }
+    for i in 0u64..wisp.len()/10 {
+        let a = i*10
+        let r = wisp[a]*wisp[a]+wisp[a+1]*wisp[a+1]+wisp[a+2]*wisp[a+2]
+        assert r<=0.83*0.83
+        for k in 0u64..10 { assert std.f32.is_finite(wisp[a+k]) }
+    }
+}

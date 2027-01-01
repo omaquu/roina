@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0e0e14">
+    <title>Roina Engine · Blood</title>
+    <meta name="description" content="Kokeile Roina-pelimoottorin ominaisuuksia selaimessa. Kaikki testipelit on kirjoitettu Bloodilla.">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%230e0e14' rx='8'/%3E%3Cpath fill='%23ff725b' d='M11 6h19l6 7-3 9-7 3 6 9h-9L14 20h11l2-6H8zM7 17h8L9 34H1z'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="gallery.css">
+    <script defer src="gallery.js"></script>
+  </head>
+  <body id="top">
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="play" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M5 4c0-1.6 1.8-2.5 3.1-1.7l13 8c1.2.7 1.2 2.7 0 3.4l-13 8C6.8 22.5 5 21.6 5 20Z"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+      <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="keyboard" viewBox="0 0 24 24">
+        <rect x="1.5" y="5" width="21" height="14" rx="3"/>
+        <path d="M5.5 9h.1m3.2 0h.1m3.1 0h.1m3.1 0h.1m3.1 0h.1M5.5 12h.1m3.2 0h.1m3.1 0h.1m3.1 0h.1m3.1 0h.1M8 15h8"/>
+      </symbol>
+      <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></symbol>
+      <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="code" viewBox="0 0 24 24"><path d="m6 7-5 5 5 5m12-10 5 5-5 5m-4-14-4 18"/></symbol>
+      <symbol id="book" viewBox="0 0 24 24"><path d="M5 19V6a3 3 0 0 1 3-3h11v13H8a2.5 2.5 0 0 0 0 5h11v-5M9 8h6"/></symbol>
+    </svg>
+    <a class="skip" href="#library" data-text="skip"></a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="#top" aria-label="Roina Engine">
+          <svg width="40" height="40" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M11 6h19l6 7-3 9-7 3 6 9h-9L14 20h11l2-6H8zM7 17h8L9 34H1z"/></svg>
+          <span>ROINA <b>ENGINE</b></span>
+        </a>
+        <span class="version">0.1.0-alpha</span>
+        <nav>
+          <a id="source" href="https://github.com/omaquu/roina#readme"><svg class="icon"><use href="#code"/></svg>GitHub</a>
+          <a id="sdk" href="https://github.com/omaquu/roina/blob/main/docs/GAME-SDK.md">
+            <svg class="icon"><use href="#book"/></svg><span data-text="make"></span>
+          </a>
+          <button id="language"><svg class="icon"><use href="#globe"/></svg><span>EN</span></button>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <noscript>Ota JavaScript käyttöön peliluetteloa varten. Enable JavaScript for the game catalog.</noscript>
+      <section id="feature" aria-labelledby="headline">
+        <img id="scene" alt="" fetchpriority="high">
+        <div class="feature-copy" aria-live="polite">
+          <div class="eyebrow"><span id="focus-label"></span><span id="focus-index"></span></div>
+          <h1 id="headline"></h1>
+          <p id="description"></p>
+          <a id="launch" class="button"><svg class="icon"><use href="#play"/></svg><span data-text="launch"></span></a>
+        </div>
+        <div id="slides">
+          <button id="prev"><svg class="icon"><use href="#arrow"/></svg></button>
+          <div id="markers"></div>
+          <button id="next"><svg class="icon"><use href="#arrow"/></svg></button>
+        </div>
+      </section>
+      <section id="library" aria-labelledby="heading">
+        <div class="section-title">
+          <h2 id="heading" data-text="library"></h2>
+          <span id="count"></span>
+          <label class="search-box">
+            <svg class="icon"><use href="#search-icon"/></svg>
+            <input id="search" type="search" maxlength="80" autocomplete="off" spellcheck="false">
+            <kbd>/</kbd>
+          </label>
+        </div>
+        <div id="filters" role="group"></div>
+        <div id="gallery"></div>
+        <div id="empty" hidden>
+          <p data-text="empty"></p>
+          <button class="button" id="clear" data-text="clear"></button>
+        </div>
+        <p id="announce" class="sr" role="status"></p>
+      </section>
+    </main>
+    <footer class="wrap">
+      <p data-text="about"></p>
+      <a href="#top"><span data-text="top"></span><svg class="icon"><use href="#arrow"/></svg></a>
+    </footer>
+    <template id="card">
+      <article>
+        <a class="open">
+          <div class="shot">
+            <img width="1280" height="720" loading="lazy" decoding="async" alt="">
+            <div class="play"><svg class="icon"><use href="#play"/></svg></div>
+          </div>
+          <div class="copy">
+            <h3></h3>
+            <p></p>
+          </div>
+        </a>
+        <details>
+          <summary>
+            <svg class="icon"><use href="#keyboard"/></svg><span></span><svg class="icon"><use href="#chevron"/></svg>
+          </summary>
+          <div class="commands"></div>
+        </details>
+      </article>
+    </template>
+  </body>
+</html>

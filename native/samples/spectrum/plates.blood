@@ -1,0 +1,175 @@
+namespace roina
+
+// One-based gallery numbers are part of the agent API. Keep old slots stable.
+priv const PLATES: i32 = 58
+
+priv fn plate_name(id:i32) -> str {
+    match id {
+        1 => "ASTRAL SEAL"
+        2 => "AUTO EXPOSURE"
+        3 => "BASALT TIDE"
+        4 => "COLOR CURVES"
+        5 => "COLOR GRADING LUT"
+        6 => "CRIMSON CROSS"
+        7 => "ELEMENTAL"
+        8 => "EMBER BRAND"
+        9 => "FILM GRAIN"
+        10 => "FLOW MAP"
+        11 => "FOG OF WAR"
+        12 => "FRESNEL RIM"
+        13 => "FROST SHATTER"
+        14 => "FXAA"
+        15 => "IMAGE SHARPENING"
+        16 => "INK SLASH"
+        17 => "INSTANCED GRASS"
+        18 => "LAVA FLOW"
+        19 => "LEAF CYCLONE"
+        20 => "LENS DISTORTION"
+        21 => "LENS FLARE"
+        22 => "LIFT GAMMA GAIN"
+        23 => "MATCAP LOOKDEV"
+        24 => "MESH PAINTER"
+        25 => "MESH PARTICLES"
+        26 => "METEOR FALL"
+        27 => "MIRROR FRACTURE"
+        28 => "MOLTEN CLEAVE"
+        29 => "MSAA"
+        30 => "NOISE DISSOLVE"
+        31 => "PANINI PROJECTION"
+        32 => "PARALLAX FOIL"
+        33 => "PERFECT PARRY"
+        34 => "PRISM SHOCKWAVE"
+        35 => "RAINBOW BLACK HOLE"
+        36 => "RIFT STRIKE"
+        37 => "RISING FLAME"
+        38 => "ROSE AEGIS"
+        39 => "ROSE SHAFTS"
+        40 => "SDF PARTICLE COLLISION"
+        41 => "SMAA"
+        42 => "THUNDER FLASH"
+        43 => "TIDAL LANCE"
+        44 => "TIDE CUT"
+        45 => "TRIPLANAR MAPPING"
+        46 => "BLACK HOLE"
+        47 => "COLORFUL BIG EXPLOSION"
+        48 => "DARK LIGHTNING"
+        49 => "DARK PILLAR BURST"
+        50 => "DIMENSIONAL REND"
+        51 => "PORTAL"
+        52 => "VIGNETTE"
+        53 => "WATER STRIKE"
+        54 => "WHITE BALANCE"
+        55 => "REALISTIC WATER"
+        56 => "STYLIZED WATER"
+        57 => "FIREWORKS"
+        58 => "SNOW"
+        _ => "UNKNOWN"
+    }
+}
+
+priv fn plate(id:i32,x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    match id {
+        1 => fx_astral_seal(x,y,t,strength)
+        2 => fx_auto_exposure(x,y,t,strength)
+        3 => fx_basalt_tide(x,y,t,strength)
+        4 => fx_color_curves(x,y,t,strength)
+        5 => fx_color_grading_lut(x,y,t,strength)
+        6 => fx_crimson_cross(x,y,t,strength)
+        7 => fx_elemental(x,y,t,strength)
+        8 => fx_ember_brand(x,y,t,strength)
+        9 => fx_film_grain(x,y,t,strength)
+        10 => fx_flow_map(x,y,t,strength)
+        11 => fx_fog_of_war(x,y,t,strength)
+        12 => fx_fresnel_rim(x,y,t,strength)
+        13 => fx_frost_shatter(x,y,t,strength)
+        14 => fx_fxaa(x,y,t,strength)
+        15 => fx_image_sharpening(x,y,t,strength)
+        16 => fx_ink_slash(x,y,t,strength)
+        17 => fx_instanced_grass(x,y,t,strength)
+        18 => fx_lava_flow(x,y,t,strength)
+        19 => fx_leaf_cyclone(x,y,t,strength)
+        20 => fx_lens_distortion(x,y,t,strength)
+        21 => fx_lens_flare(x,y,t,strength)
+        22 => fx_lift_gamma_gain(x,y,t,strength)
+        23 => fx_matcap_lookdev(x,y,t,strength)
+        24 => fx_mesh_painter(x,y,t,strength)
+        25 => fx_mesh_particles(x,y,t,strength)
+        26 => fx_meteor_fall(x,y,t,strength)
+        27 => fx_mirror_fracture(x,y,t,strength)
+        28 => fx_molten_cleave(x,y,t,strength)
+        29 => fx_msaa(x,y,t,strength)
+        30 => fx_noise_dissolve(x,y,t,strength)
+        31 => fx_panini_projection(x,y,t,strength)
+        32 => fx_parallax_foil(x,y,t,strength)
+        33 => fx_perfect_parry(x,y,t,strength)
+        34 => fx_prism_shockwave(x,y,t,strength)
+        35 => fx_rainbow_black_hole(x,y,t,strength)
+        36 => fx_rift_strike(x,y,t,strength)
+        37 => fx_rising_flame(x,y,t,strength)
+        38 => fx_rose_aegis(x,y,t,strength)
+        39 => fx_rose_shafts(x,y,t,strength)
+        40 => fx_sdf_particle_collision(x,y,t,strength)
+        41 => fx_smaa(x,y,t,strength)
+        42 => fx_thunder_flash(x,y,t,strength)
+        43 => fx_tidal_lance(x,y,t,strength)
+        44 => fx_tide_cut(x,y,t,strength)
+        45 => fx_triplanar_mapping(x,y,t,strength)
+        46 => fx_vfx_black_hole(x,y,t,strength)
+        47 => fx_vfx_colorful_big_explosion(x,y,t,strength)
+        48 => fx_vfx_dark_lightning(x,y,t,strength)
+        49 => fx_vfx_dark_pillar_burst(x,y,t,strength)
+        50 => fx_vfx_dimensional_rend(x,y,t,strength)
+        51 => fx_vfx_portal(x,y,t,strength)
+        52 => fx_vignette(x,y,t,strength)
+        53 => fx_water_strike(x,y,t,strength)
+        54 => fx_white_balance(x,y,t,strength)
+        55 => fx_realistic_water(x,y,t,strength)
+        56 => fx_stylized_water(x,y,t,strength)
+        57 => fx_fireworks(x,y,t,strength)
+        58 => fx_snow(x,y,t,strength)
+        _ => fx_rgb(0.0,0.0,0.0)
+    }
+}
+
+// Arcana uses these three kernels on actual 3D surfaces. Use their same
+// scalar profiles on a circular section for side-by-side comparison here.
+priv fn fx_fresnel_rim(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let c = 1.0-(x*x+y*y)/0.48
+    if c < 0.0 { return fx_night(x,y,t) }
+    let z = std.f64.sqrt(c)
+    let rim = rim_gain(z,1.9,strength*2.7)
+    let glint = fx_glow(fx_len(x+0.28,y-0.31),0.103)
+    fx_add(fx_rgb(0.16*z+glint,0.19*z+glint,0.36*z+glint),fx_scale(fx_rgb(0.18,0.83,1.0),rim))
+}
+priv fn fx_noise_dissolve(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    if std.f64.abs(x)+std.f64.abs(y) > 0.82 { return fx_night(x,y,t) }
+    let sample = dissolve_at(x*0.68,y*0.68,strength*(0.56+0.32*std.f64.sin(t*1.7)),0.072)
+    if sample[1] == 0.0 { return fx_night(x,y,t) }
+    fx_add(fx_rgb(0.19,0.24,sample[0]),fx_scale(fx_rgb(1.0,0.48,0.07),sample[2]))
+}
+priv fn fx_vfx_portal(x:f64,y:f64,t:f64,strength:f64) -> FxRgb {
+    let r = fx_len(x,y)
+    let path = vortex_path(fx_sat(1.0-r/0.74),strength*5.0,0.74)
+    let a = std.f64.atan2(y,x+0.000001)+path[2]-t
+    let beams = fx_glow(std.f64.sin(5.0*a),0.31)*path[0]*fx_smooth(0.75,0.54,r)
+    let edge = fx_glow(r-0.69,0.043)
+    let ink = fx_mix(fx_rgb(0.86,0.18,1.0),fx_rgb(0.13,0.89,1.0),0.5+y)
+    fx_add(fx_night(x,y,t),fx_scale(ink,strength*(edge+1.6*beams)))
+}
+
+test "all gallery slots have a visible finite field at one second" {
+    for id in 1i32..(PLATES+1) {
+        let low = 10.0
+        let high = -10.0
+        for j in 0..15 {
+            for i in 0..27 {
+                let col = plate(id,(i.to_f64()-13.0)/7.5,(j.to_f64()-7.0)/7.5,1.0,0.85)
+                let light = col.r+col.g+col.b
+                assert std.f64.is_finite(light)
+                low = std.f64.min(low,light)
+                high = std.f64.max(high,light)
+            }
+        }
+        assert high > low+0.01
+    }
+}

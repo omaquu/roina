@@ -1,0 +1,260 @@
+namespace clusterlod
+
+// A forest in parent-before-child order. Every root has parent -1.
+// Bounds are conservative spheres enclosing each node's complete subtree.
+@derive(Copy)
+pub struct Node {
+    parent: i32
+    triangles: i32
+    error_m: f64
+    ready: bool = true
+}
+
+pub struct Cut {
+    valid: bool = false
+    ids: Vec<i32> = []
+    // Parents in refinement order. A page request covers all four children.
+    splits: Vec<i32> = []
+    triangles: i32 = 0
+    vp: [f64;16] = [0.0;16]
+}
+
+@derive(Copy)
+priv struct Branch {
+    visible: bool = false
+    selected: bool = false
+    available: bool = true
+    count: u64 = 0
+    children: [u8;4] = [0;4]
+    cost: i64 = 0
+    draws: i32 = 0
+    pixels: f64 = 0.0
+    depth: f64 = 0.0
+}
+
+// Start with complete root coverage. Replace a selected node atomically
+// with its visible children only when all four are resident. Reconsider
+// priority after every split since a new child can outrank another root.
+pub fn select(nodes: [Node], bounds: [f64], camera: [f64], height: i32,
+              tolerance: f64, budget: i32, max_draws: i32) -> Cut {
+    let count = nodes.len()
+    if count > 256 || bounds.len() != 4*count || height <= 0 ||
+        budget < 0 || max_draws < 0 || !(tolerance > 0.0 && std.f64.is_finite(tolerance)) {
+        return Cut {}
+    }
+    let frame: [f64;272] = [0.0;272]
+    let end = roina.plan(camera,bounds,mut frame[0..16+count])
+    if end == 0 { return Cut {} }
+    let table: [Branch;256] = [Branch {};256]
+    for j in 16u64..end.to_u64() { table[frame[j].to_u64()].visible = true }
+    let focal = height.to_f64()/(2.0*camera[6])
+    let triangles = 0i64
+    let draws = 0i32
+    for i in 0u64..count {
+        let n = nodes[i]
+        if n.parent < -1 || n.parent >= i.to_i32() || n.triangles < 1 ||
+            !(n.error_m >= 0.0 && n.error_m <= 100000000.0) { return Cut {} }
+        if n.parent < 0 {
+            if table[i].visible {
+                if !n.ready { return Cut {} }
+                table[i].selected = true
+                triangles += n.triangles.to_i64()
+                draws += 1
+            }
+        } else {
+            let p = n.parent.to_u64()
+            let k = table[p].count
+            if k == 4 { return Cut {} }
+            table[p].children[k] = i.to_u8()
+            table[p].count += 1
+            if !n.ready { table[p].available = false }
+            if table[i].visible {
+                table[p].cost += n.triangles.to_i64()
+                table[p].draws += 1
+            }
+        }
+        // Clip W is positive view depth. The front of the sphere bounds
+        // projected error even when the camera intersects the cluster.
+        if table[i].visible && n.error_m > 0.0 {
+            let j = 4*i
+            let depth = frame[3]*bounds[j]+frame[7]*bounds[j+1]+frame[11]*bounds[j+2]+frame[15]
+            table[i].depth = std.f64.abs(depth)
+            table[i].pixels = n.error_m*focal/std.f64.max(camera[8],depth-bounds[j+3])
+        }
+    }
+    if triangles > budget.to_i64() || draws > max_draws { return Cut {} }
+
+    // Only internal nodes can split. A forest of 256 nodes has at most
+    // 63 branches. Record these in source order for deterministic ties.
+    let candidates: [u64;64] = [0;64]
+    let length = 0u64
+    for i in 0u64..count {
+        if table[i].count == 0 { continue }
+        if table[i].count != 4 { return Cut {} }
+        if table[i].available && table[i].draws > 0 && table[i].pixels > tolerance {
+            candidates[length] = i
+            length += 1
+        }
+    }
+    let splits = Vec.with_capacity<i32>(length)
+    loop {
+        let best = count
+        let score = tolerance
+        let nearest = 0.0
+        for j in 0u64..length {
+            let i = candidates[j]
+            // Equal errors at the near plane prefer the closer centre.
+            // Equal depths keep the first candidate in source order.
+            if !table[i].selected || table[i].pixels < score ||
+                (table[i].pixels == score && table[i].depth >= nearest) { continue }
+            if draws-1+table[i].draws > max_draws ||
+                triangles-nodes[i].triangles.to_i64()+table[i].cost > budget.to_i64() { continue }
+            best = i
+            score = table[i].pixels
+            nearest = table[i].depth
+        }
+        if best == count { break }
+        splits.push(best.to_i32())
+        let branch = table[best]
+        draws += branch.draws-1
+        triangles += branch.cost-nodes[best].triangles.to_i64()
+        table[best].selected = false
+        for child in branch.children {
+            let id = child.to_u64()
+            if table[id].visible { table[id].selected = true }
+        }
+    }
+    let cut = Cut { valid:true, triangles:triangles.to_i32(), splits:move splits, ids:Vec.with_capacity<i32>(draws.to_u64()) }
+    for i in 0u64..16 { cut.vp[i] = frame[i] }
+    for i in 0u64..count {
+        if table[i].selected { cut.ids.push(i.to_i32()) }
+    }
+    move cut
+}
+
+priv fn test_camera() -> [f64;10] {
+    [0.0,0.0,0.0, 0.0,0.0,-1.0, 1.0,1.0, 0.1,1000.0]
+}
+
+priv fn test_bounds(count: u64) -> Vec<f64> {
+    let b = Vec.filled<f64>(4*count,0.0)
+    for i in 0u64..count {
+        b[i*4+2] = -10.0
+        b[i*4+3] = 1.0
+    }
+    move b
+}
+
+priv fn test_tree() -> [Node;5] {
+    let nodes: [Node;5] = [Node { parent:0, triangles:4, error_m:0.0 };5]
+    nodes[0] = Node { parent:-1, triangles:8, error_m:0.1 }
+    nodes
+}
+
+test "screen-space refinement respects draw and triangle limits and missing children" {
+    let nodes = test_tree()
+    let b = test_bounds(5)
+    let c = test_camera()
+    let low = select(nodes,b,c,180,1.1,16,4)
+    assert low.valid && low.triangles == 8 && low.ids.len() == 1 && low.ids[0] == 0
+    assert low.vp[0] == 1.0 && low.vp[11] == -1.0
+    let fine = select(nodes,b,c,360,1.1,16,4)
+    assert fine.valid && fine.triangles == 16 && fine.ids.len() == 4
+    for i in 0u64..4 { assert fine.ids[i] == i.to_i32()+1 }
+    assert select(nodes,b,c,360,1.1,15,4).triangles == 8
+    assert select(nodes,b,c,360,1.1,16,3).triangles == 8
+    nodes[3].ready = false
+    assert select(nodes,b,c,360,1.1,16,4).triangles == 8
+    b[14] = 10.0
+    assert select(nodes,b,c,360,1.1,16,4).triangles == 8
+}
+
+test "partial frustum selection and loose parent bounds keep coverage" {
+    let nodes = test_tree()
+    let b = test_bounds(5)
+    let c = test_camera()
+    b[0] = 12.0
+    b[3] = 5.0
+    for i in 1u64..5 { b[4*i] = if i == 2 { 10.0 } else { 14.0 } }
+    let partial = select(nodes,b,c,360,1.0,8,1)
+    assert partial.valid && partial.triangles == 4 && partial.ids[0] == 2
+    b[8] = 14.0
+    let coarse = select(nodes,b,c,360,1.0,8,1)
+    assert coarse.ids.len() == 1 && coarse.ids[0] == 0
+    b[0] = 18.0
+    let empty = select(nodes,b,c,360,1.0,0,0)
+    assert empty.valid && empty.ids.is_empty() && empty.triangles == 0
+}
+
+test "projected error wins across interleaved siblings with stable near-plane ties" {
+    let nodes: [Node;10] = [Node { parent:-1, triangles:2, error_m:1.0 };10]
+    for i in 2u64..10 { nodes[i].parent = (i%2).to_i32() }
+    let b = test_bounds(10)
+    let c = test_camera()
+    b[3] = 12.0
+    b[7] = 12.0
+    let first = select(nodes,b,c,360,1.0,10,5)
+    assert first.splits.len() == 1 && first.splits[0] == 0
+    assert first.triangles == 10 && first.ids.len() == 5 && first.ids[0] == 1
+    for i in 1u64..5 { assert first.ids[i] == i.to_i32()*2 }
+    b[6] = -9.0
+    let close = select(nodes,b,c,360,1.0,10,5)
+    assert close.splits.len() == 1 && close.splits[0] == 1
+    assert close.ids[0] == 0 && close.ids[1] == 3
+    nodes[0].error_m = 2.0
+    assert select(nodes,b,c,360,1.0,10,5).ids[0] == 1
+    nodes[2].triangles = 2147483647
+    let affordable = select(nodes,b,c,360,1.0,2147483647,5)
+    assert affordable.ids[0] == 0 && affordable.triangles == 10
+}
+
+test "invalid forests and impossible root budgets return no partial selection" {
+    let b = test_bounds(5)
+    let c = test_camera()
+    let nodes = test_tree()
+    assert !select(nodes,b,c,360,1.0,7,4).valid
+    assert !select(nodes,b,c,360,1.0,16,0).valid
+    assert !select(nodes,b,c,360,std.f64.NAN,16,4).valid
+    assert !select(nodes,b,[],360,1.0,16,4).valid
+    assert !select(nodes,[],c,360,1.0,16,4).valid
+    assert !select(nodes[0..4],b.view_of()[0..16],c,360,1.0,16,4).valid
+    nodes[1].parent = 1
+    assert !select(nodes,b,c,360,1.0,16,4).valid
+    nodes[1].parent = 0
+    nodes[0].ready = false
+    assert !select(nodes,b,c,360,1.0,16,4).valid
+    let huge = Vec.filled<Node>(257,nodes[0])
+    assert !select(huge,test_bounds(257),c,360,1.0,16,4).valid
+    let roots = Vec.filled<Node>(256,Node { parent:-1, triangles:1, error_m:0.0 })
+    assert select(roots,test_bounds(256),c,360,1.0,256,256).ids.len() == 256
+}
+
+test "every leaf is covered exactly once under changing budgets and residency" (seed: u64) {
+    let nodes: [Node;21] = [Node { parent:-1, triangles:4, error_m:1.0 };21]
+    let b = test_bounds(21)
+    let x = seed
+    for _ in 0..16 {
+        for i in 1u64..21 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1)
+            nodes[i].parent = ((i-1)/4).to_i32()
+            nodes[i].ready = (x>>32)%10 != 0
+            nodes[i].triangles = 1+((x>>32)%12).to_i32()
+        }
+        let budget = 4+((x>>16)%121).to_i32()
+        let limit = 1+((x>>42)%16).to_i32()
+        let out = select(nodes,b,test_camera(),360,1.0,budget,limit)
+        assert out.valid && out.triangles <= budget && out.ids.len() <= limit.to_u64()
+        let seen: [i32;21] = [0;21]
+        let sum = 0i32
+        for id in out.ids {
+            let i = id.to_u64()
+            assert nodes[i].ready
+            sum += nodes[i].triangles
+            seen[i] += 1
+        }
+        assert sum == out.triangles
+        for leaf in 5u64..21 {
+            assert seen[0]+seen[(leaf-1)/4]+seen[leaf] == 1
+        }
+    }
+}

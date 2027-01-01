@@ -1,0 +1,12 @@
+namespace roina
+
+// Resolve both pipelines before claiming the canvas. WebGL can still
+// use the same Wasm instance if the adapter or shaders are unavailable.
+@export("roina_gpu_prepare")
+pub fn gpu_prepare() {
+    provide { Host } { Host.gpu_shaders(mesh_wgsl(),visibility_wgsl()) }
+}
+
+priv fn prepare_mesh_device() -> i32 needs { Host } {
+    Host.gpu_enabled()
+}

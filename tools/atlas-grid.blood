@@ -1,0 +1,121 @@
+namespace roina
+
+// Row-major groups of four siblings. Each child has 1,536 LE16 indices.
+// Bind each page to its logical ID via a build-time table in the client.
+priv fn leaf_pages() -> Vec<u8> {
+    let ids = clustergrid.pattern(16,1)
+    assert ids.len() == 1536
+    let bytes = Vec.with_capacity<u8>(32*12288)
+    for group in 0i32..32 {
+        for child in 0i32..4 {
+            let col = group%8*2+child%2
+            let row = group/8*2+child/2
+            let origin = (row*257+col)*16
+            for local in ids {
+                let global = origin+local/17*257+local%17
+                assert global >= 0 && global < 257*129
+                bytes.push((global&255).to_u8())
+                bytes.push((global>>8).to_u8())
+            }
+        }
+    }
+    move bytes
+}
+
+// All three LODs lie on a common 2 m grid. No triangle straddles
+// one of its lines. Each X section is piecewise linear between a subset
+// of these five heights, so their extrema also bound the simplified edges.
+priv fn sections(vertices: [[f32;10]]) -> str {
+    let source = "namespace roina\n\npriv fn ridge_sections() -> [u16;2080] {\n    [\n"
+    for plane in 0u64..65 {
+        for strip in 0u64..32 {
+            let low = 255u16
+            let high = 0u16
+            for i in 0u64..5 {
+                let h = vertices[(strip*4+i)*257+plane*4][1].to_f64()*10.0
+                assert h >= 0.0 && h < 254.0
+                low = std.num.min(low,std.f64.floor(h).to_u16())
+                high = std.num.max(high,std.f64.ceil(h).to_u16())
+            }
+            // Widen by a further decimetre for target-specific rounding.
+            if low > 0 { low -= 1 }
+            let packed = low | ((high+1)<<8)
+            source.push("$packed,")
+        }
+        source.push("\n")
+    }
+    source.push("    ]\n}\n")
+    source
+}
+
+// Bake one topology per level. Meshes continue to share the original
+// terrain samples and normals across all levels and both UDIMs.
+pub fn main() fails { std.sys.IoError } {
+    let source = "namespace roina\n\npriv fn cluster_pattern(level: i32) -> Vec<i32> {\n"
+    let errors = "priv fn cluster_errors() -> [f64;40] {\n    [\n"
+    let heights = "priv fn cluster_heights() -> [f64;168] {\n    [\n"
+    let vertices = atlas_vertices()
+    for level in 0i32..3 {
+        let size = [64i32,32,16][level.to_u64()]
+        let ids = clustergrid.pattern(size,size/16)
+        assert !ids.is_empty()
+        source.push("    if level == $level { return [\n")
+        for i in 0u64..ids.len() {
+            if i%24 == 0 { source.push("        ") }
+            source.push("${ids[i]},")
+            if i%24 == 23 { source.push("\n") }
+        }
+        source.push("    ] }\n")
+        let cols = 256/size
+        // Every level references a subset of this dense grid. Round outward
+        // to decimetres and keep a margin for target-specific float rounding.
+        for row in 0i32..(128/size) {
+            heights.push("        ")
+            for col in 0i32..cols {
+                let origin = (row*257+col)*size
+                let peak = 0.0f32
+                for z in 0i32..(size+1) {
+                    for x in 0i32..(size+1) {
+                        peak = std.f32.max(peak,vertices[(origin+z*257+x).to_u64()][1])
+                    }
+                }
+                let dm = std.f64.ceil(peak.to_f64()*10.0).to_u64()+1
+                heights.push("$dm.0/10.0,")
+            }
+            heights.push("\n")
+        }
+        if level == 2 { continue }
+        for row in 0i32..(128/size) {
+            errors.push("        ")
+            for col in 0i32..cols {
+                let origin = (row*257+col)*size
+                let deviation = clustergrid.error_m(vertices,257,origin,size,ids)
+                assert deviation >= 0.0 && deviation < 13.0
+                // Round upward to whole micrometres for a stable upper bound.
+                let microns = std.f64.ceil(deviation*1000000.0).to_u64()
+                errors.push("$microns.0/1000000.0,")
+            }
+            errors.push("\n")
+        }
+    }
+    source.push("    []\n}\n\n")
+    source.push(heights)
+    source.push("    ]\n}\n\n")
+    source.push(errors)
+    source.push("    ]\n}\n")
+    let pages = leaf_pages()
+    source.push("\npriv fn cluster_hashes() -> [u32;32] {\n    [\n")
+    for group in 0u64..32 {
+        let hash = 2166136261u32
+        for byte in pages[group*12288..(group+1)*12288] {
+            hash = (hash ^ byte.to_u32()).wrapping_mul(16777619)
+        }
+        source.push("        ${hash}u32,\n")
+    }
+    source.push("    ]\n}\n")
+    provide { std.sys.Host } {
+        std.sys.Fs.write_atomic("atlas-sections.blood",std.bytes.of_str(sections(vertices)))?
+        std.sys.Fs.write_atomic("atlas.rgeo",pages)?
+        std.sys.Fs.write_atomic("atlas-patterns.blood",std.bytes.of_str(source))?
+    }
+}

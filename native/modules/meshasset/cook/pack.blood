@@ -1,0 +1,126 @@
+namespace meshcook
+
+// Weld complete vertex records only. A shared position can carry distinct
+// normals, base colours or PBR slots. First occurrence fixes the index.
+@derive(Copy,Eq,Hash)
+priv struct Key {
+    x:u32, y:u32, z:u32, nx:u32, ny:u32, nz:u32, r:u32, g:u32, b:u32, slot:u32
+}
+
+priv struct Bank {
+    vertices: Vec<u8> = []
+    indices: Vec<u8> = []
+}
+
+priv fn weld(data: [f32], order: [i32]) -> Bank {
+    let ids = Map.new<Key,u16>()
+    let bank = Bank {}
+    for id in order {
+        for j in 0u64..3 {
+            let at = id.to_u64()*30+j*10
+            let v: [u32;10] = [0;10]
+            for k in 0u64..10 {
+                let x = data[at+k]
+                if x != 0.0 { v[k] = x.to_bits() }
+            }
+            let key = Key { x:v[0],y:v[1],z:v[2],nx:v[3],ny:v[4],nz:v[5],r:v[6],g:v[7],b:v[8],slot:v[9] }
+            if ids.lookup(key) is .Some(index) {
+                bank.indices.push_u16_le(index)
+            } else {
+                // At most 16384*3 unique corners. Never emit restart 0xffff.
+                let index = ids.len().to_u16()
+                ids.insert(key,index)
+                for word in v { bank.vertices.push_u32_le(word) }
+                bank.indices.push_u16_le(index)
+            }
+        }
+    }
+    move bank
+}
+
+// Serialize only compiler-generated numbers and base64. User text and file
+// paths never become executable source. Bounds retain the full f64 precision.
+priv fn constants(mut source: str, values: [f64]) {
+    for value in values { source.push("std.f64.from_bits(${value.to_bits()}u64),") }
+}
+
+pub fn cook(data: [f32], limit: i32) -> str {
+    let p = partition(data,limit)
+    if p.ends.is_empty() { return "" }
+    let extent: Vec<f64> = []
+    let _ = enclose(data,p.order,mut extent)
+    // Prism fits to a unit sphere using an f32 model matrix. Reject
+    // extreme offsets before normalization can lose the local geometry.
+    for i in 0u64..3 {
+        if std.f64.abs(extent[i]) > 4096.0*extent[3] { return "" }
+    }
+    let bank = weld(data,p.order)
+    let n = p.ends.len()
+    let source = "namespace roina\n\npub fn asset_clusters() -> i32 { $n }\n"
+    source.push("pub fn asset_extent() -> [f64;4] { [")
+    constants(mut source,extent)
+    source.push("] }\npriv fn cluster_bounds() -> [f64;${n*4}] { [\n")
+    for i in 0u64..n {
+        constants(mut source,p.spheres.view_of()[4*i..4*i+4])
+        source.push("\n")
+    }
+    source.push("] }\npriv fn cluster_ends() -> [i32;$n] { [")
+    for end in p.ends { source.push("$end,") }
+    source.push("] }\npriv fn vertex_data() -> str { \"")
+    source.push(std.enc.base64_str(bank.vertices,.Standard))
+    source.push("\" }\npriv fn index_data() -> str { \"")
+    source.push(std.enc.base64_str(bank.indices,.Standard))
+    source.push("\" }\n")
+    append_lod(mut source,bank,p.ends)
+    // The coarse cut only collapses edges to original corners of this
+    // leaf, so the exact full-detail box encloses both index streams.
+    source.push("priv fn cluster_boxes() -> [f64;${n*6}] { [\n")
+    for i in 0u64..n {
+        constants(mut source,p.boxes.view_of()[6*i..6*i+6])
+        source.push("\n")
+    }
+    source.push("] }\n")
+    source
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let raw = std.sys.Fs.read("input.obj")?
+        let size = std.sys.Fs.read("limit.txt")?
+        let limit = std.num.parse_i64_bytes(size) ?? 0
+        if limit < 1 || limit > 256 { return 1 }
+        let data = try { parse_obj(raw)? } catch {
+            std.Malformed { at } => {
+                std.sys.Stdio.write_out("Invalid or unsupported OBJ at byte $at\n")?
+                return 1
+            }
+        }
+        if data.len()/30 > 128*limit.to_u64() {
+            std.sys.Stdio.write_out("Model exceeds 128 clusters. Increase cluster_triangles or simplify the mesh.\n")?
+            return 1
+        }
+        let source = cook(data,limit.to_i32())
+        if source.is_empty() {
+            std.sys.Stdio.write_out("Model too far from its origin. Recenter the mesh before exporting.\n")?
+            return 1
+        }
+        std.sys.Fs.write_atomic("model.blood",std.bytes.of_str(source))?
+        0
+    }
+}
+
+test "indexing merges identical corners but keeps material seams" {
+    let data = parse_obj("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 3 2 4\nusemtl slot3\nf 1 2 3")?
+    let bank = weld(data,[0,1,2])
+    assert bank.vertices.len() == 7*40 && bank.indices.len() == 18
+    let ids: [u16;9] = [0,1,2,2,1,3,4,5,6]
+    for i in 0u64..9 { assert std.bytes.load_u16_le(bank.indices,2*i) == ids[i] }
+    assert cook(data,1) == cook(data,1)
+}
+
+test "tiny models with extreme offsets fail before the viewer loses precision" {
+    let shape = parse_obj("v 100000 0 0\nv 100000 1e-9 0\nv 100000 0 1e-9\nf 1 2 3")?
+    assert cook(shape,128).is_empty()
+    for i in 0u64..3 { shape[i*10] = 0.0 }
+    assert !cook(shape,128).is_empty()
+}

@@ -1,0 +1,187 @@
+namespace roina
+
+@repr(C)
+pub struct Scene {
+    pages: MeshCache = MeshCache {}
+    orbit: i32 = 0
+    zoom: i32 = 0
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    s.orbit = (s.orbit+240+keys[6]-keys[5])%240
+    s.zoom = std.num.max(-12,std.num.min(36,s.zoom+keys[3]-keys[4]))
+}
+
+pub fn game_metric(s: Scene) -> f64 { (s.orbit*100+s.zoom).to_f64() }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys: [i32;11] = [0;11]
+    keys[3] = 1
+    keys[5] = 1
+    for _ in 0..240 { game_tick(mut s,keys) }
+    if s.orbit != 0 || s.zoom != 36 { return false }
+    keys[3] = 0
+    keys[4] = 1
+    keys[5] = 0
+    keys[6] = 1
+    for _ in 0..60 { game_tick(mut s,keys) }
+    s.orbit == 60 && s.zoom == -12
+}
+
+test "orbit wraps in both directions and optical zoom stays bounded" {
+    assert game_test()
+}
+
+// Keep the whole bounding sphere between near and far at every zoom.
+// The comparison mode changes only cluster selection and the HUD label.
+priv fn quarry_camera(s: Scene, aspect: f64) -> [f64;10] {
+    let a = s.orbit.to_f64()*6.283185307179586/240.0
+    let elevation = 0.095f64
+    let distance = 3.2*std.f64.cos(elevation)
+    let z = s.zoom.to_f64()
+    let zoom = 1.0+0.032*z+0.0038*z*std.f64.max(0.0,z)
+    let tangent = 0.394/(std.f64.min(1.0,aspect)*zoom)
+    [distance*std.f64.sin(a),3.2*std.f64.sin(elevation),distance*std.f64.cos(a),
+        0.0,0.0,0.0,tangent,aspect,0.1,50.0]
+}
+
+test "extreme zoom and portrait aspect keep the asset between the clipping planes" {
+    let s = Scene { orbit:83, zoom:33 }
+    let a = quarry_camera(s,1.7)
+    assert a[6] < 0.07 && a[8] < 2.2 && a[9] > 4.2
+    let portrait = quarry_camera(Scene {},0.5)
+    assert portrait[6]*portrait[7] > 0.33
+}
+
+priv fn portal() -> Cover {
+    Cover { left:-1.85, right:0.11, bottom:-1.45, top:1.45, z:1.05 }
+}
+
+// These are both the opaque backing geometry and the occlusion inputs.
+// The upper shutter overlaps the left wall. The lower one leaves a gap.
+priv fn gallery_covers() -> [Cover;3] {
+    [
+        Cover { left:-1.6, right:0.018, bottom:-1.35, top:1.35, z:1.05 },
+        Cover { left:0.135, right:0.59, bottom:-1.2, top:0.055, z:1.13 },
+        Cover { left:-0.125, right:0.38, bottom:0.17, top:1.18, z:1.29 }
+    ]
+}
+
+priv fn panel_strip(mut v: Vec<f32>, x: f32, y: f32, w: f32, h: f32, z: f32, slot: f32, rgb: [f32;3]) {
+    for k in [0i32,1,3,3,2,0] {
+        v.push(x+w*(k%2).to_f32())
+        v.push(y+h*(k/2).to_f32())
+        v.push(z)
+        v.push(0.0)
+        v.push(0.0)
+        v.push(1.0)
+        for f in rgb { v.push(f) }
+        v.push(slot)
+    }
+}
+
+// Continuous slab behind the decorative fluting. The illuminated rails
+// and bevels never contribute to the occlusion volume.
+priv fn panel(mut v: Vec<f32>, c: Cover) {
+    let w = c.right-c.left
+    let h = c.top-c.bottom
+    panel_strip(mut v,c.left,c.bottom,w,h,c.z,0.0,[0.012,0.018,0.039])
+    let y = (c.bottom+c.top)*0.5-h*0.25
+    for i in 0i32..20 {
+        let x = c.left+i.to_f32()*w/20.0
+        panel_strip(mut v,x,c.bottom,w*0.047,h,c.z+0.002,1.0,[0.047,0.097,0.145])
+        panel_strip(mut v,x,c.bottom,0.002,h,c.z+0.004,1.0,[0.16,0.26,0.31])
+        let tick = if PAGE_MANY { y+i.to_f32()*h*0.026 } else { -0.73+i.to_f32()*0.076 }
+        panel_strip(mut v,c.right-0.045,tick,0.013,0.022,c.z+0.009,4.0,[0.12,0.75,0.66])
+    }
+    panel_strip(mut v,c.right-0.029,c.bottom,0.029,h,c.z+0.006,1.0,[0.95,0.43,0.07])
+    panel_strip(mut v,c.right-0.017,c.bottom,0.005,h,c.z+0.008,4.0,[0.99,0.74,0.33])
+}
+
+priv fn shutter() -> Vec<f32> {
+    let v = Vec.with_capacity<f32>(if PAGE_MANY { 12000u64 } else { 4000u64 })
+    if PAGE_MANY {
+        for c in gallery_covers() { panel(mut v,c) }
+    } else { panel(mut v,portal()) }
+    move v
+}
+
+pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
+    Host.mesh(0,sky_cube()) == 1 && Host.mesh(2,shutter()) == 1 && upload_pages(8)
+}
+
+priv fn gallery_light(mut frame: [f32]) -> bool {
+    frame[20] = -0.63
+    frame[21] = 0.72
+    frame[22] = 0.41
+    frame[23] = 4.5
+    set_material(mut frame,0,Material { roughness:0.54 }) &&
+    set_material(mut frame,1,Material { roughness:0.26, metallic:0.91 }) &&
+    set_material(mut frame,2,Material { roughness:0.16, metallic:0.54, emission:0.22 }) &&
+    set_material(mut frame,3,Material { roughness:0.4, metallic:0.7 }) &&
+    set_material(mut frame,4,Material { roughness:0.28, emission:1.75 }) &&
+    set_material(mut frame,5,Material { roughness:0.64, metallic:0.14 })
+}
+
+priv fn quarry_hud(width: i32, height: i32, view: i32, paused: i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/430,height/270))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000)
+    }
+    let mode = if view == 1 { "REF" } else if view == 2 { "OPEN" } else { "OCC" }
+    let ice: u32 = 0x7affed
+    let gold: u32 = 0xffc767
+    hud.panel(10,10,113,41)
+    for i in 0i32..7 {
+        hud.rect(26-i,17+i,2*i+1,1,ice)
+        hud.rect(20+i,24+i,13-2*i,1,gold)
+    }
+    hud.label(40,17,2,if paused != 0 { "PAUSED" } else { "QUARRY" },0xfff0cc)
+    hud.label(18,37,1,"${asset_clusters()} CLUSTERS",ice)
+    if PAGE_EXPERIMENT {
+        // Both depth policies and their reference view share the same HUD.
+        hud.label(85,37,1,if view==2 { "OPEN" } else if PAGE_MANY { "GATES" } else { "PANEL" },gold)
+    } else { hud.label(91,37,1,mode,gold) }
+    let x = (width/scale-251)/2
+    let y = height/scale-30
+    if x > 0 && y > 70 {
+        hud.panel(x,y,251,23)
+        hud.key(x+8,y+4,"W/S","ZOOM")
+        hud.key(x+69,y+4,"A/D","ORBIT")
+        hud.key(x+136,y+4,"C","MODE")
+        hud.key(x+191,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host } {
+    let camera = quarry_camera(s,width.to_f64()/height.to_f64())
+    let q = Queue {}
+    q.add(0,transform(camera[0],camera[1],camera[2],0.0,20.0),35.0)
+    if view != 2 { q.add(2,transform(0.0,0.0,0.0,0.0,1.0),3.0) }
+    let frame: [f32;48] = [0.0;48]
+    if !gallery_light(mut frame) || !submit(q,camera,mut frame) { return false }
+    let b = asset_extent()
+    if !(b[3] > 0.0) { return false }
+    let model = transform(-b[0]/b[3],-b[1]/b[3],-b[2]/b[3],0.0,1.0/b[3])
+    if PAGE_MANY && view == 0 {
+        if !draw_pages_batch(mut s.pages,8,camera,model,height,22.0,gallery_covers(),work.enabled) { return false }
+    } else {
+        let wall = if view == 0 { portal() } else { Cover {} }
+        if !draw_pages(mut s.pages,8,camera,model,height,22.0,wall,work.enabled) { return false }
+    }
+    let key = view+3*paused
+    if key != s.hud_key || width != s.width || height != s.height {
+        if Host.mesh(1,quarry_hud(width,height,view,paused)) != 1 { return false }
+        s.hud_key = key
+        s.width = width
+        s.height = height
+    }
+    Host.draw(1,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}

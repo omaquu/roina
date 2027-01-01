@@ -1,0 +1,82 @@
+namespace roina
+
+// The SDK compiles gardens.obj to WALK_VERTICES and WALK_INDICES once.
+// The renderer and the walk surface builder read this exact geometry.
+@repr(C)
+pub struct Scene {
+    tick:u64 = 0
+    start:u64 = 0
+    path:walkmesh.Path = walkmesh.Path {}
+    pos:[i32;3] = [0,0,5000]
+    faces:u64 = 0
+    arrived:bool = false
+    west:bool = false
+    command:i32 = 0
+    hud_key:i32 = -1
+    route_key:i32 = -1
+    width:i32 = 0
+    height:i32 = 0
+}
+
+// Bake at dispatch, never per actor or presentation. Only the resulting
+// route snapshot persists. A new order sends a fresh courier from the dock.
+priv fn dispatch_letter(mut s:Scene,west:bool) {
+    let terrain = walkmesh.bake(WALK_VERTICES,WALK_INDICES,500)
+    let x = if west { -7000i32 } else { 7000i32 }
+    s.path = walkmesh.find(terrain,[0,0,5000],[x,2000,0],50,850,180)
+    s.faces = terrain.mesh.count
+    s.west = west
+    s.start = s.tick
+    s.pos = [0,0,5000]
+    s.arrived = false
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    // Only a single cardinal direction places an order. A diagonal or
+    // repeated held key cannot interrupt the current delivery.
+    let command = if keys[3]+keys[4]==0 { keys[6]-keys[5] } else { 0 }
+    if s.faces==0 || (command!=0 && command!=s.command && (s.arrived || (command<0)!=s.west)) {
+        dispatch_letter(mut s,command<0)
+    }
+    s.command = command
+    s.tick = s.tick.wrapping_add(1)
+    let pose = walkmesh.follow(s.path,s.tick-s.start)
+    if pose.valid {
+        s.pos = pose.pos
+        s.arrived = pose.arrived
+    }
+}
+
+pub fn game_metric(s:Scene) -> f64 { (s.pos[0]+s.pos[1]*10+s.pos[2]*100).to_f64() }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    for _ in 0..55 { game_tick(mut s,keys) }
+    if s.pos!=[3500,1000,0] || s.faces!=12 || s.arrived { return false }
+    for _ in 55..81 { game_tick(mut s,keys) }
+    s.arrived && s.pos==[7000,2000,0]
+}
+
+test "terrace mesh supplies both slopes and rejects walls without authored cells" {
+    assert game_test()
+    let steep = walkmesh.bake(WALK_VERTICES,WALK_INDICES,499)
+    assert steep.mesh.count==8
+    let blocked = walkmesh.find(steep,[0,0,5000],[7000,2000,0],50,850,180)
+    assert blocked.count==0
+}
+
+test "a held west order reaches the other island without rebaking each tick" {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    keys[5] = 1
+    for _ in 0..90 {
+        game_tick(mut s,keys)
+        assert s.pos[0]<=0 && s.pos[1]>=0 && s.pos[1]<=2000
+    }
+    assert s.start==0 && s.arrived && s.pos==[-7000,2000,0]
+    keys[5] = 0
+    keys[6] = 1
+    game_tick(mut s,keys)
+    assert !s.west && !s.arrived && s.start==90 && s.pos[2]>4700
+}

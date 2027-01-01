@@ -1,0 +1,117 @@
+namespace roina
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    let v = Vec.with_capacity<f32>(22000)
+    lantern(mut v,0.0,0.0,0,false,true)
+    Host.mesh(0,street())==1 && Host.mesh(1,v)==1
+}
+
+priv fn lantern_hud(width:i32,height:i32,count:i32,score:i32,paused:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/430,height/270))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(62000)
+    }
+    let mint: u32 = 0x7affed
+    let gold: u32 = 0xffc767
+    let right = width/scale-153
+    hud.panel(10,10,153,41)
+    hud.label(20,17,2,if paused!=0 { "PAUSED" } else { "LANTERN RUN" },0xfff0cc)
+    hud.label(20,37,1,"$count DRAWN / 4096 NPC",mint)
+    if right>165 {
+        hud.panel(right,10,143,41)
+        hud.label(right+10,18,1,if score==6 { "ALL SPIRITS FOUND" } else { "CATCH THE GOLD SPIRITS" },gold)
+        for i in 0i32..6 { hud.rect(right+10+i*14,34,10,7,if i<score { mint } else { 0x426576 }) }
+        hud.label(right+99,29,2,"$score/6",0xfff0cc)
+    }
+    let x = (width/scale-251)/2
+    let y = height/scale-30
+    if x>0 && y>70 {
+        hud.panel(x,y,251,23)
+        hud.key(x+8,y+4,"WASD","MOVE")
+        hud.key(x+76,y+4,"C","VIEW")
+        hud.key(x+128,y+4,"P","PAUSE")
+        hud.key(x+191,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+priv fn festival_light(mut frame:[f32]) -> bool {
+    frame[20] = -0.62
+    frame[21] = 0.81
+    frame[22] = 0.48
+    frame[23] = 3.70
+    set_material(mut frame,0,Material { roughness:0.72,metallic:0.21 }) &&
+    set_material(mut frame,1,Material { roughness:0.36,metallic:0.81 }) &&
+    set_material(mut frame,2,Material { roughness:0.42,emission:2.15 }) &&
+    set_material(mut frame,3,Material { roughness:0.32,metallic:0.37,emission:0.20 }) &&
+    set_material(mut frame,4,Material { roughness:0.25,metallic:0.51,emission:0.56 }) &&
+    set_material(mut frame,5,Material { roughness:0.25,metallic:0.38,ao:0.37 })
+}
+
+// The relative X and Z offsets of two visible lanterns in one lane are
+// invariant. The camera footprint is narrower than half of the 128 m wrap.
+// An ID that wraps out of the slice changes the membership mask. Anchor
+// at the smallest visible ID and only restage changed lane meshes.
+priv fn row_mesh(g:spatial.Grid,row:u64,mask:u64,caught:u64,origin:f64) -> Vec<f32> {
+    let mesh = Vec.with_capacity<f32>(92000)
+    for i in 0u64..64 {
+        let id = row*64+i
+        if (mask & lantern_bit(id))==0 { continue }
+        let target = gold(id) && (caught & lantern_bit(id))==0
+        lantern(mut mesh,g.x[id]-origin,g.z[id],id,target,false)
+    }
+    move mesh
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    if s.grid.count==0 { spatial.procession(mut s.grid,s.tick) }
+    let aspect = width.to_f64()/height.to_f64()
+    let x = s.x_mm.to_f64()*0.001
+    let z = s.z_mm.to_f64()*0.001
+    let camera = alley_camera(x,z,aspect,view)
+    let selected = visible_lanes(s.grid,camera,false)
+    let q = Queue {}
+    let floor_x = std.f64.floor(x/8.0+0.5)*8.0
+    let floor_z = std.f64.floor(z/8.0+0.5)*8.0
+    q.add(0,transform(floor_x,0.0,floor_z,0.0,1.0),175.0)
+    let lanes = 0i32
+    let updates = 0i32
+    for row in 0u64..64 {
+        let mask = selected.masks[row]
+        if mask==0 { continue }
+        let first = row*64
+        while (mask & lantern_bit(first))==0 { first+=1 }
+        let anchor = s.grid.x[first]
+        let mesh_id = 2+row.to_i32()
+        let caught = s.caught[row] & mask
+        if s.masks[row]!=mask || s.collected[row]!=caught {
+            if Host.mesh(mesh_id,row_mesh(s.grid,row,mask,caught,anchor))!=1 { return false }
+            s.masks[row] = mask
+            s.collected[row] = caught
+            updates += 1
+        }
+        // Every member in this batch already passed the exact sphere test.
+        q.add(mesh_id,transform(anchor,0.0,0.0,0.0,1.0),100.0)
+        lanes += 1
+    }
+    q.add(1,transform(x,0.0,z,0.0,1.0),2.0)
+    let frame: [f32;48] = [0.0;48]
+    if !festival_light(mut frame) || !submit(q,camera,mut frame) { return false }
+    let key = selected.submitted+4097*(s.score+7*paused)
+    if key!=s.hud_key || width!=s.width || height!=s.height {
+        if Host.mesh(66,lantern_hud(width,height,selected.submitted,s.score,paused))!=1 { return false }
+        s.hud_key = key
+        s.width = width
+        s.height = height
+    }
+    Host.draw(66,transform(0.0,0.0,0.0,0.0,1.0))
+    if work.enabled!=0 {
+        let query = selected.tested
+        let hits = selected.candidates
+        let active = selected.submitted
+        let row = "{\"type\":\"crowd\",\"tick\":${s.tick},\"score\":${s.score},\"tested\":$query,\"hits\":$hits,\"visible\":$active,\"lanes\":$lanes,\"uploads\":$updates,\"x_mm\":${s.x_mm},\"z_mm\":${s.z_mm},\"npc_x\":${s.grid.x[2015]}}"
+        Host.trace(row)
+    }
+    true
+}

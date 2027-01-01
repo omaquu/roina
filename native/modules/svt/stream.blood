@@ -1,0 +1,42 @@
+namespace svt
+
+pub struct Delivery {
+    updates: Vec<Update> = []
+    failed: Vec<i32> = []
+}
+
+// The only runtime disk boundary. Complete the read before changing a
+// mapping. A missing or malformed tile leaves its old victim usable.
+// Replay updates on the graphics owner in order before submitting a draw.
+pub fn stream(mut c: Cache, root: str, rgba: [u8], max_uploads: i32, max_bytes: i32) -> Delivery needs { std.sys.Fs } {
+    let ordered = requests(c.layout,rgba)
+    let todo: Vec<Request> = []
+    // Let lower-priority tiles make progress under a one-read budget.
+    // Retry failed pages once no other work fits. Keep the retry round
+    // bounded by the address space, even with repeated missing files.
+    if !c.deferred.is_empty() {
+        let eligible: Vec<Request> = []
+        for r in ordered {
+            if c.deferred[r.id.to_u64()] == 0 || lookup(c,r.id) >= 0 { eligible.push(r) }
+            if eligible.len() == c.slots.len() { break }
+        }
+        todo = choose(mut c,eligible,max_uploads,max_bytes)
+        if todo.is_empty() { c.deferred = [] }
+    }
+    if todo.is_empty() { todo = choose(mut c,ordered,max_uploads,max_bytes) }
+    let out = Delivery {}
+    for item in todo {
+        let data = read_tile(root,c.layout,item.id) catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => {
+                if c.deferred.is_empty() { c.deferred = Vec.filled<u8>(c.table.len(),0) }
+                c.deferred[item.id.to_u64()] = 1
+                out.failed.push(item.id)
+                continue
+            }
+        }
+        let update = install(mut c,item.id,move data)
+        if update.slot < 0 { out.failed.push(item.id) }
+        else { out.updates.push(update) }
+    }
+    move out
+}

@@ -1,0 +1,72 @@
+namespace roina
+
+// Adapted from GameDev-AI noise-dissolve. See native/notices/GameDev-AI.txt.
+// Evaluate the repeating lattice directly, without a separate noise texture.
+priv fn lattice(x: u32, y: u32) -> f64 {
+    let n = (x+713).wrapping_mul(1597334677) ^ (y+197).wrapping_mul(3812015801)
+    n = (n ^ (n >> 16)).wrapping_mul(2246822519)
+    (n ^ (n >> 13)).to_f64()/4294967296.0
+}
+
+priv fn octave(u: f64, v: f64, period: u32) -> f64 {
+    let x = (u-std.f64.floor(u))*period.to_f64()
+    let y = (v-std.f64.floor(v))*period.to_f64()
+    let ix = std.f64.floor(x).to_u32()%period
+    let iy = std.f64.floor(y).to_u32()%period
+    let jx = (ix+1)%period
+    let jy = (iy+1)%period
+    let fx = x-std.f64.floor(x)
+    let fy = y-std.f64.floor(y)
+    let a = fx*fx*(3.0-2.0*fx)
+    let b = fy*fy*(3.0-2.0*fy)
+    let lo = lattice(ix,iy)*(1.0-a)+lattice(jx,iy)*a
+    let hi = lattice(ix,jy)*(1.0-a)+lattice(jx,jy)*a
+    lo*(1.0-b)+hi*b
+}
+
+// Mask, binary coverage, then edge emission. Never light discarded pixels.
+pub fn dissolve_at(u: f64, v: f64, threshold: f64, width: f64) -> [f64;3] {
+    let n = 0.55*octave(u,v,5)+0.27*octave(u,v,11)+0.13*octave(u,v,23)+0.05*octave(u,v,47)
+    let mask = std.f64.min(1.0,std.f64.max(0.0,(n-0.16)/0.68))
+    let delta = mask-threshold
+    if threshold >= 1.0 || delta < 0.0 { return [mask,0.0,0.0] }
+    let glow = if threshold > 0.0 && delta < width { 1.1+0.65*(1.0-delta/width) } else { 0.0f64 }
+    [mask,1.0,glow]
+}
+
+pub fn dissolve_glsl() -> str {
+    r#"
+float dissolveHash(uvec2 p) {
+    uint n = (p.x+713u)*1597334677u ^ (p.y+197u)*3812015801u;
+    n = (n^(n>>16u))*2246822519u;
+    return float(n^(n>>13u))/4294967296.0;
+}
+float dissolveOctave(vec2 uv, uint period) {
+    vec2 p = fract(uv)*float(period);
+    uvec2 a = uvec2(p)%period, b = (a+1u)%period;
+    vec2 f = fract(p);
+    f = f*f*(3.0-2.0*f);
+    return mix(mix(dissolveHash(a),dissolveHash(uvec2(b.x,a.y)),f.x),
+               mix(dissolveHash(uvec2(a.x,b.y)),dissolveHash(b),f.x),f.y);
+}
+vec3 dissolveAt(vec2 uv, float threshold, float width) {
+    float n = .55*dissolveOctave(uv,5u)+.27*dissolveOctave(uv,11u)
+            + .13*dissolveOctave(uv,23u)+.05*dissolveOctave(uv,47u);
+    float mask = clamp((n-.16)/.68,0.,1.);
+    float d = mask-threshold;
+    if (threshold>=1. || d<0.) return vec3(mask,0.,0.);
+    return vec3(mask,1.,threshold>0. && d<width ? 1.1+.65*(1.-d/width) : 0.);
+}
+"#
+}
+
+test "cutout repeats over negative UVs with complete endpoints" {
+    for i in 0u64..65 {
+        let u = i.to_f64()/64.0
+        let a = dissolve_at(u,-0.25,0.0,0.1)
+        let b = dissolve_at(u-1.0,0.75,1.0,0.1)
+        assert a[0] == b[0] && a[0] >= 0.0 && a[0] <= 1.0
+        assert a[1] == 1.0 && b[1] == 0.0 && a[2] == 0.0 && b[2] == 0.0
+        assert dissolve_at(u,-0.25,0.3,0.0)[2] == 0.0
+    }
+}

@@ -1,0 +1,95 @@
+namespace roina
+
+@repr(C)
+pub struct Scene {
+    x: f64 = 0.0
+    z: f64 = 0.0
+    time: f64 = 0.0
+    speed: f64 = 0.0
+    heading: f64 = 0.0
+    bank: f64 = 0.0
+    ticks: u32 = 0
+    gate: u32 = 0
+    paused: i32 = 0
+    last_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+pub fn gate_x(index: u32) -> f64 {
+    match index {
+        1 => 7.0
+        2 => -4.0
+        3 => -10.0
+        4 => 3.0
+        _ => 0.0
+    }
+}
+pub fn gate_z(index: u32) -> f64 { -22.0 - 27.0 * index.to_f64() }
+
+// Fixed chart coordinates are shared by navigation and collision tests.
+pub fn coast() -> [f64;36] {
+    [-16.0,-36.0,7.6, 20.0,-12.0,6.7, -25.0,1.0,8.0,
+      32.0,-53.0,11.0, -13.0,-57.0,6.0, 15.0,-83.0,9.0,
+      -32.0,-98.0,10.0, -17.0,-141.0,8.0, 21.0,-145.0,11.0,
+      -9.0,-10.0,2.4, 14.0,-33.0,2.6, -21.0,-80.0,3.0]
+}
+
+priv fn navigate(mut boat: Scene, drive: f64, steer: f64) {
+    let dt = 1.0 / 60.0
+    boat.time += dt
+    boat.speed += (drive * (if drive < 0.0 { 3.4 } else { 10.0 }) - boat.speed) * dt * 1.25
+    boat.heading += steer * dt * (0.72 + 0.045 * std.f64.abs(boat.speed))
+    boat.bank += (steer * boat.speed * 0.023 - boat.bank) * dt * 4.0
+    let x = boat.x + std.f64.sin(boat.heading) * boat.speed * dt
+    let z = boat.z - std.f64.cos(boat.heading) * boat.speed * dt
+    let rocks = coast()
+    let blocked = std.f64.abs(x) > 54.0 || z > 28.0 || z < -165.0
+    for i in 0u64..12 {
+        let dx = x - rocks[3*i]
+        let dz = z - rocks[3*i+1]
+        let r = rocks[3*i+2] + 1.25
+        if dx*dx + dz*dz < r*r { blocked = true }
+    }
+    if blocked {
+        boat.speed *= -0.33
+        return
+    }
+    let line = gate_z(boat.gate)
+    if boat.z > line && z <= line {
+        let cross = boat.x + (x-boat.x) * (boat.z-line) / (boat.z-z)
+        if std.f64.abs(cross - gate_x(boat.gate)) < 5.0 { boat.gate += 1 }
+    }
+    boat.x = x
+    boat.z = z
+    boat.ticks += 1
+}
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    if s.gate != 5 { navigate(mut s, (keys[3] - keys[4]).to_f64(), (keys[6] - keys[5]).to_f64()) }
+}
+
+pub fn game_metric(s: Scene) -> f64 { -s.z }
+
+pub fn game_test() -> bool {
+    let game = Scene {}
+    let keys: [i32;10] = [0;10]
+    keys[3] = 1
+    for _ in 0..1500 {
+        if game.gate == 5 { break }
+        let target = std.f64.atan2(gate_x(game.gate) - game.x, game.z - gate_z(game.gate))
+        keys[5] = if target < game.heading - 0.01 { 1 } else { 0 }
+        keys[6] = if target > game.heading + 0.01 { 1 } else { 0 }
+        game_tick(mut game, keys)
+    }
+    game.gate == 5 && game.ticks > 780 && game.ticks < 1200
+}
+
+test "all five buoy gates can be reached with ordinary helm controls" {
+    assert game_test()
+}
+test "passing outside the next channel never grants credit" {
+    let game = Scene {}
+    for _ in 0..360 { navigate(mut game,1.0,0.0) }
+    assert game.gate == 1 && game.z < gate_z(1)
+}

@@ -1,0 +1,117 @@
+namespace navmesh
+
+// Convex cells in XZ millimetres. Counterclockwise winding in the XZ plane.
+// Cells describe the walkable centre of an agent. Bake clearance into the
+// boundaries. min_width is an additional gate filter, not polygon erosion.
+@repr(C)
+@derive(Copy)
+pub struct Face {
+    corners:[[i32;2];4] = [[0;2];4]
+    count:u64 = 0
+    weight:i32 = 1
+}
+
+pub fn triangle(a:[i32;2],b:[i32;2],c:[i32;2]) -> Face {
+    Face {corners:[a,b,c,a],count:3}
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Portal {
+    a:u64 = 0
+    b:u64 = 0
+    midpoint:[i32;2] = [0;2]
+    width_squared:i64 = 0
+    cost:i64 = 0
+    closed:bool = false
+}
+
+@repr(C)
+pub struct Mesh {
+    count:u64 = 0
+    faces:[Face;64] = [Face {};64]
+    blocked:[bool;64] = [false;64]
+    centres:[[i32;2];64] = [[0;2];64]
+    links:u64 = 0
+    portals:[Portal;192] = [Portal {};192]
+}
+
+priv fn distance(a:[i32;2],b:[i32;2]) -> i64 {
+    let x = a[0]-b[0]
+    let z = a[1]-b[1]
+    (std.num.max(x,-x)+std.num.max(z,-z)).to_i64()
+}
+
+pub fn gate(mut m:Mesh,a:u64,b:u64,closed:bool) -> bool {
+    for k in 0u64..m.links {
+        let p = m.portals[k]
+        if (p.a==a && p.b==b) || (p.a==b && p.b==a) {
+            m.portals[k].closed = closed
+            return true
+        }
+    }
+    false
+}
+
+pub fn area(mut m:Mesh,id:u64,closed:bool) -> bool {
+    if id>=m.count { return false }
+    m.blocked[id] = closed
+    true
+}
+
+// A corridor stores portal IDs in reverse travel order. This lets a caller
+// choose the starting floor in 3D without an ambiguous XZ point lookup.
+pub struct Corridor {
+    found:bool = false
+    reverse:[u64;63] = [0;63]
+    count:u64 = 0
+    cost:i64 = 0
+    expanded:u64 = 0
+}
+
+// A* on the weighted cell graph. Centre Manhattan distance is consistent
+// by the triangle inequality and weights >= 1. Stable ties use face IDs.
+pub fn search(m:Mesh,source:u64,target:u64,min_width:i32) -> Corridor {
+    if source>=m.count || target>=m.count || min_width<0 ||
+        m.blocked[source] || m.blocked[target] { return Corridor {} }
+    let closed:[bool;64] = [false;64]
+    let via:[u64;64] = [0;64]
+    let g:[i64;64] = [std.i64.MAX;64]
+    let width = min_width.to_i64()*min_width.to_i64()
+    g[source] = 0
+    let path = Corridor {}
+    loop {
+        let next = m.count
+        let best = std.i64.MAX
+        for i in 0u64..m.count {
+            if closed[i] || g[i]==std.i64.MAX { continue }
+            let priority = g[i]+distance(m.centres[i],m.centres[target])
+            if priority<best {
+                next = i
+                best = priority
+            }
+        }
+        if next==m.count { return path }
+        closed[next] = true
+        path.expanded += 1
+        if next==target { break }
+        for k in 0u64..m.links {
+            let p = m.portals[k]
+            if p.closed || p.width_squared<width || (p.a!=next && p.b!=next) { continue }
+            let id = if p.a==next { p.b } else { p.a }
+            if closed[id] || m.blocked[id] || g[id]<=g[next]+p.cost { continue }
+            g[id] = g[next]+p.cost
+            via[id] = k
+        }
+    }
+    path.found = true
+    path.cost = g[target]
+    let at = target
+    while at!=source {
+        let edge = m.portals[via[at]]
+        path.reverse[path.count] = via[at]
+        path.count += 1
+        at = if edge.a==at { edge.b } else { edge.a }
+    }
+    path
+}

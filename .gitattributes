@@ -1,0 +1,6 @@
+engine/**/*.blood text eol=lf
+*.wasm binary
+*.html text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+engine/voxel/LICENSE-Blood text eol=lf

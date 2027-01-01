@@ -1,0 +1,180 @@
+namespace roina
+
+// Stable toroidal slot coordinates, not a looping world. Change the
+// transport origin by multiples of three so retained meshes keep their IDs.
+@repr(C)
+pub struct Region {
+    window: StreamWindow = StreamWindow {}
+    seed: u64 = 0
+    ox: i64 = 0
+    oz: i64 = 0
+    retained: i32 = 0
+}
+
+priv const REGION_BIAS:i64 = 72057594037927936
+priv const REGION_MAX:i64 = 72057594037927934
+
+priv fn region_axis(k:i64) -> i32 { ((k%3+3)%3).to_i32() }
+
+priv fn region_valid(key:world.Key) -> bool {
+    key.x >= -REGION_MAX && key.x <= REGION_MAX &&
+    key.z >= -REGION_MAX && key.z <= REGION_MAX
+}
+
+priv fn region_stamp(seed:u64,x:i64,z:i64) -> [i32;12] {
+    let words:[i32;12] = [0;12]
+    // The aligned origin may lie one step outside the legal key range.
+    let values = [seed,(x+REGION_BIAS+3).to_u64(),(z+REGION_BIAS+3).to_u64()]
+    for i in 0u64..3 {
+        let v = values[i]
+        for j in 0u64..4 {
+            words[i*4+j] = (v & 65535).to_i32()
+            v = v >> 16
+        }
+    }
+    words
+}
+
+priv fn region_word(data:[i32],offset:u64) -> u64 {
+    let n = 0u64
+    for i in 0u64..4 { n = (n<<16) | data[offset+3-i].to_u64() }
+    n
+}
+
+// A worker can construct a cell from these integers alone. Never translate
+// through f32/f64. Reject malformed or out-of-range keys before generation.
+priv fn region_unpack(data:[i32]) -> (u64,i64,i64) fails { std.Malformed } {
+    if data.len()<14 || data.len()>19 { fail std.Malformed {at:0} }
+    for i in 0u64..12 {
+        if data[i]<0 || data[i]>65535 { fail std.Malformed {at:i} }
+    }
+    let raw_x = region_word(data,4)
+    let raw_z = region_word(data,8)
+    if raw_x>144115188075855873 || raw_z>144115188075855873 { fail std.Malformed {at:4} }
+    let x = raw_x.to_i64()-REGION_BIAS-3
+    let z = raw_z.to_i64()-REGION_BIAS-3
+    if x%3!=0 || z%3!=0 { fail std.Malformed {at:4} }
+    let n = data.len()-12
+    if n%2!=0 && data[data.len()-1] != -4096 { fail std.Malformed {at:12} }
+    for i in 0u64..n/2 {
+        let dx = data[12+2*i]
+        let dz = data[13+2*i]
+        let cx = x+dx.to_i64()
+        let cz = z+dz.to_i64()
+        if dx < -1 || dx > 3 || dz < -1 || dz > 3 ||
+           cx < -REGION_MAX-1 || cx > REGION_MAX+1 ||
+           cz < -REGION_MAX-1 || cz > REGION_MAX+1 { fail std.Malformed {at:12+2*i} }
+    }
+    (region_word(data,0),x,z)
+}
+
+pub fn region_result(id:i32,data:[i32],build:(u64,world.Key) -> Vec<f32> from {}) -> i32 needs { Host } {
+    let a = region_unpack(data) catch { std.Malformed {..} => return 0 }
+    stream_result(id,data) { pair =>
+        build(a.0,world.Key {x:a.1+pair[0].to_i64(),z:a.2+pair[1].to_i64()})
+    }
+}
+
+// Rebase retained cells before requesting replacements. Out-of-window
+// cells stay allocated until their replacements succeed, but never render.
+// The invalid sentinel cannot equal a real slot in local range -1..3.
+priv fn rebase_region(mut r:Region,seed:u64,key:world.Key) -> bool {
+    if !region_valid(key) { return false }
+    let cx = region_axis(key.x)
+    let cz = region_axis(key.z)
+    let ox = key.x-cx.to_i64()
+    let oz = key.z-cz.to_i64()
+    let changed = seed!=r.seed || ox!=r.ox || oz!=r.oz
+    r.retained = 0
+    for i in 0u64..9 {
+        if r.window.bytes[i]==0 || r.window.cols[i]==-2048 { continue }
+        let x = r.ox-ox+r.window.cols[i].to_i64()
+        let z = r.oz-oz+r.window.rows[i].to_i64()
+        if seed!=r.seed || x < -2047 || x > 2047 || z < -2047 || z > 2047 {
+            r.window.cols[i] = -2048
+            r.window.rows[i] = -2048
+        } else {
+            r.window.cols[i] = x.to_i32()
+            r.window.rows[i] = z.to_i32()
+            if x>=cx.to_i64()-1 && x<=cx.to_i64()+1 &&
+               z>=cz.to_i64()-1 && z<=cz.to_i64()+1 { r.retained += 1 }
+        }
+    }
+    // Even a jump by exactly three cells or a seed change must invalidate
+    // pending work. retarget advances the revision once in stream_step.
+    if changed { r.window.x = -2048 }
+    r.seed = seed
+    r.ox = ox
+    r.oz = oz
+    r.window.stamp = region_stamp(seed,ox,oz)
+    r.window.stamp_len = 12
+    true
+}
+
+pub fn region_step(mut r:Region,limits:StreamLimits,seed:u64,key:world.Key,paused:i32,
+    mut work:Work,build:(u64,world.Key) -> Vec<f32> from {}) -> bool needs { Host,std.tasks.Tasks } {
+    if !valid_limits(limits) || !rebase_region(mut r,seed,key) { return false }
+    let x = r.ox
+    let z = r.oz
+    stream_step(mut r.window,limits,region_axis(key.x),region_axis(key.z),paused,mut work) { pair =>
+        build(seed,world.Key {x:x+pair[0].to_i64(),z:z+pair[1].to_i64()})
+    }
+}
+
+// Offsets from the current cell, including the centre at (0,0).
+pub fn region_mesh(r:Region,dx:i32,dz:i32) -> i32 {
+    if dx < -1 || dx > 1 || dz < -1 || dz > 1 || r.window.revision==0 { return -1 }
+    let x = r.window.x+dx
+    let z = r.window.z+dz
+    let i = slot(x,z)
+    if r.window.bytes[i]==0 || r.window.cols[i]!=x || r.window.rows[i]!=z { return -1 }
+    r.window.ids[i]
+}
+
+test "large signed addresses and every seed bit survive a worker snapshot" {
+    let seed = 0xfedcba9876543210u64
+    for x in [-REGION_MAX,-9007199254740993i64,-1,0,1,9007199254740993,REGION_MAX] {
+        let key = world.Key {x,z:-x}
+        let r = Region {}
+        assert rebase_region(mut r,seed,key)
+        let words:[i32;15] = [0;15]
+        for i in 0u64..12 { words[i] = r.window.stamp[i] }
+        words[12] = region_axis(x)
+        words[13] = region_axis(-x)
+        words[14] = -4096
+        let a = region_unpack(words) catch { std.Malformed {..} => (0u64,0i64,0i64) }
+        assert a.0==seed && a.1+words[12].to_i64()==x && a.2+words[13].to_i64()== -x
+        words[1] = -1
+        let invalid = region_unpack(words) catch { std.Malformed {..} => (0u64,0i64,0i64) }
+        assert invalid.0==0
+    }
+}
+
+test "a boundary keeps six tiles, while an aliased warp or new seed hides every old mesh" {
+    let r = Region {}
+    assert rebase_region(mut r,2,world.Key {x:0,z:0})
+    retarget(mut r.window,0,0,0.0)
+    for dx in -1i32..2 {
+        for dz in -1i32..2 {
+            let i = slot(dx,dz)
+            r.window.bytes[i] = 120
+            r.window.cols[i] = dx
+            r.window.rows[i] = dz
+            r.window.ids[i] = i.to_i32()+10
+        }
+    }
+    assert rebase_region(mut r,2,world.Key {x:-1,z:0})
+    retarget(mut r.window,2,0,0.0)
+    assert r.retained==6 && region_mesh(r,1,0)==10 && region_mesh(r,-1,0)== -1
+    assert rebase_region(mut r,2,world.Key {x:0,z:0})
+    retarget(mut r.window,0,0,0.0)
+    assert r.retained==9 && region_mesh(r,0,0)==10
+    assert rebase_region(mut r,2,world.Key {x:9007199254740993,z:0})
+    retarget(mut r.window,0,0,0.0)
+    assert r.window.revision==4 && r.retained==0 && region_mesh(r,0,0)== -1
+    r.window.cols[0] = 0
+    r.window.rows[0] = 0
+    assert rebase_region(mut r,4,world.Key {x:9007199254740993,z:0})
+    retarget(mut r.window,0,0,0.0)
+    assert r.window.revision==5 && r.retained==0 && region_mesh(r,0,0)== -1
+}

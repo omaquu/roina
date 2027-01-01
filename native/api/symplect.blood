@@ -1,0 +1,32 @@
+namespace roina
+
+// One solid 1 kg sphere with a 25 cm radius and a y=0 support plane.
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len() != 7 || output.len() != 9 { return 0 }
+    if !(args[0] >= 0.25 && args[0] <= 100.0 && args[4] >= 0.0 && args[4] <= 1.0 &&
+         args[5] >= 0.0 && args[5] <= 2.0 && args[6] >= 0.0 && args[6] <= 600.0 &&
+         args[6] == std.f64.floor(args[6])) { return 0 }
+    for k in 1u64..4 { if !(std.f64.abs(args[k]) <= 20.0) { return 0 } }
+    let coating = symplect.Surface { bounce:args[4],friction:args[5] }
+    let world = [symplect.Ball { center:[0.0,args[0],0.0],velocity:[args[1],args[2],args[3]],surface:coating }]
+    let ground = [symplect.Plane {surface:coating}]
+    let hits:Vec<symplect.Contact> = []
+    let count:f64 = 0.0
+    let peak:f64 = 0.0
+    for _ in 0u64..args[6].to_u64() {
+        if !symplect.tick(mut world,ground,[0.0,-9.81,0.0],mut hits) { return 0 }
+        for hit in hits {
+            if hit.speed > 0.5 { count += 1.0 }
+            peak = std.f64.max(peak,hit.impulse)
+        }
+    }
+    for k in 0u64..3 {
+        output[k] = world[0].center[k]
+        output[k+3] = world[0].velocity[k]
+    }
+    output[6] = symplect.kinetic_energy(world[0])
+    output[7] = count
+    output[8] = peak
+    9
+}

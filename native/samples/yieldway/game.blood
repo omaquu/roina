@@ -1,0 +1,99 @@
+namespace roina
+
+priv const PORTER:avoidance.Agent = avoidance.Agent {id:0,pos:[0,0],goal:[0,0],
+    speed:250,radius:450,lo:[-7900;2],hi:[7900;2]}
+
+@repr(C)
+pub struct Scene {
+    tick:u64 = 0
+    actors:[avoidance.Agent;20] = [PORTER;20]
+    path:navmesh.Path = navmesh.Path {}
+    next:u64 = 1
+    stats:avoidance.Stats = avoidance.Stats {}
+    total:u64 = 0
+    ready:bool = false
+    detour:bool = false
+    hud_key:i32 = -1
+    width:i32 = 0
+    height:i32 = 0
+}
+
+// Gold follows A* waypoints across the square. The northern express lane
+// is a routing preference, with no solid dividers on the steering floor.
+priv fn dispatch(mut s:Scene,detour:bool) {
+    let gold = s.actors[0]
+    let m = navmesh.bake([navmesh.rect(-7900,-7900,-5200,7900),
+        navmesh.rect(-5200,-4100,5200,4100),navmesh.rect(-5200,-7900,5200,-4100),
+        navmesh.rect(5200,-7900,7900,7900),
+        navmesh.triangle([-5200,4100],[5200,4100],[5200,7900]),
+        navmesh.triangle([-5200,4100],[5200,7900],[-5200,7900])])
+    // South is reserved for arrivals. The express gate is switchable.
+    if !navmesh.area(mut m,4,true) || !navmesh.gate(mut m,0,1,detour) { return }
+    s.path = navmesh.find(m,gold.pos,gold.goal,900,gold.speed)
+    s.detour = detour
+    s.next = 1
+    if s.path.count>1 { s.actors[0].goal = [s.path.points[1][0],s.path.points[1][1]] }
+}
+
+priv fn open_plaza(mut s:Scene) {
+    for i in 0u64..20 {
+        let d = if i%2==0 { -7200i32 } else { 7200i32 }
+        let u = [0i32,1700,-1700,3400,-3400][i/4]
+        s.actors[i].id = i.to_i32()
+        s.actors[i].pos = if i%4<2 { [d,u] } else { [u,d] }
+        s.actors[i].goal = if i%4<2 { [-d,u] } else { [u,-d] }
+    }
+    s.ready = true
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    if !s.ready { open_plaza(mut s) }
+    if s.tick==0 || (s.tick%150==0 && s.stats.arrived==20) {
+        if s.tick!=0 {
+            for i in 0u64..20 {
+                let p = s.actors[i].pos
+                s.actors[i].goal = if i%4<2 { [-p[0],p[1]] } else { [p[0],-p[1]] }
+            }
+        }
+        dispatch(mut s,keys[4]==1)
+    }
+    s.tick = s.tick.wrapping_add(1)
+    s.stats = avoidance.step(mut s.actors,12)
+    if !s.stats.valid { return }
+    s.total = s.total.wrapping_add(s.stats.diverted.to_u64())
+    if s.actors[0].pos==s.actors[0].goal && s.next+1<s.path.count {
+        s.next += 1
+        let p = s.path.points[s.next]
+        s.actors[0].goal = [p[0],p[1]]
+        s.stats.arrived -= 1
+    }
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    let hash = 2166136261u32
+    for a in s.actors {
+        for p in a.pos { hash = (hash ^ (p+10000).to_u32()).wrapping_mul(16777619) }
+    }
+    hash.to_f64()
+}
+
+pub fn game_test() -> bool {
+    let index = spatial.Grid {}
+    spatial.procession(mut index,0)
+    if index.count!=4096 { return false }
+    let s = Scene {}
+    for _ in 0..90 { game_tick(mut s,[0;10]) }
+    s.path.count==4 && s.stats.valid && s.total>0 && s.stats.arrived==20
+}
+
+test "all twenty deliver without drawing and A star advances only at actual waypoints" {
+    assert game_test()
+    let s = Scene {}
+    let keys:[i32;10] = [0;10]
+    keys[4] = 1
+    for t in 0..300 {
+        game_tick(mut s,keys)
+        assert s.stats.valid && s.path.count==4 && s.path.points[1][1]==-6000
+        if t==149 || t==299 { assert s.stats.arrived==20 && s.next==3 }
+    }
+}

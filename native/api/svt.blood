@@ -1,0 +1,19 @@
+namespace roina
+
+// Resolve one half-open local UV to a page without opening any asset.
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 10 || output.len() != 6 { return 0 }
+    let l = svt.Layout { width:args[0].to_i32(), height:args[1].to_i32(),
+        cols:args[2].to_i32(), rows:args[3].to_i32(), tile:args[4].to_i32(), border:args[5].to_i32() }
+    let id = svt.udim_page(l,args[6].to_i32(),args[7],args[8],args[9].to_i32())
+    if id < 0 { return 0 }
+    let p = svt.decode(l,id)
+    output[0] = id.to_f64()
+    output[1] = p.x.to_f64()
+    output[2] = p.y.to_f64()
+    output[3] = svt.page_count(l).to_f64()
+    output[4] = svt.last_mip(l).to_f64()
+    output[5] = svt.tile_bytes(l).to_f64()
+    6
+}

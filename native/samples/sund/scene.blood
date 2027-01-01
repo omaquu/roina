@@ -1,0 +1,81 @@
+namespace roina
+
+pub fn game_setup() -> bool needs { Host } {
+    Host.mesh(0, sky_cube()) == 1 && Host.mesh(1, water_mesh()) == 1 &&
+    Host.mesh(2, boat_mesh()) == 1 && Host.mesh(3, lighthouse_mesh()) == 1 &&
+    Host.mesh(4, island_mesh()) == 1 && Host.mesh(5, rock_mesh()) == 1 &&
+    Host.mesh(6, buoy_mesh()) == 1 && Host.mesh(7, finish_mesh()) == 1 &&
+    Host.mesh(8, float_mesh()) == 1
+}
+
+pub fn game_draw(mut s: Scene, width:i32, height:i32, paused:i32, view:i32) -> bool needs { Host } {
+    s.paused = paused
+    let x = s.x
+    let z = s.z
+    let t = s.time
+    let water = sea_state()
+    let boat = float_pose(water,t,x,z,s.heading,s.bank)
+    let a = s.heading + (if view == 1 { 1.22 } else { 0.0 })
+    let range = if view == 2 { 10.0 } else { 8.5 }
+    let ex = x-std.f64.sin(a)*range
+    let ez = z+std.f64.cos(a)*range
+    let ey = (if view == 2 { 18.0 } else { 3.8 }) + 0.19*boat[13].to_f64()
+    let aspect = width.to_f64()/height.to_f64()
+    let tx = x + std.f64.sin(s.heading)*3.3
+    let tz = z - std.f64.cos(s.heading)*3.3
+    let camera: [f64] = [ex,ey,ez,tx,1.05,tz,std.f64.max(0.59,0.56/aspect),aspect,0.12,600.0]
+    let uniforms: [f32;48] = [0.0;48]
+    uniforms[19] = t.to_f32()
+    uniforms[20] = 0.42
+    uniforms[21] = 0.23
+    uniforms[22] = -0.88
+    uniforms[23] = 1.0
+    for i in 0u64..12 { uniforms[24+i] = water[i].to_f32() }
+    uniforms[36] = x.to_f32()
+    uniforms[37] = z.to_f32()
+    uniforms[38] = s.heading.to_f32()
+    uniforms[39] = s.speed.to_f32()
+    uniforms[40] = gate_x(s.gate).to_f32()
+    uniforms[41] = gate_z(s.gate).to_f32()
+    uniforms[42] = s.gate.to_f32()
+    uniforms[43] = paused.to_f32()
+    uniforms[44] = width.to_f32()
+    uniforms[45] = height.to_f32()
+    let q = Queue {}
+    q.add(0,transform(ex,ey,ez,0.0,305.0),540.0)
+    q.add(1,transform(std.f64.floor(x),0.0,std.f64.floor(z),0.0,1.0),300.0)
+    let rocks = coast()
+    for i in 0u64..12 {
+        let id = if i == 0 { 3 } else if i >= 9 { 5 } else { 4 }
+        let r = rocks[i*3+2]
+        let scale = r / (if id == 5 { 2.8 } else { 9.0 })
+        q.add(id,transform(rocks[i*3],-0.18,rocks[i*3+1],i.to_f64()*2.13,scale),r*2.35)
+    }
+    for i in 0u32..5 {
+        let mx = gate_x(i)
+        let mz = gate_z(i)
+        for side in 0..2 {
+            let bx = mx + (if side == 0 { -5.0 } else { 5.0 })
+            let id = if i < s.gate { 8 } else if i == 4 { 7 } else { 6 }
+            q.add(id,float_pose(water,t,bx,mz,0.0,0.0),3.0)
+        }
+    }
+    q.add(2,boat,6.0)
+    if !submit(q,camera,mut uniforms) { return false }
+    let key = hud_key(s)
+    if key != s.last_key || width != s.width || height != s.height {
+        if Host.mesh(9,hud_mesh(s,width,height)) == 0 { return false }
+        s.last_key = key
+        s.width = width
+        s.height = height
+        Host.title("Roina  /  Sund Passage  -  Gates ${s.gate}/5")
+    }
+    Host.draw(9,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}
+
+// Optional observation port. Editors can place objects on the same sea.
+@export("roina_water")
+pub fn sample_water(x:f64, z:f64, t:f64, mut output:[f64]) -> u32 {
+    wave(sea_state(), x,z,t,mut output)
+}

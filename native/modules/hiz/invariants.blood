@@ -1,0 +1,106 @@
+namespace hiz
+
+priv const EYE:[f32;16] = [1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0,
+                            0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0]
+
+priv fn slab(mut h:Pyramid,left:f64,right:f64,z:f64) {
+    cover(mut h,[[left,-1.2,z],[right,-1.2,z],[right,1.2,z],[left,1.2,z]])
+}
+
+test "maximum reduction retains a subcell crack, odd edges and depth discontinuities" {
+    let h = start(EYE,17,9)
+    slab(mut h,-1.2,0.001,0.2)
+    slab(mut h,0.002,1.2,0.7)
+    assert !hidden(h,[-0.8,-0.5,0.8],[-0.7,0.3,0.9])
+    build(mut h)
+    assert h.levels==6 && h.z[h.start_at[5]]==1.0
+    assert hidden(h,[-1.2,-1.2,0.5],[-0.4,1.2,0.7])
+    assert !hidden(h,[0.3,-1.0,0.6],[0.8,1.0,0.9])
+    assert !hidden(h,[-0.7,-0.2,0.8],[0.7,0.2,0.9])
+    assert hidden(h,[0.55,0.87,0.8],[1.3,1.2,0.9])
+    assert !hidden(h,[0.3,0.3,0.7],[0.7,0.9,0.8])
+    assert bytes(h)==4*(17*9+9*5+5*3+3*2+2+1)
+}
+
+test "edge-on, crossed, nonfinite and near-plane geometry cannot hide a box" {
+    let h = start(EYE,15,7)
+    cover(mut h,[[-1.5,-1.4,0.2],[1.4,1.0,0.2],[1.3,-1.0,0.2],[-1.0,1.0,0.2]])
+    cover(mut h,[[-1.5,-1.4,0.2],[1.4,-1.4,-0.1],[0.0,1.4,0.2]])
+    slab(mut h,-1.5,1.5,std.f64.NAN)
+    slab(mut h,0.0,0.0,0.1)
+    slab(mut h,1.1,1.8,0.1)
+    slab(mut h,-4.0,-2.0,0.1)
+    build(mut h)
+    for z in h.z { assert z==1.0 }
+    let empty = start(EYE[..4],0,512)
+    build(mut empty)
+    assert !hidden(empty,[0.0,0.0,0.3],[0.0,0.0,0.4])
+}
+
+test "camera cuts and unloaded occluders discard old evidence, bounds crossing the eye stay visible" {
+    let h = start(EYE,161,91)
+    cover(mut h,[[-1.0,-1.0,0.3],[0.0,1.0,0.3],[1.0,-1.0,0.3]])
+    build(mut h)
+    let lo = [-0.1f64,-0.1,0.6]
+    let hi = [0.1f64,0.1,0.8]
+    assert hidden(h,lo,hi)
+    assert !hidden(h,[-0.1,-0.1,-0.01],hi)
+    assert !hidden(h,hi,lo)
+    assert !hidden(h,[std.f64.NAN,0.0,0.6],hi)
+    assert !hidden(h,lo,[0.68,0.68,0.8])
+    let reset = start(EYE,161,91)
+    build(mut reset)
+    assert !hidden(reset,lo,hi)
+    let jumped = EYE
+    jumped[12] = 1000000.0
+    let far = start(jumped,161,91)
+    slab(mut far,-1.1,1.1,0.15)
+    build(mut far)
+    assert !hidden(far,lo,hi)
+    let perspective = EYE
+    perspective[11] = 1.0
+    perspective[15] = 0.0
+    perspective[14] = -0.1
+    let cut = start(perspective,11,13)
+    slab(mut cut,-0.6,0.6,0.4)
+    build(mut cut)
+    assert hidden(cut,lo,hi)
+    assert !hidden(cut,[-0.1,-0.1,-0.2],hi)
+}
+
+test "the hierarchy agrees with a full scan for arbitrary odd, thin and power-of-two grids" (seed:u64) {
+    let bits = seed
+    for side in [1i32,3,17,64,127,255,256] {
+        let w = side
+        let d = 1+(bits%256).to_i32()
+        let h = start(EYE,w,d)
+        for i in 0u64..(w*d).to_u64() {
+            bits = bits.wrapping_mul(6364136223846793005).wrapping_add(1)
+            h.z[i] = if (bits>>57)==0 { 1.0 } else { ((bits>>40)%64).to_f32()/80.0 }
+        }
+        build(mut h)
+        for k in 0i32..24 {
+            bits = bits.wrapping_mul(6364136223846793005).wrapping_add(1)
+            let x = (bits%w.to_u64()).to_i32()
+            let y = ((bits>>8)%d.to_u64()).to_i32()
+            let end = x+((bits>>16)%(w-x).to_u64()).to_i32()
+            let top = y+((bits>>24)%(d-y).to_u64()).to_i32()
+            let z = if k%2==0 { 0.9f64 } else { 0.5f64 }
+            let expected = true
+            for row in y..top+1 {
+                for col in x..end+1 {
+                    if h.z[(row*w+col).to_u64()].to_f64()>=z { expected = false }
+                }
+            }
+            assert behind(h,x,y,end,top,z)==expected
+        }
+    }
+}
+
+test "LEQUAL and a quantized depth tie keep the later draw" {
+    let h = start(EYE,161,91)
+    cover(mut h,[[-0.1,-0.1,0.500001],[0.1,-0.1,0.500001],[0.1,0.1,0.500001],[-0.1,0.1,0.500001]])
+    build(mut h)
+    assert !hidden(h,[-0.02,-0.02,0.500012],[0.02,0.02,0.6])
+    assert hidden(h,[-0.02,-0.02,0.501],[0.02,0.02,0.6])
+}

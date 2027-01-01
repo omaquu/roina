@@ -1,0 +1,41 @@
+namespace roina
+
+// One contact on a flat 33 x 33 bed at 40 mm pitch. The first step
+// includes compression. Further passes let the loose material settle.
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 4 || output.len() != 5 { return 0 }
+    let bed: Vec<i32> = Vec.filled(1089,0)
+    let change: Vec<i32> = Vec.filled(1089,0)
+    let brush: Vec<i32> = Vec.filled(1089,0)
+    let report: [i32;3] = [0;3]
+    let fx = std.f64.sin(args[3])
+    let fz = -std.f64.cos(args[3])
+    if sand.imprint(mut brush,0.0,0.0,fx,fz,args[0].to_u32()) != 1089 { return 0 }
+    let displaced = 0i32
+    let passes = args[1].to_u32()
+    if passes < 1 || passes > 128 { return 0 }
+    for i in 0u32..passes {
+        if sand.step(bed,mut change,brush,mut report,33,args[2].to_u32(),i%2) != 1089 { return 0 }
+        if i == 0 {
+            displaced = report[0]
+            for j in 0u64..1089 { brush[j] = 0 }
+        }
+        if report[1] == 0 { break }
+    }
+    let depth = 0i32
+    let rim = 0i32
+    let balance = 0i32
+    for mm in change {
+        depth = std.num.max(depth,-mm)
+        rim = std.num.max(rim,mm)
+        balance += mm
+    }
+    // One mm over a cell of 40 x 40 mm is exactly 1.6 mL.
+    output[0] = depth.to_f64()
+    output[1] = rim.to_f64()
+    output[2] = displaced.to_f64() * 8.0 / 5.0
+    output[3] = report[1].to_f64() * 8.0 / 5.0
+    output[4] = balance.to_f64() * 8.0 / 5.0
+    5
+}

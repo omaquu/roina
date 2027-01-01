@@ -1,0 +1,114 @@
+namespace roina
+
+// Chamfered metalwork. Colour codes are converted to linear light once
+// during mesh creation. A narrow bevel catches the low sun on every edge.
+priv fn linear_byte(c: u32) -> f32 {
+    let v = (c & 255).to_f32() / 255.0
+    if v < 0.04045 { return v / 12.92 }
+    std.f32.pow((v+0.055)/1.055, 2.4)
+}
+
+priv fn facet(mut m: Vec<f32>, a: [f32;3], b: [f32;3], c: [f32;3], tint: [f32;3]) {
+    let x = (b[1]-a[1])*(c[2]-a[2]) - (b[2]-a[2])*(c[1]-a[1])
+    let y = (b[2]-a[2])*(c[0]-a[0]) - (b[0]-a[0])*(c[2]-a[2])
+    let z = (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
+    let k = 1.0f32 / std.f32.sqrt(x*x+y*y+z*z)
+    for p in [a,b,c] {
+        for f in p { m.push(f) }
+        m.push(x*k)
+        m.push(y*k)
+        m.push(z*k)
+        for f in tint { m.push(f) }
+        m.push(0.0)
+    }
+}
+
+priv fn part(mut m: Vec<f32>, color: u32, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32) {
+    let tint = [linear_byte(color >> 16),linear_byte(color >> 8),linear_byte(color)]
+    let cut = std.f32.min(w,d)*0.166
+    let edge = std.f32.min(h*0.22,cut*0.53)
+    let prev: [[f32;3];8] = [[0.0;3];8]
+    for layer in 0..4 {
+        let inset = if layer == 0 || layer == 3 { edge } else { 0.0 }
+        let a = w*0.5-inset
+        let b = d*0.5-inset
+        let level = if layer < 2 { y-h*0.5+edge-inset } else { y+h*0.5-edge+inset }
+        let p: [[f32;3];8] = [
+            [x-a+cut,level,z+b],[x+a-cut,level,z+b],[x+a,level,z+b-cut],[x+a,level,z-b+cut],
+            [x+a-cut,level,z-b],[x-a+cut,level,z-b],[x-a,level,z-b+cut],[x-a,level,z+b-cut]
+        ]
+        for i in 0u64..8 {
+            let j = (i+1)%8
+            if layer > 0 {
+                facet(mut m,prev[i],prev[j],p[j],tint)
+                facet(mut m,prev[i],p[j],p[i],tint)
+            }
+            if layer == 0 { facet(mut m,[x,level,z],p[j],p[i],tint) }
+            if layer == 3 { facet(mut m,[x,level,z],p[i],p[j],tint) }
+        }
+        prev = p
+    }
+}
+
+pub fn tray_mesh() -> Vec<f32> {
+    let m: Vec<f32> = []
+    let blue = 0x103543u32
+    let brass = 0xe59a43u32
+    // Sealed sides stay below the maximum possible cut.
+    for sign in [-1.0f32,1.0] {
+        let a = 1.337*sign
+        part(mut m,blue,0.0,-0.146,a,2.77,0.37,0.121)
+        part(mut m,blue,a,-0.146,0.0,0.121,0.37,2.77)
+        part(mut m,brass,0.0,0.039,1.299*sign,2.63,0.012,0.024)
+        part(mut m,brass,1.299*sign,0.039,0.0,0.024,0.012,2.63)
+        for i in -15i32..16 {
+            let p = i.to_f32()*0.08
+            let length = if i%4 == 0 { 0.055f32 } else { 0.026f32 }
+            let tint = if i%4 == 0 { 0xffc566u32 } else { 0x88afacu32 }
+            part(mut m,tint,p,0.041,a,0.009,0.006,length)
+            part(mut m,tint,a,0.041,p,length,0.006,0.009)
+        }
+        for other in [-1.0f32,1.0] {
+            part(mut m,brass,a,0.005,1.337*other,0.173,0.118,0.173)
+            part(mut m,blue,a,0.065,1.337*other,0.083,0.018,0.083)
+            part(mut m,0x68efd7,a,0.079,1.337*other,0.047,0.014,0.047)
+        }
+    }
+    m
+}
+
+// The shoulder pods, black ceramic visor and sprung feet belong only to
+// this client. Each boot sits on the same lateral axis as its pressure map.
+pub fn hopper_mesh() -> Vec<f32> {
+    let m: Vec<f32> = []
+    let ink = 0x102838u32
+    let teal = 0x08777du32
+    let glow = 0x8dffeeu32
+    let white = 0xffeed3u32
+    let ochre = 0xff9a22u32
+    part(mut m,ink,0.0,0.256,0.0,0.37,0.126,0.204)
+    part(mut m,ochre,0.0,0.422,0.0,0.51,0.317,0.367)
+    part(mut m,white,0.0,0.463,0.0,0.528,0.175,0.394)
+    part(mut m,ink,0.0,0.436,-0.195,0.44,0.194,0.068)
+    part(mut m,ink,0.0,0.457,0.198,0.392,0.142,0.067)
+    part(mut m,teal,0.0,0.577,0.0,0.266,0.038,0.207)
+    for i in -2i32..3 {
+        part(mut m,ink,0.044*i.to_f32(),0.596,0.0,0.023,0.013,0.139)
+        part(mut m,glow,0.056*i.to_f32(),0.458,0.234,0.038,0.054,0.014)
+    }
+    for side in [-1.0f32,1.0] {
+        let boot = 0.172 * side
+        part(mut m,ink,boot,0.019,0.0,0.184,0.049,0.362)
+        part(mut m,teal,boot,0.062,0.0,0.197,0.064,0.355)
+        part(mut m,ochre,boot,0.095,-0.093,0.18,0.055,0.124)
+        part(mut m,ink,boot,0.172,0.015,0.098,0.184,0.115)
+        for y in [0.114f32,0.157,0.2] { part(mut m,white,boot,y,0.015,0.118,0.017,0.133) }
+        part(mut m,glow,0.105*side,0.438,-0.232,0.049,0.079,0.018)
+        part(mut m,ink,0.263*side,0.395,0.0,0.064,0.17,0.192)
+        part(mut m,teal,0.296*side,0.392,0.0,0.067,0.189,0.156)
+        part(mut m,white,0.329*side,0.4,0.0,0.019,0.087,0.078)
+    }
+    part(mut m,ink,-0.174,0.659,0.051,0.014,0.184,0.014)
+    part(mut m,0xfc4821,-0.174,0.757,0.051,0.062,0.052,0.062)
+    m
+}

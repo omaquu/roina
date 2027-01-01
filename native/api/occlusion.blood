@@ -1,0 +1,17 @@
+namespace roina
+
+// Probe a single box before the renderer's last-patch safeguard.
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 4 || output.len() != 3 || !valid_probe(args) { return 0 }
+    let id = args[3].to_u64()
+    let box = probe_box(id)
+    let level = probe_level(id).to_i32()
+    let camera = probe_camera(args,args[2])
+    let sections = ridge_sections()
+    let hidden = occlusion.hidden(camera,sections,box)
+    output[0] = if hidden { 1.0 } else { 0.0 }
+    output[1] = if hidden { (cluster_pattern(level).len()/3).to_f64() } else { 0.0 }
+    output[2] = box[3]-box[0]
+    3
+}

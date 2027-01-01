@@ -1,0 +1,152 @@
+namespace partition
+
+// A game owns one State per simulation layer. Square rings use Chebyshev
+// distance in world cells. Keep may retain cells but never creates them.
+@repr(C)
+@derive(Copy)
+pub struct Radii { active:i32 = 1, load:i32 = 2, keep:i32 = 3 }
+
+@repr(C)
+@derive(Copy)
+pub struct Edit {
+    key:world.Key = world.Key {x:0,z:0}
+    value:u64 = 0
+    stamp:u64 = 0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Cell {
+    loaded:bool = false
+    active:bool = false
+    edit:Edit = Edit {}
+    last:u64 = 0
+    elapsed:u64 = 0
+}
+
+@repr(C)
+pub struct State {
+    center:world.Key = world.Key {x:0,z:0}
+    radii:Radii = Radii {}
+    seed:u64 = 0
+    tick:u64 = 0
+    revision:u64 = 0
+    cells:[Cell;81] = [Cell {};81]
+    journal:[Edit;256] = [Edit {};256]
+    saved:u64 = 0
+    resident:i32 = 0
+    active:i32 = 0
+    arrived:i32 = 0
+    evicted:i32 = 0
+    woke:i32 = 0
+}
+
+priv fn equal(a:world.Key,b:world.Key) -> bool { a.x==b.x && a.z==b.z }
+priv fn lane(axis:i64) -> u64 { ((axis%9+9)%9).to_u64() }
+priv fn index(k:world.Key) -> u64 { lane(k.x)+9*lane(k.z) }
+priv fn inside(k:world.Key,c:world.Key,r:i32) -> bool {
+    let n = r.to_i64()
+    k.x>=c.x-n && k.x<=c.x+n && k.z>=c.z-n && k.z<=c.z+n
+}
+
+// Slots are only a cache. Compare both exact coordinates on every lookup.
+pub fn lookup(s:State,k:world.Key) -> Cell {
+    let c = s.cells[index(k)]
+    if c.loaded && equal(c.edit.key,k) { c } else { Cell {} }
+}
+
+priv fn saved_index(s:State,k:world.Key) -> u64 {
+    for i in 0u64..s.saved {
+        if equal(s.journal[i].key,k) { return i }
+    }
+    s.saved
+}
+
+// Write through, so eviction cannot fail. Caller keeps the request revision
+// and full key, never a slot. No implicit eviction of player edits.
+pub fn record(mut s:State,k:world.Key,revision:u64,value:u64) -> bool {
+    if revision!=s.revision || !lookup(s,k).active { return false }
+    let i = saved_index(s,k)
+    if i>=256 { return false }
+    let e = Edit {key:k,value,stamp:s.tick}
+    s.journal[i] = e
+    if i==s.saved { s.saved += 1 }
+    s.cells[index(k)].edit = e
+    true
+}
+
+priv fn admit(mut s:State,k:world.Key) {
+    let slot = index(k)
+    if s.cells[slot].loaded { return }
+    let i = saved_index(s,k)
+    let e = if i<s.saved { s.journal[i] } else { Edit {key:k} }
+    s.cells[slot] = Cell {loaded:true,edit:e,last:e.stamp}
+    s.resident += 1
+    s.arrived += 1
+}
+
+// Drop the session without recycling revision numbers. The next step
+// creates a fresh window even when seed and centre are unchanged.
+pub fn reset(mut s:State) {
+    let token = s.revision
+    s = State {revision:token}
+}
+
+// Reconcile once per centre/policy change. Leaving the keep ring always
+// happens first. Its maximum width is 9, so no two surviving keys alias.
+pub fn step(mut s:State,seed:u64,center:world.Key,tick:u64,r:Radii) -> bool {
+    if r.active<0 || r.load<r.active || r.keep<r.load || r.keep>4 { return false }
+    let limit = 72057594037927935i64-r.load.to_i64()
+    if center.x < -limit || center.x>limit || center.z < -limit || center.z>limit { return false }
+    let fresh = s.resident==0 || s.seed!=seed
+    if !fresh && tick<s.tick { return false }
+    let change = fresh || !equal(center,s.center) || r.active!=s.radii.active ||
+        r.load!=s.radii.load || r.keep!=s.radii.keep
+    if change && s.revision==18446744073709551615u64 { return false }
+    s.arrived = 0
+    s.evicted = 0
+    s.woke = 0
+    if change {
+        if fresh && s.resident>0 {
+            let removed = s.resident
+            reset(mut s)
+            s.evicted = removed
+        }
+        s.revision += 1
+        s.seed = seed
+        s.center = center
+        s.radii = r
+        for i in 0u64..81 {
+            let c = s.cells[i]
+            if !c.loaded { continue }
+            if !inside(c.edit.key,center,r.keep) {
+                s.cells[i] = Cell {}
+                s.resident -= 1
+                s.evicted += 1
+            } else if !c.active && inside(c.edit.key,center,r.active) { s.woke += 1 }
+        }
+        let d = r.load.to_i64()
+        for z in -d..d+1 {
+            for x in -d..d+1 { admit(mut s,world.Key {x:center.x+x,z:center.z+z}) }
+        }
+        for i in 0u64..81 {
+            if s.cells[i].loaded {
+                s.cells[i].active = inside(s.cells[i].edit.key,center,r.active)
+                s.cells[i].elapsed = 0
+            }
+        }
+        s.active = (2*r.active+1)*(2*r.active+1)
+    }
+    // Dormant actors retain their cursor. On re-entry after eviction the
+    // cursor starts at the last durable edit (or world tick zero).
+    s.tick = tick
+    let a = r.active.to_i64()
+    for z in -a..a+1 {
+        for x in -a..a+1 {
+            let slot = index(world.Key {x:center.x+x,z:center.z+z})
+            s.cells[slot].elapsed = tick-s.cells[slot].last
+            s.cells[slot].last = tick
+        }
+    }
+    true
+}

@@ -1,0 +1,88 @@
+namespace roina
+
+priv fn probe_frame() -> str {
+    r#"#version 330 core
+layout(std140) uniform Frame {
+    mat4 vp;
+    vec4 eyeTime;
+};
+"#
+}
+
+pub fn vertex_shader() -> str {
+    let source = probe_frame()
+    source.push(r#"
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 colorKind;
+uniform mat4 model;
+out vec3 world;
+out vec3 pigment;
+flat out int kind;
+
+void main() {
+    kind = int(colorKind.a + 0.5);
+    if (kind == 4) {
+        pigment = colorKind.rgb;
+        world = vec3(0.0);
+        gl_Position = vec4(position.xy, -1.0, 1.0);
+        return;
+    }
+    world = (model * vec4(position, 1.0)).xyz;
+    vec3 n = kind == 2 ? vec3(0.0) : normalize(mat3(model) * normal);
+    float day = max(dot(n, normalize(vec3(-0.45, 0.86, 0.58))), 0.0);
+    vec3 fill = vec3(0.39, 0.47, 0.65) * (1.0 + 0.32 * n.y);
+    pigment = colorKind.rgb * (fill + day * vec3(1.0, 0.81, 0.56));
+    vec4 clip = vp * vec4(world, 1.0);
+    gl_Position = vec4(clip.xy, 2.0 * clip.z - clip.w, clip.w);
+}
+"#)
+    source
+}
+
+pub fn fragment_shader() -> str {
+    let source = probe_frame()
+    source.push(r#"
+in vec3 world;
+in vec3 pigment;
+flat in int kind;
+out vec4 fragment;
+
+// Two moving sheets of stepped clouds beneath the floating garden.
+float bank(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 v = floor(fract(p) * 12.0) / 12.0 - 0.5;
+    float phase = fract(dot(cell, vec2(0.2157, 0.3191)));
+    float radius = 0.057 + 0.16 * fract(phase * 17.0);
+    v.x += 0.12 * sin(phase * 24.0);
+    v.y += 0.06 * sin(phase * 62.0);
+    return 1.0 - step(radius, dot(v,v));
+}
+
+vec3 sky(vec3 r) {
+    vec3 haze = vec3(1.0, 0.72, 0.46);
+    vec3 color = mix(haze, vec3(0.092, 0.46, 0.79), smoothstep(0.0, 0.17, r.y));
+    if (r.y < 0.0) {
+        vec2 p = (r.xz / (0.16 - r.y) + eyeTime.w * vec2(0.018, 0.008));
+        vec3 mist = vec3(0.28, 0.60, 0.79);
+        mist = mix(mist, vec3(0.53, 0.74, 0.92), bank(p * 1.45));
+        mist = mix(mist, vec3(0.88, 0.91, 0.98), bank(p + vec2(0.19, 0.42)));
+        color = mix(haze, mist, smoothstep(0.0, 0.48, -r.y));
+    }
+    vec3 sun = normalize(vec3(-0.145, 0.015, -1.05));
+    float glow = max(dot(r, sun), 0.0);
+    return color + vec3(1.0, 0.72, 0.39) *
+        (0.48 * pow(glow, 28.0) + 1.0 - smoothstep(0.046, 0.048, length(r - sun)));
+}
+
+void main() {
+    if (kind == 4) {
+        fragment = vec4(pigment, 1.0);
+        return;
+    }
+    vec3 color = kind == 2 ? sky(normalize(world - eyeTime.xyz)) : pigment;
+    fragment = vec4(pow(color, vec3(1.0 / 2.2)), 1.0);
+}
+"#)
+    source
+}

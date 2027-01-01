@@ -1,0 +1,110 @@
+namespace partition
+
+test "retention, sleep, wake and same-key stale replies" {
+    let s = State {}
+    let home = world.Key {x:0,z:0}
+    let next = world.Key {x:1,z:0}
+    let r = Radii {active:0,load:1,keep:2}
+    assert step(mut s,7,home,5,r)
+    assert s.resident==9 && s.active==1 && s.arrived==9
+    let token = s.revision
+    assert record(mut s,home,token,67)
+    assert !record(mut s,next,token,42)
+    assert step(mut s,7,next,7,r)
+    assert s.arrived==3 && s.evicted==0 && s.resident==12 && s.woke==1
+    assert lookup(s,home).last==5 && !lookup(s,home).active
+    assert step(mut s,7,next,10,r)
+    assert lookup(s,home).elapsed==0 && lookup(s,next).elapsed==3
+    assert step(mut s,7,home,22,r)
+    assert s.arrived==0 && s.evicted==0 && s.woke==1
+    assert lookup(s,home).elapsed==17 && !record(mut s,home,token,0)
+    assert lookup(s,home).edit.value==67 && lookup(s,home).edit.stamp==5
+    assert step(mut s,7,home,22,r) && lookup(s,home).elapsed==0
+    assert step(mut s,7,home,24,Radii {active:0,load:0,keep:0})
+    assert s.evicted==11 && s.resident==1
+}
+
+test "full-width keys survive slot reuse, travel and clock limits" {
+    let s = State {}
+    let home = world.Key {x:9007199254740993,z:-9007199254740995}
+    let far = world.Key {x:home.x+9,z:home.z-9}
+    let r = Radii {active:4,load:4,keep:4}
+    assert step(mut s,11,home,3,r)
+    assert record(mut s,home,1,77) && s.saved==1
+    assert step(mut s,11,far,12,r)
+    assert s.evicted==81 && s.arrived==81 && !lookup(s,home).loaded
+    assert !record(mut s,home,2,987) && lookup(s,far).edit.value==0
+    assert record(mut s,far,2,999)
+    assert step(mut s,11,home,18446744073709551615u64,r)
+    assert lookup(s,home).elapsed==18446744073709551612u64 && lookup(s,home).edit.value==77
+    assert !record(mut s,home,1,6)
+    assert !step(mut s,11,home,1,r)
+    assert !step(mut s,21,home,0,Radii {active:2,load:1})
+    assert !step(mut s,21,home,0,Radii {active:-1})
+    assert !step(mut s,21,home,0,Radii {keep:5})
+    assert !step(mut s,21,world.Key {x:72057594037927934,z:0},0,r)
+    assert s.saved==2 && s.seed==11 && s.revision==3
+    assert step(mut s,21,home,0,r)
+    assert s.saved==0 && s.evicted==81 && lookup(s,home).edit.value==0
+    assert !record(mut s,home,3,777)
+}
+
+test "journal saturation refuses new edits, replacement still succeeds" {
+    let s = State {}
+    let r = Radii {active:0,load:0,keep:0}
+    for i in 0i64..257 {
+        let k = world.Key {x:i,z:0}
+        assert step(mut s,21,k,i.to_u64(),r)
+        let token = s.revision
+        assert record(mut s,k,token,1)==(i<256)
+    }
+    assert s.saved==256 && lookup(s,s.center).edit.value==0
+    let home = world.Key {x:0,z:0}
+    assert step(mut s,21,home,258,r) && lookup(s,home).edit.value==1
+    assert record(mut s,home,258,5) && s.saved==256
+    assert lookup(s,home).edit.stamp==258
+}
+
+test "active and retained sets equal independent square intersection" (seed:u64) {
+    let s = State {}
+    let keep = (seed%5).to_i32()
+    let load = ((seed>>8)%5).to_i32()%(keep+1)
+    let active = ((seed>>16)%5).to_i32()%(load+1)
+    let r = Radii {active,load,keep}
+    let x = ((seed>>24)%21).to_i64()-10
+    let z = ((seed>>32)%21).to_i64()-10
+    assert step(mut s,seed,world.Key {x:0,z:0},1,r)
+    assert step(mut s,seed,world.Key {x,z},2,r)
+    let count = 0i32
+    let running = 0i32
+    for dz in -4i64..5 {
+        for dx in -4i64..5 {
+            let k = world.Key {x:x+dx,z:z+dz}
+            let c = lookup(s,k)
+            let d = std.num.max(std.num.max(dx,-dx),std.num.max(dz,-dz)).to_i32()
+            let old = std.num.max(std.num.max(k.x,-k.x),std.num.max(k.z,-k.z)).to_i32()
+            assert c.loaded==(d<=load || (d<=keep && old<=load))
+            assert c.active==(d<=active)
+            if c.loaded { count += 1 }
+            if c.active { running += 1 }
+        }
+    }
+    assert s.active==running && s.resident==count
+    assert s.resident==(2*load+1)*(2*load+1)+s.arrived-s.evicted
+}
+
+test "session reset cannot accept a delayed reply for the same key and seed" {
+    let s = State {}
+    let k = world.Key {x:0,z:0}
+    assert step(mut s,0,k,900,Radii {})
+    let old = s.revision
+    assert record(mut s,k,old,17)
+    reset(mut s)
+    assert s.resident==0 && s.saved==0 && !record(mut s,k,old,29)
+    assert step(mut s,0,k,0,Radii {}) && s.revision>old && s.resident==25
+    assert lookup(s,k).edit.value==0 && !record(mut s,k,old,29)
+    assert record(mut s,k,s.revision,4)
+    s.revision = 18446744073709551615u64
+    reset(mut s)
+    assert !step(mut s,0,k,1,Radii {}) && s.resident==0
+}

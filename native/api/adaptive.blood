@@ -1,0 +1,36 @@
+namespace roina
+
+// Replay a linear Z path for one immutable patch. Each call owns fresh
+// history. Count the raw proof before any draw-list fallback.
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 6 || output.len() != 4 || !valid_probe(args) { return 0 }
+    let frames = args[4]
+    let step = args[5]
+    if !(frames >= 1.0 && frames <= 96.0 && frames == std.f64.floor(frames) &&
+        step >= -64.0 && step <= 64.0) { return 0 }
+    let end = args[2]+(frames-1.0)*step
+    if end < -32.0 || end > 32.0 { return 0 }
+    let id = args[3].to_u64()
+    let box = probe_box(id)
+    let sections = ridge_sections()
+    let history = occlusion.History {}
+    let tests = 0i32
+    let reused = 0i32
+    let hidden = 0i32
+    for i in 0i32..frames.to_i32() {
+        let camera = probe_camera(args,args[2]+i.to_f64()*step)
+        occlusion.begin(mut history,camera,i+1,1)
+        let blocked = occlusion.classify(mut history,id.to_i32(),sections,box)
+        let count = if blocked { 1i32 } else { 0 }
+        occlusion.finish(mut history,count)
+        hidden += count
+        tests += history.tests
+        reused += history.reused
+    }
+    output[0] = tests.to_f64()
+    output[1] = reused.to_f64()
+    output[2] = frames-tests.to_f64()-reused.to_f64()
+    output[3] = hidden.to_f64()
+    4
+}

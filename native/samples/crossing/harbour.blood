@@ -1,0 +1,103 @@
+namespace roina
+
+// Two tile quays, three timber bridges, brass bollards and marker lights.
+priv fn harbour() -> Vec<f32> {
+    let v = Vec.with_capacity<f32>(190000)
+    let up = [0.0f64,1.0,0.0]
+    quad(mut v,[[-50.0,-0.65,-50.0],[50.0,-0.65,-50.0],[50.0,-0.65,50.0],[-50.0,-0.65,50.0]],up,[0.009,0.093,0.159],2)
+    for i in 0i32..1200 {
+        let x = ((i*271)%1759).to_f64()*0.02-17.5
+        let z = ((i*i*31+173*i)%1327).to_f64()*0.02-13.0
+        let w = 0.1+0.086*(i%9).to_f64()
+        let colour:[f64;3] = if i%7==0 { [0.089,0.91,0.91] } else { [0.013,0.29,0.35] }
+        quad(mut v,[[x-w,-0.64,z],[x,-0.64,z+0.038],[x+w,-0.64,z],[x,-0.64,z-0.038]],up,colour,2)
+    }
+    for sign in [-1.0f64,1.0] {
+        let x = sign*6.0
+        block(mut v,[x,-0.47,0.0],[4.13,0.43,6.12],INK,0)
+        block(mut v,[x,-0.18,0.0],[4.15,0.036,6.14],BRASS,1)
+        for col in 0i32..8 {
+            for row in 0i32..12 {
+                let colour:[f64;3] = if (row+col)%2==0 { [0.048,0.113,0.217] } else { [0.037,0.085,0.163] }
+                let a = x+col.to_f64()-3.99
+                let b = row.to_f64()-5.99
+                quad(mut v,[[a,0.0,b],[a+0.97,0.0,b],[a+0.97,0.0,b+0.97],[a,0.0,b+0.97]],up,colour,0)
+            }
+        }
+        // Raised lanterns stay beyond the walkable boundary.
+        for j in -2i32..3 {
+            for side in [-1.0f64,1.0] {
+                let a = x+j.to_f64()*1.97
+                let b = side*6.14
+                block(mut v,[a,0.19,b],[0.107,0.54,0.11],INK,0)
+                block(mut v,[a,0.46,b],[0.146,0.27,0.146],HONEY,3)
+                block(mut v,[a,0.78,b],[0.19,0.063,0.19],BRASS,1)
+                block(mut v,[a,0.892,b],[0.059,0.071,0.059],INK,0)
+            }
+        }
+        for i in 0i32..24 {
+            let a = i.to_f64()*0.261799388
+            let b = a+0.17
+            let m = sign*8.0
+            quad(mut v,[[m+std.f64.sin(a),0.008,std.f64.cos(a)],[m+std.f64.sin(b),0.008,std.f64.cos(b)],
+                [m+std.f64.sin(b)*0.925,0.008,std.f64.cos(b)*0.925],[m+std.f64.sin(a)*0.925,0.008,std.f64.cos(a)*0.925]],up,HONEY,3)
+        }
+    }
+    // Southern pressure strip on the west bank.
+    for j in -9i32.. -2 {
+        let x = j.to_f64()
+        quad(mut v,[[x-0.38,0.009,4.7],[x,0.009,5.08],[x+0.38,0.009,4.7],[x,0.009,4.88]],up,ICE,3)
+    }
+    for z in [-4.0f64,0.0,4.0] {
+        let w = if z==0.0 { 0.75f64 } else { 1.0f64 }
+        for k in 0i32..14 {
+            let x = (k.to_f64()-6.5)*0.292
+            let color:[f64;3] = if k%2==0 { [0.44,0.178,0.076] } else { [0.34,0.122,0.058] }
+            block(mut v,[x,-0.14,z],[0.139,0.138,w],color,0)
+        }
+        for side in [-1.0f64,1.0] {
+            let b = z+side*w
+            block(mut v,[0.0,0.077,b],[2.0,0.075,0.05],BRASS,1)
+            block(mut v,[0.0,0.161,b],[2.0,0.012,0.045],HONEY,3)
+            for x in [-1.85f64,0.0,1.85] {
+                block(mut v,[x,0.031,b],[0.107,0.45,0.107],INK,0)
+                block(mut v,[x,0.39,b],[0.111,0.11,0.111],ICE,3)
+            }
+        }
+    }
+    move v
+}
+
+priv fn barricade() -> Vec<f32> {
+    let v:Vec<f32> = []
+    for side in [-1.0f64,1.0] {
+        block(mut v,[0.0,0.44,side*0.91],[0.073,0.44,0.091],INK,0)
+    }
+    // A front-facing red cross stays readable from the overview, where the
+    // pickets are almost edge-on. The actual barrier spans the portal.
+    for k in -4i32..5 {
+        let d = k.to_f64()*0.1
+        for sign in [-1.0f64,1.0] {
+            block(mut v,[sign*d,1.451+d,0.0],[0.103,0.103,0.115],[1.0,0.006,0.006],3)
+        }
+        let color:[f64;3] = if k%2==0 { [0.93,0.029,0.047] } else { [0.139,0.018,0.009] }
+        block(mut v,[0.0,0.6,k.to_f64()*0.215],[0.054,0.131,0.107],color,3)
+    }
+    move v
+}
+
+priv fn waymarks(path:navmesh.Path) -> Vec<f32> {
+    let v:Vec<f32> = []
+    for j in 1u64..path.count {
+        let a = path.points[j-1]
+        let b = path.points[j]
+        let n = a[2]/2+1
+        for k in 0i32..n {
+            let t = k.to_f64()/n.to_f64()
+            let x = (a[0].to_f64()+(b[0]-a[0]).to_f64()*t)*0.001
+            let z = (a[1].to_f64()+(b[1]-a[1]).to_f64()*t)*0.001
+            quad(mut v,[[x-0.125,0.02,z],[x,0.02,z-0.125],[x+0.125,0.02,z],[x,0.02,z+0.125]],[0.0,1.0,0.0],HONEY,3)
+        }
+    }
+    move v
+}

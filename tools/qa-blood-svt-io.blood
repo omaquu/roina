@@ -1,0 +1,24 @@
+namespace svt
+
+// The fixture is a sparse 64 GiB image with a single marked corner pixel.
+// Read and round-trip the last 128x128 page without allocating the image.
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let l = Layout { width:131072, height:131072 }
+        let id = page_id(l,1023,1023,0)
+        let data = read_source_tile("image.rgba",l,id)?
+        assert data.len() == 69696 && data[0] == 0
+        for y in 129u64..132 {
+            for x in 129u64..132 {
+                let i = (y*132+x)*4
+                assert data[i] == 23 && data[i+1] == 17 && data[i+2] == 31 && data[i+3] == 255
+            }
+        }
+        write_header("demo",l)?
+        write_tile("demo",l,id,data)?
+        let c = create(read_header("demo")?,1)?
+        let result = stream(mut c,"demo",[255,255,15,0],1,69696)
+        assert result.updates.len() == 1 && result.failed.len() == 0
+        assert pixels(c,lookup(c,id)) == data
+    }
+}

@@ -1,0 +1,62 @@
+namespace roina
+
+// One continuous signed height field for the cooker's bathymetry, shoreline
+// and mountain pigments and for both clients' mesh. Sea level is zero.
+priv fn alpine_sample(x: i32, z: i32) -> f64 {
+    let v = (x+4096).to_u32().wrapping_mul(0x9e3779b9) ^ (z+4096).to_u32().wrapping_mul(0x85ebca77)
+    v = (v ^ (v >> 16)).wrapping_mul(0x7feb352d)
+    v = (v ^ (v >> 15)).wrapping_mul(0x846ca68b)
+    ((v ^ (v >> 16)) & 65535).to_f64()/32767.5-1.0
+}
+
+priv fn alpine_noise(x: f64, z: f64) -> f64 {
+    let i = std.f64.floor(x).to_i32()
+    let j = std.f64.floor(z).to_i32()
+    let u = x-i.to_f64()
+    let v = z-j.to_f64()
+    u = u*u*(3.0-2.0*u)
+    v = v*v*(3.0-2.0*v)
+    let top = alpine_sample(i,j)*(1.0-u)+alpine_sample(i+1,j)*u
+    let low = alpine_sample(i,j+1)*(1.0-u)+alpine_sample(i+1,j+1)*u
+    top+(low-top)*v
+}
+
+priv fn alpine_ridge(x: f64, z: f64) -> f64 {
+    1.0-std.f64.abs(alpine_noise(x,z))
+}
+
+priv fn alpine_bed(x: f64, z: f64) -> f64 {
+    // Fold two oblique ranges across the fjord. Their displacement keeps
+    // the river sinuous and lets eroded low saddles flood into side inlets.
+    let p = x+2.55*alpine_noise(0.13*x+22.0,0.13*z)+0.48*alpine_noise(0.6*x,0.53*z)
+    let q = z+2.10*alpine_noise(0.14*x,0.145*z+9.0)+0.44*alpine_noise(0.53*z,0.55*x)
+    let river = std.f64.abs(p+3.45*std.f64.sin(q*0.29)-0.3*q)
+    let range = std.f64.abs(std.f64.sin(0.151*(p-0.16*q)))
+    let spine = range*range*(0.62+0.38*std.f64.cos(q*0.4+p*0.08+2.6))
+    let hills = alpine_noise(p*0.155,q*0.155)
+    let detail = alpine_noise(x*1.17,z*1.17)
+    let ridge = 0.60*alpine_ridge(0.23*p,0.26*q)+0.27*alpine_ridge(0.61*p,0.54*q)+
+        0.13*alpine_ridge(1.3*x,1.3*z)
+    let h = -1.6+spine*(3.7+6.6*ridge)+2.5*hills+0.9*alpine_noise(p*0.43,q*0.48)+0.20*detail
+    let bank = 0.65*river-1.8+0.82*hills+0.18*detail
+    std.f64.min(h,bank)
+}
+
+// A 0.5 m grid. Shared vertex normals use centred differences across
+// the whole surface, including the boundary between the two UDIMs.
+priv fn atlas_vertices() -> Vec<[f32;10]> {
+    let vertices = Vec.with_capacity<[f32;10]>(257*129)
+    for row in 0i32..129 {
+        for col in 0i32..257 {
+            let x = col.to_f64()*0.5-64.0
+            let z = row.to_f64()*0.5-32.0
+            let h = std.f64.max(0.0,alpine_bed(x,z))
+            let dx = std.f64.max(0.0,alpine_bed(x-0.5,z))-std.f64.max(0.0,alpine_bed(x+0.5,z))
+            let dz = std.f64.max(0.0,alpine_bed(x,z-0.5))-std.f64.max(0.0,alpine_bed(x,z+0.5))
+            let scale = 1.0/std.f64.sqrt(1.0+dx*dx+dz*dz)
+            vertices.push([x.to_f32(),h.to_f32(),z.to_f32(),(dx*scale).to_f32(),scale.to_f32(),
+                (dz*scale).to_f32(),1.0,1.0,1.0,0.0])
+        }
+    }
+    move vertices
+}

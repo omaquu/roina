@@ -1,0 +1,153 @@
+namespace roina
+
+// Offline art pass for Atlas. First evaluate the same continuous landscape
+// as the mesh. Keep heights below sea level for reefs and shoreline foam.
+priv fn relief(strip: i32) -> Vec<f32> {
+    let bed = Vec.with_capacity<f32>(2048*16)
+    for row in (strip*16)..(strip*16+16) {
+        let z = (row.to_f64()+0.5)/16.0-32.0
+        for col in 0i32..2048 {
+            let x = (col.to_f64()+0.5)/16.0-64.0
+            bed.push(alpine_bed(x,z).to_f32())
+        }
+    }
+    move bed
+}
+
+priv fn fade(low: f64, high: f64, v: f64) -> f64 {
+    let t = std.f64.clamp((v-low)/(high-low),0.0,1.0)
+    t*t*(3.0-2.0*t)
+}
+
+priv fn pigment(hex: u32) -> [f64;3] {
+    [(hex>>16).to_f64(),((hex>>8)&255).to_f64(),(hex&255).to_f64()]
+}
+
+priv fn blend(a: [f64;3], b: [f64;3], f: f64) -> [f64;3] {
+    [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f]
+}
+
+priv fn seabed(h: f64, x: f64, z: f64, grain: f64) -> [f64;3] {
+    let depth = -h+0.032*grain
+    let ripple = alpine_noise(x*0.21,z*0.63+grain*0.11)
+    let reef = alpine_noise(x*0.06,z*0.05)
+    let cyan = blend(pigment(0x20cfc3),pigment(0x08659b),fade(0.1,2.4,depth+reef*0.33))
+    let deep = blend(cyan,pigment(0x0d315e),fade(1.7,3.8,depth))
+    let jade = blend(pigment(0x9fe9ca),deep,fade(0.0,0.65,depth))
+    let wave = 0.045+0.062*fade(0.42,0.8,ripple)
+    let foam = 1.0-fade(0.0,wave,std.f64.abs(depth-0.09+0.06*ripple))
+    let glint = fade(0.82,0.98,ripple+grain*0.11)
+    blend(jade,pigment(0xf4ffec),std.f64.max(foam*0.81,glint*0.74))
+}
+
+priv fn ground(h: f64, x: f64, z: f64, steep: f64, grain: f64) -> [f64;3] {
+    let moss = alpine_noise(x*0.025,z*0.028)+0.4*alpine_noise(x*0.09,z*0.09)
+    let thicket = alpine_noise(x*0.22+grain*0.25,z*0.22)
+    let brush = 0.25*thicket+0.13*grain
+    let meadow = blend(pigment(0xc9cf63),pigment(0x6dab4d),fade(-0.2,0.55,moss+brush))
+    let grove = blend(pigment(0x105548),pigment(0x56a151),fade(-0.4,0.5,thicket+0.2*grain))
+    let grass = blend(meadow,grove,fade(0.24,0.62,moss+h*0.26+brush))
+    let scrub = blend(grass,pigment(0xd0a76d),fade(1.8,3.2,h+0.55*moss+brush))
+    let band = std.f64.sin(h*21.0+x*0.12+z*0.05+grain*0.7)
+    let stone = blend(pigment(0x665967),pigment(0xcf9570),fade(-0.6,0.34,moss+0.17*band+brush))
+    let granite = blend(stone,pigment(0x8891a2),fade(3.0,5.1,h+brush))
+    let rock = std.f64.max(fade(2.4,3.3,h+brush),fade(1.45,2.8,steep+brush))
+    let ice = blend(pigment(0xb7d9ee),pigment(0xfffaf0),fade(-0.6,0.45,moss+brush+0.14*band))
+    let cover = fade(3.5,4.2,h+0.54*moss+brush-0.29*steep)
+    let land = blend(blend(scrub,granite,rock),ice,cover)
+    blend(pigment(0xffda92),land,fade(0.06,0.37,h+0.08*grain))
+}
+
+priv fn height_at(bed: [f32], x: i32, z: i32) -> f64 {
+    let i = std.num.max(0,std.num.min(x,2047))
+    let j = std.num.max(0,std.num.min(z,1023))
+    bed[(j*2048+i).to_u64()].to_f64()
+}
+
+priv fn paint(strip: i32, bed: [f32]) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(2048*16*4)
+    for j in (strip*16)..(strip*16+16) {
+        for i in 0i32..2048 {
+            let h = height_at(bed,i,j)
+            let x = i.to_f64()
+            let z = j.to_f64()
+            let grain = alpine_sample(i,j)
+            let rgb = [0.0f64,0.0,0.0]
+            let gain = 1.0
+            if h < 0.0 {
+                rgb = seabed(h,x,z,grain)
+                gain += grain*0.017
+            } else {
+                let dx = (height_at(bed,i+1,j)-height_at(bed,i-1,j))*8.0
+                let dz = (height_at(bed,i,j+1)-height_at(bed,i,j-1))*8.0
+                let slope = std.f64.sqrt(dx*dx+dz*dz)
+                rgb = ground(h,x,z,slope,grain)
+                gain += 0.12*grain+0.15*(0.45*dx-0.35*dz)/(slope+0.6)
+            }
+            // Short directional horizon probes introduce shadows from peaks
+            // and rocky ledges, including those cast across shallow water.
+            let shade = 0.0
+            for k in [3i32,6,10,16,24,34,48,68,94] {
+                let above = height_at(bed,i-k,j+(k*7)/9)-std.f64.max(0.0,h)
+                shade = std.f64.max(shade,fade(1.32,2.1,above*16.0/k.to_f64()))
+            }
+            for channel in 0u64..3 {
+                let factor = gain*(1.0-shade*(0.35-0.085*channel.to_f64()))
+                out.push(std.f64.clamp(rgb[channel]*factor+0.5,0.0,255.0).to_u8())
+            }
+            out.push(255)
+        }
+    }
+    move out
+}
+
+// Halve the whole image before cutting any tiles. Adjacent UDIMs and
+// gutters therefore always draw from the same filtered neighbourhood.
+priv fn halve(src: [u8], width: u64, height: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(width*height)
+    for y in 0u64..height/2 {
+        for x in 0u64..width/2 {
+            for c in 0u64..4 {
+                let a = 8*(x+y*width)+c
+                let b = a+width*4
+                let sum = src[a].to_u32()+src[a+4].to_u32()+src[b].to_u32()+src[b+4].to_u32()
+                out.push(((sum+2)/4).to_u8())
+            }
+        }
+    }
+    move out
+}
+
+priv fn first_level() -> Vec<u8> needs { std.tasks.Tasks } {
+    let strips: Vec<i32> = []
+    for i in 0i32..64 { strips.push(i) }
+    let slices = std.tasks.par_map_dynamic(strips,1) { id => relief(id) }
+    let bed = Vec.with_capacity<f32>(2048*1024)
+    for chunk in slices { bed.append_copy(chunk) }
+    let bands = std.tasks.par_map_dynamic(strips,1) { id => paint(id,bed) }
+    let out = Vec.with_capacity<u8>(2048*1024*4)
+    for band in bands { out.append_copy(band) }
+    move out
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let l = svt.Layout { width:1024, height:1024, cols:2 }
+        svt.write_header("manifest",l)?
+        let pack = std.sys.Fs.read("manifest/asset.svt")?
+        let pixels = first_level()
+        let last = svt.last_mip(l)
+        for mip in 0i32..(last+1) {
+            let ids: Vec<i32> = []
+            let first = svt.page_id(l,0,0,mip)
+            for i in 0i32..(svt.level_width(l,mip)*svt.level_height(l,mip)) { ids.push(first+i) }
+            let tiles = svt.extract_batch(l,mip,pixels,ids)?
+            for tile in tiles { pack.append_copy(tile) }
+            if mip != last {
+                pixels = halve(pixels,svt.mip_width(l,mip).to_u64(),svt.mip_height(l,mip).to_u64())
+            }
+        }
+        assert pack.len() == 36+171*69696
+        std.sys.Fs.write_atomic("atlas.rsvt",pack)?
+    }
+}

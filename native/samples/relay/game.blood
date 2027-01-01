@@ -1,0 +1,64 @@
+namespace roina
+
+// One fixed step per tick. Positions are metres. Progress increases along -Z.
+@repr(C)
+@derive(Copy)
+pub struct Scene {
+    x: f64 = 0.0
+    progress: f64 = 0.0
+    elapsed: f64 = 0.0
+    gates: i32 = 0
+    detail: DetailCache = DetailCache {}
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+pub fn lane(i: i32) -> f64 {
+    [0.0f64,-2.5,0.5,3.0,0.0,-3.0,1.0][i.to_u64()]
+}
+
+pub fn marker(i: i32) -> f64 { 7.0+10.0*i.to_f64() }
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    if s.gates == 7 { return }
+    s.elapsed += 1.0/60.0
+    s.x = std.f64.clamp(s.x+(keys[6]-keys[5]).to_f64()*0.10,-4.8,4.8)
+    let next = marker(s.gates)
+    let distance = s.progress+(keys[3]-keys[4]).to_f64()*0.20
+    if distance >= s.progress && distance > next-0.8 && std.f64.abs(s.x-lane(s.gates)) > 1.2 {
+        // Stop just short of a missed gate. Strafe back into its opening.
+        s.progress = next-0.8
+        return
+    }
+    if distance >= next { s.gates += 1 }
+    s.progress = std.f64.clamp(distance,0.0,67.0)
+}
+
+pub fn game_metric(s: Scene) -> f64 { s.progress }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys: [i32;11] = [0;11]
+    keys[3] = 1
+    for _ in 0..400 {
+        if s.gates == 7 { break }
+        let dx = lane(s.gates)-s.x
+        keys[5] = if dx < -0.05 { 1 } else { 0 }
+        keys[6] = if dx > 0.05 { 1 } else { 0 }
+        game_tick(mut s,keys)
+    }
+    s.gates == 7 && s.progress == 67.0
+}
+
+test "all seven gates are reachable and a missed gate is recoverable" {
+    assert game_test()
+    let s = Scene {}
+    let keys: [i32;11] = [0;11]
+    keys[3] = 1
+    for _ in 0..160 { game_tick(mut s,keys) }
+    assert s.gates == 1 && s.progress < marker(1)
+    keys[5] = 1
+    for _ in 0..25 { game_tick(mut s,keys) }
+    assert s.gates == 2
+}

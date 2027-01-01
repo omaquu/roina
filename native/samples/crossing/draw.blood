@@ -1,0 +1,109 @@
+namespace roina
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    if Host.mesh(0,sky_cube())!=1 || Host.mesh(1,harbour())!=1 || Host.mesh(9,barricade())!=1 { return false }
+    for i in 0u64..6 { if Host.mesh(i.to_i32()+3,courier(i))!=1 { return false } }
+    true
+}
+
+priv fn crossing_hud(mut s:Scene,w:i32,h:i32,paused:i32) -> bool needs { Host } {
+    let finish = s.actors[0].arrived
+    let south = s.player[1]>=4700
+    let key = s.gate+4*paused+(if finish { 8 } else { 0 })+(if south { 16 } else { 0 })
+    if key!=s.hud_key || w!=s.width || h!=s.height {
+        let scale = std.num.max(1,std.num.min(w/440,h/300))
+        let hud = Hud {dx:2.0f32*scale.to_f32()/w.to_f32(),dy:2.0f32*scale.to_f32()/h.to_f32(),
+            vertices:Vec.with_capacity<f32>(60000)}
+        hud.panel(10,10,151,41)
+        hud.label(20,18,2,if paused==1 { "PAUSED" } else { "RIVER POST" },0xffefcf)
+        hud.label(20,36,1,if south { "SOUTH SWITCH ON" } else { "SOUTH SWITCH OFF" },0x7affed)
+        let right = w/scale-153
+        if right>165 {
+            hud.panel(right,10,143,41)
+            hud.label(right+10,18,1,"GOLD COURIER",0xffcf6d)
+            let label = if finish { "DELIVERED" } else if s.gate==0 { "DIRECT" }
+                else if s.gate==1 { "NORTH PASS" } else { "SOUTH PASS" }
+            hud.label(right+10,30,2,label,0xffefcf)
+        }
+        let x = (w/scale-312)/2
+        let y = h/scale-31
+        if x>0 && y>65 {
+            hud.panel(x,y,312,23)
+            hud.key(x+8,y+4,"WASD","MOVE")
+            hud.key(x+76,y+4,"S","SOUTH")
+            hud.key(x+133,y+4,"C","VIEW")
+            hud.key(x+189,y+4,"P","PAUSE")
+            hud.key(x+248,y+4,"R","RESET")
+        }
+        if Host.mesh(2,hud.vertices)!=1 { return false }
+        s.hud_key = key
+        s.width = w
+        s.height = h
+    }
+    Host.draw(2,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}
+
+priv fn lens(player:[i32;2],view:i32,aspect:f64) -> [f64;10] {
+    let x = player[0].to_f64()*0.001
+    let z = player[1].to_f64()*0.001
+    if view==1 { return [x,3.8,z+5.0,x,0.32,z-1.6,0.43,aspect,0.2,90.0] }
+    let zoom = 0.41/std.f64.min(1.0,aspect/1.53)
+    if view==2 { return [0.0,21.0,0.0,0.0,0.0,0.0,zoom,aspect,0.2,90.0] }
+    [0.0,13.4,16.0,0.0,0.0,0.75,zoom,aspect,0.2,90.0]
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    if !s.ready { update_agents(mut s,FULL_SIMULATION) }
+    let camera = lens(s.player,view,width.to_f64()/height.to_f64())
+    let q = Queue {}
+    for i in 0u64..97 {
+        let a = s.actors[i]
+        let x = a.pos[0].to_f64()*0.001
+        let z = a.pos[1].to_f64()*0.001
+        let id = if i==0 { 3i32 } else { 4+(i%4).to_i32() }
+        let scale = if i==0 { 1.24f64 } else { 0.58f64 }
+        let yaw = 0.23*std.f64.cos((s.tick%120).to_f64()*0.10471975512+i.to_f64())
+        q.add_world(id,transform(x,0.0,z,yaw,scale),[x,0.64*scale,z],0.78*scale)
+    }
+    let frame:[f32;48] = [0.0;48]
+    let out:[f64;113] = [0.0;113]
+    let end = prepare_draws(q,camera,mut frame,mut out)
+    frame[20] = -0.5
+    frame[21] = 0.79
+    frame[22] = 0.61
+    frame[23] = 1.6
+    if end<16 || !set_material(mut frame,0,Material {roughness:0.87}) ||
+        !set_material(mut frame,1,Material {roughness:0.31,metallic:0.73}) ||
+        !set_material(mut frame,2,Material {roughness:0.55,emission:0.35}) ||
+        !set_material(mut frame,3,Material {roughness:0.43,emission:1.75}) { return false }
+    let east = (s.tick/180)%2==0
+    let key = s.gate+if east { 0 } else { 4 }
+    if key!=s.path_key {
+        if Host.mesh(10,waymarks(s.leg))!=1 { return false }
+        s.path_key = key
+    }
+    Host.begin(frame)
+    Host.draw(0,transform(camera[0],camera[1],camera[2],0.0,37.0))
+    Host.draw(1,transform(0.0,0.0,0.0,0.0,1.0))
+    Host.draw(10,transform(0.0,0.0,0.0,0.0,1.0))
+    let entry = if east { -2.0f64 } else { 2.0f64 }
+    if s.gate>0 { Host.draw(9,transform(entry,0.0,0.0,0.0,0.8)) }
+    if s.gate==3 { Host.draw(9,transform(entry,0.0,-4.0,0.0,1.0)) }
+    let marked = 0i32
+    for j in 16u64..end {
+        let i = out[j].to_u64()
+        if i==0 { marked = 1 }
+        Host.draw(q.ids[i],q.models[i])
+    }
+    Host.draw(8,transform(s.player[0].to_f64()*0.001,0.0,s.player[1].to_f64()*0.001,-0.23,1.02))
+    if !crossing_hud(mut s,width,height,paused) { return false }
+    if work.enabled!=0 {
+        let digest = positions(s)
+        let a = s.actors[0]
+        let arrived = if a.arrived { 1i32 } else { 0 }
+        let drawn = end.to_i32()-16
+        Host.trace("{\"type\":\"crossing\",\"tick\":${s.tick},\"x_mm\":${a.pos[0]},\"z_mm\":${a.pos[1]},\"tier0\":${s.levels[0]},\"tier1\":${s.levels[1]},\"tier2\":${s.levels[2]},\"total\":${s.total},\"digest\":$digest,\"arrived\":$arrived,\"gate\":${s.gate},\"bridge_z\":${s.bridge_z},\"drawn\":$drawn,\"marked\":$marked}")
+    }
+    true
+}

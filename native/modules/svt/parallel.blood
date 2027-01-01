@@ -1,0 +1,45 @@
+namespace svt
+
+// One read-only RGBA8 mip. Limit the sum of owned output tile payloads
+// to 32 MiB before launching any work, including duplicates and gutters.
+priv const BATCH_BYTES: u64 = 33554432
+
+// tools/bench-svt.py --sweep compares every nonsingleton size. On the
+// reference host 1 MiB was inconsistent. Start at 2 MiB of output
+// (32 x 128 or 8 x 256 with the default border).
+priv const PARALLEL_BYTES: u64 = 2097152
+
+priv fn parallel_batch(count: u64, size: u64, lanes: u64) -> bool {
+    lanes > 1 && count > 1 && count*size >= PARALLEL_BYTES
+}
+
+// Flat IDs all belong to mip. Preserve order and duplicates. Only the
+// caller mutates the cache or writes files after the scoped jobs join.
+pub fn extract_batch(l: Layout, mip: i32, pixels: [u8], ids: [i32]) -> Vec<Vec<u8>>
+    needs { std.tasks.Tasks } fails { std.Malformed } {
+    let size = tile_bytes(l).to_u64()
+    if size == 0 || mip < 0 || mip > last_mip(l) || ids.len() > BATCH_BYTES/size {
+        fail std.Malformed { at: 0 }
+    }
+    let bytes = 4*mip_width(l,mip).to_u64()*mip_height(l,mip).to_u64()
+    if pixels.len() != bytes { fail std.Malformed { at: std.num.min(bytes,pixels.len()) } }
+    for i in 0u64..ids.len() {
+        if decode(l,ids[i]).mip != mip { fail std.Malformed { at: i } }
+    }
+    if !parallel_batch(ids.len(),size,std.tasks.Tasks.width()) {
+        let out = Vec.with_capacity<Vec<u8>>(ids.len())
+        for id in ids {
+            let p = decode(l,id)
+            out.push(extract_tile(l,p.x,p.y,mip,pixels)?)
+        }
+        return move out
+    }
+    let out = std.tasks.par_map_dynamic(ids,1) { id =>
+        let p = decode(l,id)
+        extract_tile(l,p.x,p.y,mip,pixels) ?? []
+    }
+    for i in 0u64..out.len() {
+        if out[i].len() != size { fail std.Malformed { at: i } }
+    }
+    move out
+}

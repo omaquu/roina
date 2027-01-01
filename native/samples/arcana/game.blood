@@ -1,0 +1,124 @@
+namespace roina
+
+@repr(C)
+@derive(Copy)
+pub struct Scene {
+    ticks: i32 = 0
+    turn: i32 = 0
+    cut: i32 = 0
+    rim: i32 = 42
+    gate: i32 = 100
+    hud_width: i32 = 0
+    hud_height: i32 = 0
+    hud_key: i32 = -1
+}
+
+priv fn amount(v: i32) -> i32 { std.num.max(0,std.num.min(v,100)) }
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    s.ticks = (s.ticks+1)%216000
+    s.turn = (s.turn+240+keys[6]-keys[5])%240
+    let shift = 2*(keys[3]-keys[4])
+    if keys[10] == 0 { s.cut = amount(s.cut+shift) }
+    if keys[10] == 1 { s.rim = amount(s.rim+shift) }
+    if keys[10] == 2 { s.gate = amount(s.gate+shift) }
+}
+
+pub fn game_metric(s: Scene) -> f64 {
+    (((s.turn*101+s.gate)*101+s.rim)*101+s.cut).to_f64()
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys: [i32;11] = [0;11]
+    keys[3] = 1
+    keys[5] = 1
+    for _ in 0..60 { game_tick(mut s,keys) }
+    if s.turn != 180 || s.cut != 100 || s.rim != 42 { return false }
+    keys[3] = 0
+    keys[4] = 1
+    keys[10] = 1
+    for _ in 0..60 { game_tick(mut s,keys) }
+    if s.rim != 0 || s.cut != 100 || s.gate != 100 { return false }
+    keys[10] = 2
+    game_tick(mut s,keys)
+    s.gate == 98
+}
+
+test "three effect controls are independent and clamped" {
+    assert game_test()
+}
+
+priv fn panel(width: i32, height: i32, mode: i32, value: i32, paused: i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/488,height/315))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000)
+    }
+    let gold:u32 = 0xffcc79
+    let text:u32 = 0xfff3db
+    let blue:u32 = 0x79eeff
+    let name = if mode == 0 { "DISSOLVE" } else if mode == 1 { "FRESNEL" } else { "VORTEX" }
+    for i in 0i32..9 {
+        let span = std.num.min(i,8-i)
+        hud.rect(23-span,16+i,1+2*span,1,gold)
+        hud.rect(23-span,25+i,1+2*span,1,blue)
+    }
+    hud.label(36,18,2,if paused != 0 { "PAUSED" } else { "ARCANA" },text)
+    hud.label(18,43,1,"MERIDIAN KEY",gold)
+    let w = width/scale
+    let h = height/scale
+    if w >= 260 && h >= 140 {
+        let x = w-119
+        hud.label(x,19,1,name,blue)
+        hud.label(x+78,19,1,"${value}",text)
+        hud.rect(x,33,100,3,0x443765)
+        if value > 0 { hud.rect(x,33,value,3,blue) }
+        for i in 0i32..3 {
+            hud.rect(x+77+i*8,43,6,2,if mode == i { gold } else { 0x765588 })
+        }
+        let left = (w-237)/2
+        let y = h-29
+        hud.key(left,y,"C","EFFECT")
+        hud.key(left+58,y,"W/S","LEVEL")
+        hud.key(left+124,y,"A/D","TURN")
+        hud.key(left+184,y,"R","RESET")
+    }
+    hud.vertices
+}
+
+pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
+    Host.mesh(0,sky_cube()) == 1 && Host.mesh(1,arcana_relic()) == 1
+}
+
+pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host } {
+    let aspect = width.to_f64()/height.to_f64()
+    let camera:[f64;10] = [0.0,0.0,5.0,0.0,0.0,0.0,0.504/std.f64.min(1.0,aspect),aspect,0.1,70.0]
+    let t = s.ticks.to_f64()/60.0
+    let turn = s.turn.to_f64()*6.283185307179586/240.0 + 0.26*std.f64.sin(t*0.81)
+    let q = Queue {}
+    q.add(0,transform(0.0,0.0,5.0,0.0,20.0),35.0)
+    let stars = gate_sparks(t,s.gate.to_f64()/100.0)
+    if !stars.is_empty() {
+        if Host.mesh(3,stars) != 1 { return false }
+        q.add(3,transform(0.0,0.0,0.0,0.0,1.0),4.0)
+    }
+    q.add(1,transform(0.0,0.055*std.f64.sin(t*1.6),0.0,turn,1.12),1.9)
+    let frame:[f32;48] = [0.0;48]
+    frame[19] = t.to_f32()
+    frame[20] = s.cut.to_f32()*0.01
+    frame[21] = s.rim.to_f32()*0.031
+    frame[22] = 2.0
+    frame[23] = s.gate.to_f32()*0.01
+    if !submit(q,camera,mut frame) { return false }
+    let value = if view == 0 { s.cut } else if view == 1 { s.rim } else { s.gate }
+    let key = value+101*(view+3*paused)
+    if s.hud_key != key || s.hud_width != width || s.hud_height != height {
+        if Host.mesh(2,panel(width,height,view,value,paused)) != 1 { return false }
+        s.hud_key = key
+        s.hud_width = width
+        s.hud_height = height
+    }
+    Host.draw(2,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}

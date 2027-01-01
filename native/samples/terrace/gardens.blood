@@ -1,0 +1,141 @@
+namespace roina
+
+priv const JADE:[f64;3] = [0.026,0.28,0.215]
+priv const ROSE:[f64;3] = [0.98,0.105,0.25]
+priv const UPWARD:[f64;3] = [0.0,1.0,0.0]
+
+priv fn metres(p:[i32;3]) -> [f64;3] {
+    [p[0].to_f64()*0.001,p[1].to_f64()*0.001,p[2].to_f64()*0.001]
+}
+
+priv fn pavement(mut v:Vec<f32>) {
+    for k in 0u64..WALK_INDICES.len()/3 {
+        let a = metres(WALK_VERTICES[WALK_INDICES[3*k].to_u64()])
+        let b = metres(WALK_VERTICES[WALK_INDICES[3*k+1].to_u64()])
+        let c = metres(WALK_VERTICES[WALK_INDICES[3*k+2].to_u64()])
+        let normal:[f64;3] = [0.0;3]
+        for j in 0u64..3 {
+            let x = (j+1)%3
+            let y = (j+2)%3
+            normal[j] = (b[x]-a[x])*(c[y]-a[y])-(b[y]-a[y])*(c[x]-a[x])
+        }
+        let stone:[f64;3] = if normal[1]==0.0 { TILE } else if normal[0]!=0.0 { [0.217,0.13,0.14] }
+            else { [0.094,0.19,0.244] }
+        for p in [a,b,c] { vertex(mut v,p,normal,stone,0) }
+    }
+}
+
+priv fn lantern(mut v:Vec<f32>,x:f64,y:f64,z:f64,glow:[f64;3]) {
+    block(mut v,[x,y+0.12,z],[0.094,0.39,0.094],INK,0)
+    block(mut v,[x,y+0.42,z],[0.152,0.155,0.152],glow,3)
+    rim(mut v,[x,y+0.58,z],0.27,0.06,0.14,BRASS,1)
+    rim(mut v,[x,y+0.72,z],0.074,0.0,0.125,HONEY,3)
+}
+
+priv fn tree(mut v:Vec<f32>,x:f64,y:f64,z:f64,r:f64,leaf:[f64;3]) {
+    rim(mut v,[x,y,z],r*0.19,r*0.09,r*1.52,[0.113,0.04,0.035],0)
+    for i in 0i32..3 {
+        let a = r*(1.0-0.16*i.to_f64())
+        let h = y+r*(0.62+0.5*i.to_f64())
+        rim(mut v,[x,h,z],a*0.44,a,0.21*r,leaf,0)
+        rim(mut v,[x,h+0.21*r,z],a,0.0,r*1.16,leaf,0)
+    }
+}
+
+priv fn orchard(mut v:Vec<f32>,side:f64,light:[f64;3]) {
+    let x = 7.0*side
+    // Floating rock, two ledges and a timber gate with a hanging bell.
+    rim(mut v,[x,-5.7,0.0],0.08,1.98,5.2,TILE,0)
+    rim(mut v,[x,-0.5,0.0],1.98,2.44,2.2,[0.037,0.091,0.11],0)
+    block(mut v,[x,1.61,0.0],[1.68,0.34,1.68],INK,0)
+    block(mut v,[x,1.78,0.0],[1.74,0.047,1.74],BRASS,1)
+    block(mut v,[x,1.42,-2.62],[1.7,0.51,0.98],JADE,0)
+    for f in [-1.0f64,1.0] {
+        let col = x+1.17*f
+        block(mut v,[col,3.06,-1.55],[0.111,1.2,0.111],[0.57,0.044,0.009],0)
+        block(mut v,[col,2.17,-1.55],[0.15,0.2,0.15],BRASS,1)
+        lantern(mut v,col,2.0,1.57,light)
+    }
+    block(mut v,[x,3.83,-1.55],[1.49,0.078,0.099],BRASS,1)
+    block(mut v,[x,4.2,-1.55],[1.65,0.13,0.22],INK,0)
+    block(mut v,[x,4.36,-1.55],[1.73,0.046,0.31],light,3)
+    rim(mut v,[x,3.25,-1.55],0.29,0.16,0.48,light,3)
+    rim(mut v,[x,3.73,-1.55],0.16,0.0,0.18,BRASS,1)
+    for i in 0i32..5 {
+        let dx = (i-2).to_f64()*0.74
+        let r = 0.63+((3*i+2)%5).to_f64()*0.151
+        tree(mut v,x+dx,1.86,-2.62-0.41*(i%2).to_f64(),r,if i%3==0 { ROSE } else { JADE })
+    }
+    for i in 0i32..32 {
+        let a = 0.19634954*i.to_f64()
+        let b = a+0.145
+        quad(mut v,[[x+std.f64.sin(a),2.014,std.f64.cos(a)],[x+std.f64.sin(b),2.014,std.f64.cos(b)],
+            [x+0.88*std.f64.sin(b),2.014,0.88*std.f64.cos(b)],[x+0.88*std.f64.sin(a),2.014,0.88*std.f64.cos(a)]],
+            UPWARD,light,3)
+    }
+}
+
+priv fn gardens() -> Vec<f32> {
+    let v = Vec.with_capacity<f32>(190000)
+    pavement(mut v)
+    block(mut v,[0.0,-0.38,2.5],[1.515,0.37,4.0],TILE,0)
+    block(mut v,[0.0,-0.185,2.5],[1.54,0.041,4.03],BRASS,1)
+    for side in [-1.0f64,1.0] {
+        let light = if side<0.0 { ICE } else { HONEY }
+        orchard(mut v,side,light)
+        for k in 0i32..4 { lantern(mut v,side*1.53,0.0,1.58+1.55*k.to_f64(),HONEY) }
+        for j in [-1.0f64,1.0] {
+            let z = 1.49*j
+            quad(mut v,[[side*1.5,0.025,z],[side*5.5,2.025,z],
+                [side*5.5,2.025,z-j*0.094],[side*1.5,0.025,z-j*0.094]],[-side*0.5,1.0,0.0],BRASS,1)
+            for k in 0i32..3 {
+                lantern(mut v,side*(2.5+k.to_f64()),0.5+0.5*k.to_f64(),j*1.56,light)
+            }
+        }
+        for k in 1i32..10 {
+            let x = 1.5+0.4*k.to_f64()
+            let y = 0.2*k.to_f64()+0.008
+            quad(mut v,[[side*x,y,-1.39],[side*x,y,1.39],
+                [side*(x+0.028),y+0.014,1.39],[side*(x+0.028),y+0.014,-1.39]],UPWARD,INK,0)
+        }
+    }
+    for k in 0i32..9 {
+        let z = k.to_f64()-1.5
+        block(mut v,[0.0,0.002,z],[1.5,0.002,0.018],INK,0)
+    }
+    for i in 0i32..42 {
+        let x = ((i*23)%43-21).to_f64()*1.97
+        let z = -9.0-((i*37)%29).to_f64()*0.86
+        let y = ((i*41)%17).to_f64()*0.72-6.0
+        let r = 1.6+(i%7).to_f64()*0.36
+        rim(mut v,[x,-23.0,z],r*1.36,r,23.0+y,TILE,0)
+        rim(mut v,[x,y,z],r,r*0.74,0.29,JADE,0)
+        rim(mut v,[x,y+0.29,z],r*0.74,0.0,0.16,JADE,0)
+        tree(mut v,x,y+0.29,z,0.84+(i%5).to_f64()*0.3,if i%7==0 { ROSE } else { JADE })
+    }
+    for i in 0i32..380 {
+        let x = ((i*71)%499-249).to_f64()*0.11
+        let z = ((i*23)%397-230).to_f64()*0.09
+        let y = -1.6-((i*53)%173).to_f64()*0.067
+        let w = 0.027+0.014*(i%6).to_f64()
+        quad(mut v,[[x-w,y,z],[x,y+w,z-w],[x+w,y,z],[x,y-w,z+w]],UPWARD,if i%4==0 { ICE } else { HONEY },3)
+    }
+    move v
+}
+
+priv fn breadcrumbs(path:walkmesh.Path,west:bool) -> Vec<f32> {
+    let v:Vec<f32> = []
+    for j in 1u64..path.count {
+        let a = metres(path.points[j-1])
+        let b = metres(path.points[j])
+        let steps = 1+(std.f64.abs(a[0]-b[0])+std.f64.abs(a[2]-b[2])).to_i32()*3
+        for k in 0i32..steps {
+            let t = k.to_f64()/steps.to_f64()
+            let p = a
+            for i in 0u64..3 { p[i] += (b[i]-a[i])*t }
+            p[1] += 0.07
+            rim(mut v,p,0.086,0.0,0.082,if west { ICE } else { HONEY },3)
+        }
+    }
+    move v
+}

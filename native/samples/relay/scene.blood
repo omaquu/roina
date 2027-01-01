@@ -1,0 +1,89 @@
+namespace roina
+
+// Slots 0..3 sky, causeway, racer, HUD. 4..10 permanent parents.
+// The two replaceable detail pages occupy slots 11..18.
+pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
+    for i in 0i32..7 {
+        if Host.mesh(4+i,hoop(i,false)) != 1 { return false }
+    }
+    Host.mesh(0,sky_cube()) == 1 && Host.mesh(1,causeway()) == 1 && Host.mesh(2,racer()) == 1
+}
+
+priv fn lighting(mut frame: [f32]) -> bool {
+    frame[20] = 0.39
+    frame[21] = 0.17
+    frame[22] = -0.84
+    frame[23] = 4.0
+    set_material(mut frame,0,Material { roughness:0.36, metallic:0.35 }) &&
+    set_material(mut frame,1,Material { roughness:0.22, metallic:0.92 }) &&
+    set_material(mut frame,2,Material { roughness:0.4, emission:2.1 }) &&
+    set_material(mut frame,3,Material { roughness:0.29, metallic:0.69 }) &&
+    set_material(mut frame,4,Material { roughness:0.85, ao:0.76 })
+}
+
+priv fn gates(mut q: Queue, mut s: Scene, camera: [f64], height: i32, profile: bool) -> bool needs { Host } {
+    let items = Vec.with_capacity<MeshInstance>(7)
+    for i in s.gates..7 {
+        items.push(MeshInstance {
+            model:transform(lane(i),2.25,-marker(i),0.0,1.0), radius:2.23,
+            error_m:0.09, coarse:4+i, ready:true
+        })
+    }
+    let limits = MeshStream {
+        first:11, coarse_triangles:ROOT_TRIS, fine_triangles:DETAIL_TRIS,
+        budget:5*ROOT_TRIS+2*DETAIL_TRIS, max_draws:13, tolerance:1.2
+    }
+    queue_stream(mut q,mut s.detail,mut items,camera,height,limits,profile) { id => hoop(id-4,true) }
+}
+
+priv fn overlay(width: i32, height: i32, score: i32, paused: i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/380,height/265))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000)
+    }
+    let text = if paused != 0 { "PAUSED" } else if score == 7 { "FINISH" } else { "GATES $score/7" }
+    hud.panel(9,9,130,38)
+    hud.label(18,16,2,text,0xfff0cc)
+    for i in 0i32..7 {
+        hud.rect(18+16*i,36,13,4,if i < score { 0x7affed } else if i == score { 0xffb538 } else { 0x315576 })
+    }
+    let x = (width/scale-294)/2
+    let y = height/scale-30
+    if x > 0 && y > 70 {
+        hud.panel(x,y,294,23)
+        hud.key(x+8,y+4,"W/S","DRIVE")
+        hud.key(x+75,y+4,"A/D","SLIDE")
+        hud.key(x+141,y+4,"C","VIEW")
+        hud.key(x+189,y+4,"P","PAUSE")
+        hud.key(x+239,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host } {
+    let aspect = width.to_f64()/height.to_f64()
+    let x = s.x
+    let z = -s.progress
+    let eye = if view == 1 { 7.7 } else if view == 2 { 2.45 } else { 3.8 }
+    let back = if view == 1 { 7.2 } else if view == 2 { 3.4 } else { 5.6 }
+    let camera: [f64;10] = [x,eye,z+back,x,1.75,z-7.5,std.f64.max(0.50,0.64/aspect),aspect,0.1,150.0]
+    let identity = transform(0.0,0.0,0.0,0.0,1.0)
+    let q = Queue {}
+    q.add(0,transform(x,eye,z+back,0.0,50.0),90.0)
+    q.add_world(1,identity,[0.0,0.0,-36.0],55.0)
+    q.add(2,transform(x,1.85+0.07*std.f64.sin(s.elapsed*3.0),z,0.0,0.80),1.5)
+    let frame: [f32;48] = [0.0;48]
+    frame[19] = s.elapsed.to_f32()
+    if !lighting(mut frame) || !gates(mut q,mut s,camera,height,work.enabled != 0) ||
+        !submit(q,camera,mut frame) { return false }
+    let key = s.gates+paused*8
+    if s.hud_key != key || s.width != width || s.height != height {
+        if Host.mesh(3,overlay(width,height,s.gates,paused)) != 1 { return false }
+        s.hud_key = key
+        s.width = width
+        s.height = height
+    }
+    Host.draw(3,identity)
+    true
+}

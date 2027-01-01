@@ -1,0 +1,137 @@
+namespace svt
+
+// Full fragment programs. 0/1 select ES 3.00 feedback/sampling, 2/3 select
+// their desktop 3.30 equivalents. Supply a normalized UV across the complete
+// virtual image. The UV origin is row zero, including the feedback readback.
+pub fn shader(kind: i32) -> str {
+    if kind < 0 || kind > 3 { return "" }
+    let source = if kind < 2 { r#"#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp usampler2D;
+"# } else { "#version 330 core\n" }
+    source.push(r#"
+in vec2 vUV;
+uniform ivec2 uPages;
+uniform int uTile;
+uniform float uLod; // Negative selects the virtual pixel footprint.
+
+"#)
+    source.push(grid_glsl())
+    source.push(r#"float virtualLod() {
+    vec2 pixels = vUV * vec2(uPages) * float(uTile);
+    float span = max(length(dFdx(pixels)), length(dFdy(pixels)));
+    float lod = uLod < 0.0 ? log2(max(1.0, span)) : uLod;
+    return min(lod, ceil(log2(float(max(uPages.x, uPages.y)))));
+}
+
+"#)
+    source.push(address_glsl())
+    if kind % 2 == 0 {
+        source.push(r#"
+uniform bool uCoarser; // Optional second pass for fractional LOD.
+layout(location = 0) out uvec4 feedback;
+void main() {
+    float lod = virtualLod();
+    int level = int(uCoarser ? ceil(lod) : floor(lod));
+    if (outsideVirtual()) { feedback = uvec4(255u); return; }
+    uint base = 0u;
+    for (int i = 0; i < level; ++i) {
+        ivec2 grid = mipPages(i);
+        base += uint(grid.x * grid.y);
+    }
+    vec2 local;
+    uint id = pageId(level, mipPages(level), base, local);
+    feedback = uvec4(id & 255u, (id >> 8u) & 255u, (id >> 16u) & 255u, uint(level));
+}
+"#)
+    } else {
+        source.push(r#"
+uniform usampler2D uTable; // R32UI, nearest, 0 absent, slot + 1 resident.
+uniform sampler2D uAtlas;  // RGBA8, linear, one physical level.
+uniform int uBorder;
+layout(location = 0) out vec4 fragment;
+
+"#)
+        source.push(lookup_glsl())
+        source.push(r#"void main() {
+    float lod = virtualLod();
+    if (outsideVirtual()) { fragment = vec4(0.0); return; }
+    int level = int(floor(lod));
+    uint base = 0u;
+    for (int i = 0; i < level; ++i) {
+        ivec2 grid = mipPages(i);
+        base += uint(grid.x * grid.y);
+    }
+    bool resident;
+    fragment = lookupPage(level, base, resident);
+    if (fract(lod) > 0.0) {
+        ivec2 grid = mipPages(level);
+        vec4 coarse = lookupPage(level + 1, base + uint(grid.x * grid.y), resident);
+        // A missing second level must not fade a valid fine page to black.
+        if (resident) fragment = mix(fragment, coarse, fract(lod));
+    }
+}
+"#)
+    }
+    source
+}
+
+pub fn grid_glsl() -> str {
+    r#"ivec2 mipPages(int level) {
+    int scale = 1 << level;
+    return (uPages + scale - 1) / scale;
+}
+
+bool outsideVirtual() {
+    return any(lessThan(vUV, vec2(0.0))) || any(greaterThanEqual(vUV, vec2(1.0)));
+}
+
+"#
+}
+
+pub fn address_glsl() -> str {
+    r#"// An odd last column covers only part of its parent. Shifting the virtual
+// position keeps ancestors aligned with the integer CPU parent operation.
+uint pageId(int level, ivec2 grid, uint base, out vec2 local) {
+    vec2 pos = clamp(vUV, 0.0, 1.0) * vec2(uPages) / float(1 << level);
+    ivec2 page = min(ivec2(pos), grid - 1);
+    local = pos - vec2(page);
+    return base + uint(page.x + page.y * grid.x);
+}
+"#
+}
+
+pub fn lookup_glsl() -> str {
+    r#"vec4 lookupPage(int level, uint base, out bool resident) {
+    resident = false;
+    ivec2 tableSize = textureSize(uTable, 0);
+    ivec2 atlasSize = textureSize(uAtlas, 0);
+    int pitch = uTile + 2 * uBorder;
+    ivec2 slots = atlasSize / pitch;
+    for (int i = level; i <= 24; ++i) {
+        ivec2 grid = mipPages(i);
+        vec2 local;
+        int id = int(pageId(i, grid, base, local));
+        ivec2 addr = ivec2(id % tableSize.x, id / tableSize.x);
+        if (addr.y >= tableSize.y) break;
+        uint entry = texelFetch(uTable, addr, 0).r;
+        if (entry > 0u && entry <= uint(slots.x * slots.y)) {
+            resident = true;
+            int index = int(entry - 1u);
+            ivec2 slot = ivec2(index % slots.x, index / slots.x);
+            vec2 p = local * float(uTile);
+            // With a border, a boundary blends the two nearest virtual texels.
+            if (uBorder == 0) p = clamp(p, 0.5, float(uTile) - 0.5);
+            vec2 texel = vec2(slot * pitch + uBorder) + p;
+            return textureLod(uAtlas, texel / vec2(atlasSize), 0.0);
+        }
+        if (all(equal(grid, ivec2(1)))) break;
+        base += uint(grid.x * grid.y);
+    }
+    return vec4(0.0);
+}
+
+"#
+}

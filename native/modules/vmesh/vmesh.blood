@@ -1,0 +1,185 @@
+namespace roina
+
+// Radius and geometric error are in metres after applying the model.
+// Centre the local sphere at the origin. A yaw cannot change its bounds.
+// A resident detail page owns mesh IDs fine through fine + 3.
+pub struct MeshInstance {
+    model: [f32;16]
+    radius: f64
+    error_m: f64
+    coarse: i32
+    fine: i32 = -1
+    ready: bool = false
+}
+
+priv fn mesh_valid(item: MeshInstance) -> bool {
+    if item.coarse < 0 || item.coarse >= 256 ||
+        !(item.radius >= 0.0 && item.radius <= 100000000.0) { return false }
+    for value in item.model {
+        if !std.f32.is_finite(value) { return false }
+    }
+    true
+}
+
+// Five logical nodes per object. Give all four children the same sphere
+// so cuts cannot leave holes, even for an arbitrary input triangle order.
+// Pass ready=true for all items to predict demand from splits (root ID / 5).
+// Pass actual residency before drawing. Both triangle counts are per object.
+pub fn mesh_cut(items: [MeshInstance], camera: [f64], height: i32, tolerance: f64,
+                budget: i32, max_draws: i32, coarse_triangles: i32, fine_triangles: i32) -> clusterlod.Cut {
+    if items.len() > 51 || coarse_triangles < 1 || fine_triangles < 4 ||
+        fine_triangles % 4 != 0 { return clusterlod.Cut {} }
+    let nodes = Vec.with_capacity<clusterlod.Node>(items.len()*5)
+    let bounds = Vec.with_capacity<f64>(items.len()*20)
+    for item in items {
+        if !mesh_valid(item) { return clusterlod.Cut {} }
+        let root = nodes.len().to_i32()
+        nodes.push(clusterlod.Node { parent:-1, triangles:coarse_triangles, error_m:item.error_m })
+        for _ in 0..4 {
+            nodes.push(clusterlod.Node {
+                parent:root, triangles:fine_triangles/4, error_m:0.0, ready:item.ready
+            })
+        }
+        for _ in 0..5 {
+            for i in 12u64..15 { bounds.push(item.model[i].to_f64()) }
+            bounds.push(item.radius)
+        }
+    }
+    clusterlod.select(nodes,bounds,camera,height,tolerance,budget,max_draws)
+}
+
+// A cut refers to this frame's unchanged instance order and transforms.
+// Check all groups before appending anything to an existing draw queue.
+pub fn queue_cut(mut q: Queue, items: [MeshInstance], cut: clusterlod.Cut) -> bool {
+    if !q.valid || !cut.valid || items.len() > 51 || cut.ids.len() > 204 ||
+        q.ids.len() + cut.ids.len() > 256 { return false }
+    let at = 0u64
+    let previous = -1i32
+    while at < cut.ids.len() {
+        let id = cut.ids[at]
+        if id < 0 || id/5 <= previous || (id/5).to_u64() >= items.len() { return false }
+        previous = id/5
+        let item = items[previous.to_u64()]
+        if !mesh_valid(item) { return false }
+        if id%5 == 0 {
+            at += 1
+        } else {
+            if id%5 != 1 || !item.ready || item.fine < 0 || item.fine > 252 ||
+                at+4 > cut.ids.len() { return false }
+            for i in 1u64..4 {
+                if cut.ids[at+i] != id+i.to_i32() { return false }
+            }
+            at += 4
+        }
+    }
+    for id in cut.ids {
+        let item = items[(id/5).to_u64()]
+        let slot = if id%5 == 0 { item.coarse } else { item.fine + id%5 - 1 }
+        q.add(slot,item.model,item.radius)
+    }
+    true
+}
+
+priv fn detail_valid(first: i32, data: [f32]) -> bool {
+    if first < 0 || first > 252 || data.len() == 0 || data.len()%120 != 0 { return false }
+    for value in data {
+        if !std.f32.is_finite(value) { return false }
+    }
+    true
+}
+
+// Four equal triangle lists, ten floats per vertex. The owner must retire
+// any old mapping before a write and publish the new one only on success.
+// A failed upload may have overwritten part of the destination page.
+pub fn upload_detail(first: i32, data: [f32]) -> bool needs { Host } {
+    if !detail_valid(first,data) { return false }
+    let words = data.len()/4
+    for i in 0u64..4 {
+        if Host.mesh(first+i.to_i32(),data[i*words..(i+1)*words]) != 1 { return false }
+    }
+    true
+}
+
+priv fn mesh_fixture() -> MeshInstance {
+    MeshInstance {
+        model:transform(0.0,0.0,-6.0,0.0,1.0), radius:1.0, error_m:0.1,
+        coarse:7, fine:8, ready:true
+    }
+}
+
+priv fn mesh_camera() -> [f64;10] {
+    [0.0,0.0,0.0, 0.0,0.0,-1.0, 1.0,1.0, 0.1,1000.0]
+}
+
+test "mesh clusters select all four children or one complete fallback" {
+    let objects: [MeshInstance;1] = [mesh_fixture()]
+    let c = mesh_camera()
+    let fine = mesh_cut(objects,c,360,1.0,64,4,8,64)
+    assert fine.valid && fine.ids.len() == 4 && fine.triangles == 64
+    assert mesh_cut(objects,c,360,1.0,63,4,8,64).triangles == 8
+    assert mesh_cut(objects,c,360,1.0,64,3,8,64).triangles == 8
+    assert !mesh_cut(objects,c,360,1.0,7,4,8,64).valid
+    objects[0].ready = false
+    objects[0].fine = -1
+    let coarse = mesh_cut(objects,c,360,1.0,64,4,8,64)
+    let q = Queue {}
+    assert !queue_cut(mut q,objects,fine) && q.ids.is_empty()
+    assert queue_cut(mut q,objects,coarse) && q.ids.len() == 1 && q.ids[0] == 7
+}
+
+test "mesh clusters retain yaw and prefer nearer detail under a shared budget" {
+    let objects: [MeshInstance;3] = [mesh_fixture(),mesh_fixture(),mesh_fixture()]
+    objects[0].model = transform(0.0,0.0,-10.0,0.0,1.0)
+    objects[1].model = transform(0.0,0.0,-4.0,1.57,1.0)
+    objects[2].model = transform(0.0,0.0,5.0,0.0,1.0)
+    objects[1].fine = -1
+    let c = mesh_camera()
+    let demand = mesh_cut(objects,c,360,1.0,72,5,8,64)
+    assert demand.valid && demand.splits.len() == 1 && demand.splits[0] == 5
+    let q = Queue {}
+    assert !queue_cut(mut q,objects,demand) && q.ids.is_empty()
+    objects[1].fine = 252
+    let visible = mesh_cut(objects,c,360,1.0,72,5,8,64)
+    assert queue_cut(mut q,objects,visible) && q.ids.len() == 5 && q.ids[0] == 7
+    for i in 1u64..5 {
+        assert q.ids[i] == 251+i.to_i32()
+        assert q.models[i][2] > 0.99 && q.bounds[4*i+2] == -4.0
+    }
+    let distant = mesh_cut(objects,c,360,8.0,128,8,8,64)
+    assert distant.valid && distant.ids.len() == 2 && distant.triangles == 16
+}
+
+test "mesh queue rejects incomplete pages and excess draws without mutating earlier commands" {
+    let objects: [MeshInstance;1] = [mesh_fixture()]
+    let c = mesh_camera()
+    let fine = mesh_cut(objects,c,360,1.0,64,4,8,64)
+    let q = Queue {}
+    for _ in 0..253 { q.add(3,objects[0].model,1.0) }
+    assert !queue_cut(mut q,objects,fine) && q.valid && q.ids.len() == 253
+    let fresh = Queue {}
+    fine.ids[3] = 3
+    assert !queue_cut(mut fresh,objects,fine) && fresh.ids.is_empty()
+    fine.ids[0] = 0
+    assert !queue_cut(mut fresh,objects,fine) && fresh.ids.is_empty()
+    fine.ids[0] = -1
+    assert !queue_cut(mut fresh,objects,fine) && fresh.ids.is_empty()
+    fine.ids[0] = 5
+    assert !queue_cut(mut fresh,objects,fine) && fresh.ids.is_empty()
+}
+
+test "mesh forest and upload reject malformed sizes, IDs and nonfinite numbers" {
+    let c = mesh_camera()
+    let objects: Vec<MeshInstance> = []
+    for _ in 0..52 { objects.push(mesh_fixture()) }
+    assert !mesh_cut(objects,c,360,1.0,10000,256,8,64).valid
+    assert mesh_cut(objects[0..51],c,360,1.0,10000,256,8,64).triangles == 51*64
+    assert !mesh_cut(objects[0..1],c,360,1.0,64,4,8,63).valid
+    objects[0].model[0] = std.f32.NAN
+    assert !mesh_cut(objects[0..1],c,360,1.0,64,4,8,64).valid
+    let data: [f32;120] = [0.0;120]
+    assert detail_valid(252,data) && !detail_valid(253,data)
+    assert !detail_valid(-1,data) && !detail_valid(0,data[0..90])
+    assert !detail_valid(0,[])
+    data[119] = std.f32.NAN
+    assert !detail_valid(0,data)
+}
