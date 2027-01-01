@@ -41,6 +41,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 
 | Sample | What to exercise |
 |---|---|
+| [yieldway](AVOIDANCE.md) · Night Exchange | Watch 20 couriers cross. Hold S at dispatch to reroute gold, C changes the camera. |
 | [kinetic](SYMPLECT.md) · Star Circuit | Steer with W/A/S/D, hit six targets, press C to switch cameras. |
 | [silk](STRANDS.md) · The Moon Weaver | Adjust wind W/S, orbit A/D and change hairstyle with C. |
 | [spectrum](EFFECTS.md) · Effect gallery | A/D selects one of 58 effects. Use W/S to try the nine water styles in slot 56. |
@@ -65,6 +66,7 @@ All accept arrow keys, C for view or help, P or Space for pause, R for reset and
 python3 tools/modules.py effects --ready
 python3 tools/modules.py call fresnel '{"power":2}'
 python3 tools/modules.py call adaptive '{"patch":118,"frames":8}'
+python3 tools/modules.py call avoidance '{"layout":1,"ticks":30}'
 python3 tools/modules.py call navmesh '{"closed":1}'
 python3 tools/modules.py call simlod '{"x_mm":12000,"ticks":64}'
 python3 tools/modules.py call dispatch '{}'

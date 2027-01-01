@@ -8,6 +8,8 @@ The shared engine lives in `native/engine/`. Read [the export guide](docs/BLOOD.
 
 Use the [Bloodlathe agent workflow](docs/LATHE-AGENT.md) to create a model. [Shoal](docs/BLOODLATHE.md) imports a GLB with `./roina new actor --lathe model.glb` and runs skeletal animation in Blood on both targets.
 
+**[Yieldway · Night Exchange](docs/AVOIDANCE.md)** · Run `./roina new mysquare --template yieldway` to combine A* with local crowd avoidance. Call `avoidance` for head-on traffic, crossing paths or separate floors. Check every swept pair on both targets.
+
 **[Terrace · Sky Gardens](docs/WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer. Compare the east and west deliveries on both targets and rerun Crossing after changing the shared graph.
 
 **[Crossing · River Post](docs/NAVIGATION.md)** · Create a delivery route with `./roina new myport --template crossing`. Close a bridge to reroute the courier using NavMesh and A*. Compare [simulation LOD](docs/SIMLOD.md) with `crossing-full`. Run both clients and compare route digests, arrivals, decision counts and live detours. Call `navmesh` and `simlod` from the catalog. Keep urgent events and movement independent of the camera.

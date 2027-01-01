@@ -44,6 +44,13 @@ class HeadlessModules(unittest.TestCase):
                     self.assertIn("pub fn " + spec["function"] + "(",
                                   (dest / Path(spec["source"]).name).read_text(encoding="utf-8"))
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
+        spec = catalog["modules"].pop("avoidance")
+        self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments("avoidance", {}))
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory)
+            modules.stage(dest, "avoidance")
+            self.assertEqual({p.name for p in dest.iterdir()},
+                             {"package.blood", "call.blood", "grid.blood", "steer.blood"})
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
@@ -159,6 +166,15 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("bloodlathe", time=1.5, yaw=-1.57079632679),
                          dict(row=24, column=4, phase=.5))
         self.assertEqual(self.invoke("bloodlathe", time=1, loops=0)["column"], 7)
+
+    def test_avoidance(self):
+        pair = self.invoke("avoidance")
+        self.assertGreater(pair["turns"], 0)
+        self.assertGreaterEqual((pair["x"] - pair["other_x"])**2 + (pair["z"] - pair["other_z"])**2, 920**2)
+        floors = self.invoke("avoidance", layout=2)
+        self.assertFalse(any(floors.values()))
+        self.assertEqual(self.invoke("avoidance", layout=1, ticks=90)["arrived"], 2)
+        self.assertNotEqual(cli("call", "avoidance", '{"radius":0}').returncode, 0)
 
     def test_navigation_and_simulation_lod(self):
         direct = self.invoke("navmesh")

@@ -126,6 +126,8 @@ def model_options(config):
         seed = config["world_seed"]
         if "world" not in selected or type(seed) is not int or not 0 <= seed < 2**64:
             raise ValueError("world_seed needs world and an unsigned 64-bit integer")
+    if "avoidance" in selected and "spatial" not in selected:
+        raise ValueError("avoidance needs spatial")
     if "lighting" in config["modules"] and "pbr" not in config["modules"]:
         raise ValueError("lighting needs the pbr material module")
     if "meshpages" in config["modules"] and not supports_webgpu(config):

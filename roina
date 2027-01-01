@@ -144,7 +144,7 @@ def main(argv):
     effects.add_argument("--ready", action="store_true", help="show only callable Blood implementations")
     new = commands.add_parser("new", help="create a project from a starter client, GLB or OBJ")
     source = new.add_mutually_exclusive_group()
-    source.add_argument("--template", choices=("arcana", "relay", "spectrum", "kinetic", "silk", "crowd", "lantern", "frontier", "patrol", "crossing", "terrace"), help="starter client (default: relay)")
+    source.add_argument("--template", choices=("arcana", "relay", "spectrum", "kinetic", "silk", "crowd", "lantern", "frontier", "patrol", "crossing", "terrace", "yieldway"), help="starter client (default: relay)")
     source.add_argument("--lathe", type=Path, help="copy an embedded Bloodlathe GLB into a Shoal game")
     new.add_argument("--clip", help="animation to package (default: first)")
     source.add_argument("--model", type=Path, help="copy an OBJ and start a Prism viewer project")

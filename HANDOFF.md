@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff and [NPC navigation](#npc-navigation-and-simulation)
 
-**R-024 · 2027-01-01** · Continue on feature/r-024-blood-gpu-hiz until merged. [#28](https://github.com/omaquu/roina/pull/28) landed in develop at 72b0a6f. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
+**2027-01-01** · [GPU Hi-Z](https://github.com/omaquu/roina/pull/29) and [navigation](https://github.com/omaquu/roina/pull/30) landed in develop in order at 28d7f10 and b426b5c. Keep main and deployment separate. See [release checks](docs/RELEASE.md).
 
 ## Next task: R-025 — deeper virtual mesh cuts
 
@@ -24,6 +24,12 @@ This GPU pass tests the known opaque shutter in the paged path. The current sche
 
 Omit ROINA_GPU and the webgpu option to use the CPU hierarchy. Choose quarry-hiz-control for the frustum-only experiment or quarry for the original analytic classifier. Return to the develop tree at 72b0a6f to omit R-024.
 
+## R-042 · Crowd avoidance · 2027-01-01
+
+Continue on feature/r-042-blood-crowd-avoidance until merged. [Yieldway](docs/AVOIDANCE.md) exercises the headless avoidance module after A* waypoint selection. Stable IDs resolve competing moves and separate floors never collide. The same 20 deliveries continue during camera culling.
+
+Blood 0.0.28 check and lint passed with 31 tests, including ID permutation, sub-tick crossings and a sparse 4096-agent snapshot. 128 generated crossings passed in both guarded and UBSan builds. All 96 presentations agreed across Linux and offline Chromium, with 448 diverted actor ticks, 20 arrivals by tick 79 and 9 couriers in the last camera view. The independent replay checked 17,100 swept pairs. The open square permits lateral steering. Tight corridors may require game-specific priority changes or replanning. Use Crossing or omit avoidance to retain the original navigation path.
+
 ## History of SDK work
 
 - **R-023** adds [Blood Hi-Z](docs/HIZ.md) and [Patrol](docs/PATROL.md) routes in [#28](https://github.com/omaquu/roina/pull/28). All 97 couriers retained their route digests. The marked courier arrived offscreen at tick 80 and reappeared at its goal. The 96-frame comparisons saved 651,880 Patrol and 19,194 Quarry triangles.
@@ -40,13 +46,12 @@ Omit ROINA_GPU and the webgpu option to use the CPU hierarchy. Choose quarry-hiz
 
 ### NPC navigation and simulation
 
-**R-041 · 2027-01-01** · Continue navigation on feature/r-041-blood-walkmesh until merged. This work builds on [R-040](https://github.com/omaquu/roina/pull/30) at a8926a5. The parallel renderer work is in [#29](https://github.com/omaquu/roina/pull/29).
+**R-041 · 2027-01-01** · Continue navigation on feature/r-041-blood-walkmesh until merged. This work builds on [R-040](https://github.com/omaquu/roina/pull/30) at a8926a5. The renderer work landed in [#29](https://github.com/omaquu/roina/pull/29).
 
 - **R-041** adds [Terrace and walkmesh](docs/WALKMESH.md). A host-only Blood converter consumes the game's walk_model OBJ. Runtime geometry and the A* graph share indexed positions. The headless catalog has 80 calls.
 - **Verified** with Blood 0.0.28, 27 Terrace tests, 8 converter tests, 30 tests per Crossing variant and a fresh SDK project. Linux and offline Chromium agree on all 96 presentations including the 2 m climb and delivery at tick 81. Browser input switches to the west route. Repeat the [Terrace checks](docs/WALKMESH.md#verify) and [Crossing checks](docs/NAVIGATION.md#verify) when changing the shared graph.
 - **Limitations** include 64 walkable triangles per region, full XYZ edge matches and integer crossings. Inspect skipped_seams. Author clearance and avoid sliver triangles. Automatic obstacle clearance, moving crowd avoidance, inter-region links and physical device testing remain open.
 - **Rollback** removes walkmesh and walk_model together. Keep the shared navgraph file for planar navmesh. Crossing and its full-rate control require no OBJ.
-- **Next navigation task** is local avoidance on the existing spatial index. Compare deterministic head-on, crossing and stacked-floor encounters, keeping arrivals independent of rendering and simulation cadence. Preserve both current reference replays.
 
 - **R-040** adds [NavMesh, A* and Crossing](docs/NAVIGATION.md) and [simulation LOD](docs/SIMLOD.md). The catalog has 79 calls. Compare `crossing` with `crossing-full` after building both targets. Run tools/qa-blood-crossing.py before tools/qa-blood-crossing.mjs and repeat the Python command with --compare.
 - **Verified** with Blood 0.0.28, Linux self-tests, cold RGB, 96-frame offline comparisons, an alternate live detour and six deliveries without rendering. The courier reaches its goal offscreen at tick 82. The scheduler check spreads 4,096 already distant actors over sixteen slots, 256 decisions per tick after startup.

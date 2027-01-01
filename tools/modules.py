@@ -152,6 +152,20 @@ MODULES = {
         "outputs": {"jobs": "Cells", "parallel": "Dispatch flag", "lanes": "Background lanes",
                     "owner_us": "Owner cost", "worker_us": "Worker cost", "over_budget": "Progress override"},
     },
+    "avoidance": {
+        "source": "native/modules/avoidance/steer.blood",
+        "description": "Steer two discs through a head-on encounter, crossing or independent floors.",
+        "inputs": {
+            "ticks": number(30, 1, 180, "Simulation ticks", "integer"),
+            "speed": number(200, 1, 500, "Speed limit in mm per tick", "integer"),
+            "radius": number(460, 1, 2000, "Disc radius in mm", "integer"),
+            "horizon": number(12, 1, 16, "Lookahead in ticks", "integer"),
+            "layout": number(0, 0, 2, "Head-on 0, crossing 1, split floors 2", "integer"),
+        },
+        "outputs": {"x": "First X in mm", "z": "First Z in mm", "other_x": "Second X in mm",
+                    "other_z": "Second Z in mm", "turns": "Cumulative diverted actor ticks",
+                    "neighbours": "Directed neighbours in last tick", "arrived": "Goals reached"},
+    },
     "navmesh": {
         "source": "native/modules/navmesh/navmesh.blood",
         "description": "Use A* on two banks joined by three bridges. Try door closures or weighted terrain.",
@@ -481,6 +495,8 @@ def stage(folder, name):
         (folder / "atlas-patterns.blood").write_bytes(patterns)
     if name in ("navmesh", "walkmesh"):
         shutil.copyfile(blood.SRC / "modules/navmesh/navgraph.blood", folder / "navgraph.blood")
+    if name == "avoidance":
+        shutil.copyfile(blood.SRC / "modules/spatial/grid.blood", folder / "grid.blood")
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):
             shutil.copyfile(blood.SRC / "modules" / src, folder / Path(src).name)
