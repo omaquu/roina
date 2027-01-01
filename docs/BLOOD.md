@@ -1,5 +1,7 @@
 # Roina Blood engine · APIs 1 and 2
 
+**[Crossing · River Post](NAVIGATION.md)** · Create a delivery route with `./roina new myport --template crossing`. Close a bridge to reroute the courier using NavMesh and A*. Compare [simulation LOD](SIMLOD.md) with `crossing-full`.
+
 **[Patrol · Lantern Market](PATROL.md)** · Try `./roina new mymarket --template patrol`. The [Hi-Z pass](HIZ.md) skips fully hidden couriers while the simulation keeps them moving. Agents can call `routes` and `hiz` independently.
 
 **[Frontier · Wisp Trail](FRONTIER.md)** · Create a seeded world with `./roina new mytrail --template frontier --seed 731`. Try the [population call](POPULATION.md) or [compare the two recordings](FRONTIER-QA.md) on both targets.
@@ -61,6 +63,8 @@ All accept arrow keys, C for view or help, P or Space for pause, R for reset and
 python3 tools/modules.py effects --ready
 python3 tools/modules.py call fresnel '{"power":2}'
 python3 tools/modules.py call adaptive '{"patch":118,"frames":8}'
+python3 tools/modules.py call navmesh '{"closed":1}'
+python3 tools/modules.py call simlod '{"x_mm":12000,"ticks":64}'
 python3 tools/modules.py call dispatch '{}'
 python3 tools/modules.py call spatial '{"x":0,"z":0,"radius":4}'
 python3 tools/modules.py call lighting '{"blocker_x":3}'
@@ -81,7 +85,7 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 python3 tools/modules.py call audio '{"kind":0,"gain":0.5,"pan":-1}'
 ```
 
-The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the 77 headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
+The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the 79 headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
 
 The clusterpages probe uses a bit for each of the 32 sibling groups. A mask can contain up to 16 groups. The example starts with groups 0 and 1 resident and requests groups 1, 2 and 3. It retains group 1 and schedules 2 and 3 in one upload frame (24,576 bytes). Priority chooses the first group to consider, wrapping after 31. The estimate excludes read latency.
 

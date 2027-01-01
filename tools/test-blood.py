@@ -112,6 +112,19 @@ pub fn fragment_shader() -> str { "" }
             self.assertEqual("horizon.blood" in sources, enabled)
             self.assertEqual("occlusion" in config["modules"], enabled)
 
+    def test_crossing_template_controls_only_simulation_cadence(self):
+        for name in ("crossing", "crossing-full", "patrol", "relay"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                config = blood.stage(folder, name, "html")
+                crossing = name.startswith("crossing")
+                self.assertEqual(name != "relay", "couriers" in config["modules"])
+                for source in ("simlod.blood", "navmesh.blood", "simulation-config.blood"):
+                    self.assertEqual((folder / source).is_file(), crossing)
+                if crossing:
+                    mode = "true" if name.endswith("-full") else "false"
+                    self.assertIn("FULL_SIMULATION: bool = " + mode, (folder / "simulation-config.blood").read_text())
+
     def test_depth_and_routes_are_opt_in(self):
         for name in ("patrol", "patrol-control", "quarry-hiz", "quarry-hiz-control", "atlas-ridge-hiz",
                      "quarry", "prism", "atlas-ridge", "atlas-ridge-control", "frontier"):

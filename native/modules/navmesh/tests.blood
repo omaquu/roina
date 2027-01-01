@@ -1,0 +1,82 @@
+namespace navmesh
+
+test "triangle and quad portals require a usable interval, not a shared corner" {
+    let a = triangle([0,0],[900,0],[0,900])
+    let b = triangle([900,0],[900,900],[0,900])
+    let m = bake([a,b,rect(900,900,1200,1200)])
+    assert m.count==3 && m.links==1 && m.portals[0].midpoint==[450,450]
+    let path = find(m,[100,100],[800,850],1272,100)
+    assert path.count==3 && path.points[1]==[450,450,8] && path.ticks==15
+    assert find(m,[100,100],[800,850],1273,100).count==0
+    assert find(m,[100,100],[1000,1000],0,1).count==0
+    assert find(m,[100,100],[100,100],0,1).count==1
+    assert gate(mut m,1,0,true) && find(m,[100,100],[800,850],0,10).count==0
+    assert gate(mut m,0,1,false) && area(mut m,1,true)
+    assert locate(m,[800,850])== -1
+    assert !gate(mut m,0,0,false) && !area(mut m,3,true)
+}
+
+test "overlaps, reversed or concave faces and unsafe bounds fail to bake" {
+    let a = rect(-10,-10,10,10)
+    assert bake([a,a]).count==0
+    assert bake([a,rect(-2,-30,2,30)]).count==0
+    assert bake([a,rect(-2,-2,2,2)]).count==0
+    assert bake([triangle([0,0],[0,1],[1,1])]).count==0
+    assert bake([Face {count:4,corners:[[0,0],[10,0],[1,1],[0,10]]}]).count==0
+    assert bake([rect(-10000001,0,2,3)]).count==0
+    let m = bake([a])
+    assert find(m,[0,0],[11,1],0,100).count==0
+    assert find(m,[0,0],[1,1],0,0).count==0
+    assert find(m,[0,0],[1,1],-1,10).count==0
+}
+
+test "a weighted shortcut, a closed portal and a blocked area choose independent detours" {
+    let faces = [rect(-10,-6,-2,6),rect(-2,-1,2,1),rect(-2,-5,2,-3),rect(-2,3,2,5),rect(2,-6,10,6)]
+    let start = [-8i32,0]
+    let target = [8i32,0]
+    let m = bake(faces)
+    assert find(m,start,target,2,1).cost==12
+    assert gate(mut m,0,1,true)
+    let upper = find(m,start,target,2,1)
+    assert upper.cost==20 && upper.points[1]==[-2,-4,4] && upper.ticks==24
+    assert area(mut m,2,true)
+    assert find(m,start,target,2,1).points[1][1]==4
+    assert area(mut m,3,true)
+    assert find(m,start,target,2,1).count==0
+    faces[1].weight = 10
+    assert find(bake(faces),start,target,2,1).cost==20
+}
+
+test "A star matches independent distance relaxation on weighted, gated meshes" (seed:u64) {
+    let faces = [Face {};64]
+    let bits = seed
+    for i in 0u64..64 {
+        bits = bits.wrapping_mul(6364136223846793005).wrapping_add(1)
+        let x = (i%8).to_i32()*500
+        let z = (i/8).to_i32()*500
+        faces[i] = rect(x,z,x+500,z+500)
+        faces[i].weight = 1+((bits>>32)%10).to_i32()
+    }
+    let m = bake(faces)
+    assert m.count==64 && m.links==112
+    for k in 0u64..m.links {
+        bits = bits.wrapping_mul(6364136223846793005).wrapping_add(1)
+        m.portals[k].closed = (bits>>61)<2
+    }
+    let costs = [std.i64.MAX;64]
+    costs[0] = 0
+    for _ in 0..63 {
+        for k in 0u64..m.links {
+            let p = m.portals[k]
+            if p.closed { continue }
+            let cost = 250*(faces[p.a].weight+faces[p.b].weight).to_i64()
+            if costs[p.a]!=std.i64.MAX { costs[p.b] = std.num.min(costs[p.b],costs[p.a]+cost) }
+            if costs[p.b]!=std.i64.MAX { costs[p.a] = std.num.min(costs[p.a],costs[p.b]+cost) }
+        }
+    }
+    for i in 0u64..64 {
+        let path = find(m,m.centres[0],m.centres[i],1,100)
+        if costs[i]==std.i64.MAX { assert path.count==0 }
+        else { assert path.count>0 && path.cost==costs[i] }
+    }
+}
