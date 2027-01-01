@@ -1,5 +1,7 @@
 # Frontier · Wisp Trail
 
+Try [Outposts](PARTITION.md) to add simulation cells with separate activation, preload and retention distances to this world. The terrain and wisp budgets stay the same.
+
 Frontier is a [Blood sample](../native/samples/frontier/) that uses two optional engine modules. [Region](../native/modules/region/region.blood) streams seeded terrain over signed world coordinates. [Population](POPULATION.md) indexes moving occupants and remembers which ones the player collected during this run. Both clients use the same generator, input, lighting, draw selection and game rules.
 
 ## Play or create a game

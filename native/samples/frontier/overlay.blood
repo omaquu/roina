@@ -2,7 +2,7 @@ namespace roina
 
 priv fn trail_hud(mut s:Scene,w:i32,h:i32,paused:i32) -> bool needs { Host } {
     let key = s.floor_mask+512*(s.field.saved+513*(paused+2*s.away+4*s.full))
-    if key!=s.hud_key || w!=s.width || h!=s.height {
+    if s.camps.shown!=s.camps.revision || key!=s.hud_key || w!=s.width || h!=s.height {
         let scale = std.num.max(1,std.num.min(w/440,h/270))
         let hud = Hud {
             dx:2.0f32*scale.to_f32()/w.to_f32(), dy:2.0f32*scale.to_f32()/h.to_f32(),
@@ -21,6 +21,7 @@ priv fn trail_hud(mut s:Scene,w:i32,h:i32,paused:i32) -> bool needs { Host } {
         hud.label(51,36,1,if s.away!=0 { "FAR FRONTIER" } else { "HOME VALLEY" },mint)
         let right = w/scale-135
         if right>187 {
+            if h/scale>=150 { outpost_map(s,mut hud,right) }
             hud.panel(right,10,125,41)
             hud.label(right+10,18,1,if s.full!=0 { "JOURNAL FULL" } else { "WISPS GATHERED" },mint)
             hud.label(right+10,30,2,"${s.field.saved}",gold)
@@ -36,6 +37,7 @@ priv fn trail_hud(mut s:Scene,w:i32,h:i32,paused:i32) -> bool needs { Host } {
             hud.key(x+256,y+4,"R","RESET")
         }
         if Host.mesh(4,hud.vertices)!=1 { return false }
+        s.camps.shown = s.camps.revision
         s.hud_key = key
         s.width = w
         s.height = h

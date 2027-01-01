@@ -1,4 +1,4 @@
-// Run the two packaged policies with actual browser workers and without
+// Run the three packaged variants with actual browser workers and without
 // a Worker API. Save complete profiler traces for the native comparison.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -175,6 +175,8 @@ function instrument() {
     return {
       ...frame.stream,
       actors,
+      outposts: rows.findLast((r) => r.type === "partition"),
+      sentries: draws.filter((id) => id === 5).length,
       camera: [...camera],
       tick: frame.ticks,
       metric: roina.metric(),
@@ -182,14 +184,8 @@ function instrument() {
   };
 }
 
-async function interactive() {
-  const page = await open(
-    "frontier",
-    "standard",
-    true,
-    "?qa&profile",
-    instrument,
-  );
+async function interactive(game) {
+  const page = await open(game, "standard", true, "?qa&profile", instrument);
   async function step(ticks = 0, keys = "") {
     await page.waitForFunction(() => window.pendingResults === 0, null, {
       polling: 20,
@@ -213,6 +209,13 @@ async function interactive() {
     const home = await settle(await step(1));
     const original = await page.evaluate(() => samples());
     assert.equal(home.actors.saved, 1);
+    if (game === "frontier-partition") {
+      assert.equal(home.outposts.lit, 1);
+      assert.ok(home.sentries > 0);
+    } else {
+      assert.equal(home.outposts, undefined);
+      assert.equal(home.sentries, 0);
+    }
     const remote = await settle(await step(1, "ad"));
     assert.deepEqual(
       [remote.actors.x, remote.actors.z],
@@ -231,6 +234,14 @@ async function interactive() {
     assert.equal(returned.digest, home.digest);
     assert.deepEqual(await page.evaluate(() => samples()), original);
     assert.ok(returned.actors.active <= 143 && returned.actors.saved >= 1);
+    if (home.outposts) {
+      assert.equal(remote.outposts.evicted, 25);
+      assert.equal(back.outposts.lit, 3);
+      assert.equal(returned.outposts.lit, 3);
+      assert.equal(returned.outposts.since, home.tick);
+      assert.equal(returned.outposts.elapsed, returned.tick - home.tick);
+      assert.ok(returned.sentries > 0);
+    }
     const frozen = await step(1, "p");
     const still = await step(10, "w");
     assert.equal(still.tick, frozen.tick);
@@ -239,9 +250,12 @@ async function interactive() {
     const overhead = await step(1, "c");
     assert.equal(overhead.tick, frozen.tick);
     assert.notDeepEqual(overhead.camera, frozen.camera);
+    assert.deepEqual(overhead.outposts, frozen.outposts);
+    assert.deepEqual(still.outposts, frozen.outposts);
     const reset = await step(1, "r");
     assert.equal(reset.tick, 0);
     assert.equal(reset.actors.saved, 0);
+    if (home.outposts) assert.equal(reset.outposts.lit, 0);
     assert.equal(
       (await settle(await step(1))).actors.digest,
       home.actors.digest,
@@ -254,8 +268,8 @@ async function interactive() {
   }
 }
 
-async function screenshot() {
-  const page = await open("frontier", "standard", false, "?qa", () => {
+async function screenshot(game, path) {
+  const page = await open(game, "standard", false, "?qa", () => {
     window.requestAnimationFrame = (fn) => {
       window.draw = fn;
       return 1;
@@ -266,7 +280,7 @@ async function screenshot() {
       for (let i = 0; i < 15; i++) window.draw((i * 1000) / 60);
     });
     assert.equal(await page.evaluate(() => roina.frames), 15);
-    const pixels = await page.screenshot({ path: "checks/frontier.png" });
+    const pixels = await page.screenshot({ path });
     const crop = await sharp(pixels)
       .extract({ left: 80, top: 60, width: 480, height: 240 })
       .toBuffer();
@@ -283,10 +297,12 @@ async function screenshot() {
 try {
   await mkdir("checks/profiles", { recursive: true });
   for (const tape of ["standard", "stress"])
-    for (const game of ["frontier", "frontier-adaptive"])
+    for (const game of ["frontier", "frontier-adaptive", "frontier-partition"])
       for (const enabled of [false, true]) await replay(tape, game, enabled);
-  await interactive();
-  await screenshot();
+  await interactive("frontier");
+  await interactive("frontier-partition");
+  await screenshot("frontier", "checks/frontier.png");
+  await screenshot("frontier-partition", "checks/partition.png");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

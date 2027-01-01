@@ -42,6 +42,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 | Sample | What to exercise |
 |---|---|
 | [yieldway](AVOIDANCE.md) · Night Exchange | Watch 20 couriers cross. Hold S at dispatch to reroute gold, C changes the camera. |
+| [frontier-partition](PARTITION.md) · Outposts | Track patrols on the right-hand grid. Press A+D to travel far, release and repeat to return. |
 | [kinetic](SYMPLECT.md) · Star Circuit | Steer with W/A/S/D, hit six targets, press C to switch cameras. |
 | [silk](STRANDS.md) · The Moon Weaver | Adjust wind W/S, orbit A/D and change hairstyle with C. |
 | [spectrum](EFFECTS.md) · Effect gallery | A/D selects one of 58 effects. Use W/S to try the nine water styles in slot 56. |
@@ -81,6 +82,7 @@ python3 tools/modules.py call occlusion '{"patch":118,"eye_y":33}'
 python3 tools/modules.py call clusterpages '{"resident_mask":3,"wanted_mask":14,"priority":0}'
 python3 tools/modules.py call clusterlod '{"distance_m":32,"budget":2048}'
 python3 tools/modules.py call svt '{"udim":1002,"v":0.5}'
+python3 tools/modules.py call partition '{"distance":9,"tick":300}'
 python3 tools/modules.py call world '{"seed":17,"cx":-1,"x":32}'
 python3 tools/modules.py catalog
 python3 tools/modules.py call stream '{"x":1,"uploads":2}'

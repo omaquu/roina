@@ -30,6 +30,12 @@ Continue on feature/r-042-blood-crowd-avoidance until merged. [Yieldway](docs/AV
 
 Blood 0.0.28 check and lint passed with 31 tests, including ID permutation, sub-tick crossings and a sparse 4096-agent snapshot. 128 generated crossings passed in both guarded and UBSan builds. All 96 presentations agreed across Linux and offline Chromium, with 448 diverted actor ticks, 20 arrivals by tick 79 and 9 couriers in the last camera view. The independent replay checked 17,100 swept pairs. The open square permits lateral steering. Tight corridors may require game-specific priority changes or replanning. Use Crossing or omit avoidance to retain the original navigation path.
 
+## R-043 · World partition · 2027-01-01
+
+Continue on feature/r-043-blood-world-partition until merged. [Partition](docs/PARTITION.md) adds active, preloaded and retained cells to simulation layers. Frontier Outposts reconstructs patrols from absolute ticks across travel and eviction. Call partition.reset before reusing a layer with outstanding requests. Discard old tasks when destroying the whole layer.
+
+Blood 0.0.28 check and lint passed with 57 tests including a same-key restart. Two 96-frame routes across three Frontier variants and four device modes checked exact keys, patrols, stale jobs and the terrain baseline. One center per layer, 81 resident cells and 256 session edits. Disk saves are separate work. Omit partition or choose frontier to use only the existing region and wisp systems.
+
 ## History of SDK work
 
 - **R-023** adds [Blood Hi-Z](docs/HIZ.md) and [Patrol](docs/PATROL.md) routes in [#28](https://github.com/omaquu/roina/pull/28). All 97 couriers retained their route digests. The marked courier arrived offscreen at tick 80 and reappeared at its goal. The 96-frame comparisons saved 651,880 Patrol and 19,194 Quarry triangles.

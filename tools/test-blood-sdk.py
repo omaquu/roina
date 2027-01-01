@@ -75,6 +75,10 @@ class Projects(unittest.TestCase):
             self.assertFalse((self.samples / "invalid").exists())
         with self.assertRaises(ValueError):
             sdk.main(["new", "frontier-adaptive"])
+        with self.assertRaisesRegex(ValueError, "Reserved"):
+            sdk.main(["new", "frontier-partition"])
+        with self.assertRaisesRegex(ValueError, "partition needs world"):
+            sdk.blood.model_options(dict(spec, modules=["partition"]))
         for seed in (True, 1.0, "123", -1, 2**64):
             with self.assertRaises(ValueError):
                 sdk.blood.model_options(dict(spec, world_seed=seed))
@@ -245,6 +249,12 @@ class Projects(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("ROINA_SDK_ASAN") == "1", "requires native Blood and LeakSanitizer")
 class Memory(unittest.TestCase):
+    def test_partition(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sdk.blood.stage(Path(folder), "frontier-partition", "native")
+            subprocess.run(["blood", "test", "--engine", "native", "--release", "--asan",
+                            "-k", "partition."], cwd=folder, check=True)
+
     def test_yieldway(self):
         with tempfile.TemporaryDirectory() as folder:
             sdk.blood.stage(Path(folder), "yieldway", "native")

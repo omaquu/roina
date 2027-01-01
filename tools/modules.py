@@ -399,6 +399,23 @@ MODULES = {
         "outputs": {"page_id": "Flat feedback ID", "x": "Tile column", "y": "Tile row",
                     "pages": "Total page count", "last_mip": "Root level", "bytes": "Padded RGBA8 bytes"},
     },
+    "partition": {
+        "source": "native/modules/partition/cells.blood",
+        "description": "Mark home, cross east at tick one and return. Radii must satisfy active <= load <= keep.",
+        "inputs": {
+            "cx": number(0, 1-2**53, 2**53-1, "Home cell X", "integer"),
+            "cz": number(0, 1-2**53, 2**53-1, "Home cell Z", "integer"),
+            "active": number(1, 0, 4, "Simulation radius in cells", "integer"),
+            "load": number(2, 0, 4, "Preload radius", "integer"),
+            "keep": number(3, 0, 4, "Retention radius", "integer"),
+            "distance": number(1, 1, 64, "Eastward travel in cells", "integer"),
+            "tick": number(120, 2, 2**53-1, "Return tick", "integer"),
+        },
+        "outputs": {"active": "Running on return", "dormant": "Sleeping on return",
+                    "loaded": "Loaded outbound", "evicted": "Evicted outbound",
+                    "reloaded": "Loaded on return", "woke": "Reactivated from dormancy on return",
+                    "elapsed": "Ticks since last home simulation or restored edit", "mark": "Restored home value"},
+    },
     "world": {
         "source": "native/modules/world/world_grid.blood",
         "description": "Sample one vertex of a procedural 32 m terrain cell.",
@@ -497,6 +514,8 @@ def stage(folder, name):
         shutil.copyfile(blood.SRC / "modules/navmesh/navgraph.blood", folder / "navgraph.blood")
     if name == "avoidance":
         shutil.copyfile(blood.SRC / "modules/spatial/grid.blood", folder / "grid.blood")
+    if name == "partition":
+        shutil.copyfile(blood.SRC / "modules/world/world_grid.blood", folder / "world_grid.blood")
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):
             shutil.copyfile(blood.SRC / "modules" / src, folder / Path(src).name)
@@ -533,6 +552,8 @@ def arguments(name, payload):
         if "max_set_bits" in spec and value.bit_count() > spec["max_set_bits"]:
             raise ValueError(f"Expected at most {spec['max_set_bits']} set bits in {field}")
         values.append(value)
+    if name == "partition" and not values[2] <= values[3] <= values[4]:
+        raise ValueError("Expected active <= load <= keep")
     if name == "adaptive":
         _, _, z, _, frames, step = values
         if not -32 <= z + (frames - 1) * step <= 32:

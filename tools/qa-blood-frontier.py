@@ -12,7 +12,7 @@ import blood
 ROOT = blood.ROOT
 STRESS = ROOT / "checks/frontier"
 TRACES = ROOT / "checks/profiles"
-GAMES = ("frontier", "frontier-adaptive")
+GAMES = ("frontier", "frontier-adaptive", "frontier-partition")
 TAPES = ("standard", "stress")
 DEVICES = ("native-1", "native-4", "web-blocked", "web-workers")
 STAGE = blood.stage
@@ -68,6 +68,46 @@ def verify_stress(actors, geometry):
     assert geometry[(0, 0)] != geometry[FAR]
 
 
+def verify_partition(rows, actors, frames):
+    # Independent reference using unbounded tuples, sets and Python integers.
+    # A full eviction discards cursors. Only the time of first visit survives.
+    def ring(x, z, radius):
+        return {(x + dx, z + dz) for dz in range(-radius, radius+1) for dx in range(-radius, radius+1)}
+
+    def patrol(key, tick):
+        distance = (tick - lit.get(key, 0)) * (53 if key in lit else 23) % 16000
+        return 12000 + min(distance, 16000 - distance)
+
+    active, resident = set(), set()
+    lit, last = {}, {}
+    previous = expected = None
+    revision = 0
+    assert len(rows) == len(frames)
+    for row, actor, frame in zip(rows, actors, frames):
+        key = (int(actor["x"]), int(actor["z"]))
+        tick = frame["ticks"]
+        if expected and tick == expected["tick"]:
+            assert row == expected
+            continue
+        if key != previous:
+            revision += 1
+            previous = key
+        awake = ring(*key, 1)
+        loaded = ring(*key, 2) | (resident & ring(*key, 3))
+        for gone in resident - loaded:
+            last.pop(gone, None)
+        elapsed = tick - last.get(key, lit.get(key, 0))
+        lit.setdefault(key, tick)
+        expected = dict(type="partition", revision=revision, active=len(awake), resident=len(loaded),
+                        loaded=len(loaded - resident), evicted=len(resident - loaded),
+                        woke=len(awake & (resident - active)), lit=len(lit), since=lit[key],
+                        elapsed=elapsed, tick=tick, x_mm=patrol(key, tick),
+                        sum_mm=sum(patrol(cell, tick) for cell in awake))
+        assert row == expected, (frame["frame"], row, expected)
+        last.update(dict.fromkeys(awake, tick))
+        resident, active = loaded, awake
+
+
 def check(rows, label, tape, device):
     adaptive = "adaptive" in label
     start, *body, summary, final = rows
@@ -76,7 +116,12 @@ def check(rows, label, tape, device):
     events = [r for r in body if r["type"] == "dispatch"]
     assert start["type"] == "startup" and summary["type"] == "summary"
     assert len(frames) == len(actors) == summary["frames"] == 96
-    assert len(body) == len(events) + len(frames) + len(actors)
+    partition = [r for r in body if r["type"] == "partition"]
+    if "frontier-partition" in label:
+        verify_partition(partition, actors, frames)
+    else:
+        assert not partition
+    assert len(body) == len(events) + len(frames) + len(actors) + len(partition)
     assert final["type"] == "result" and final["ticks"] == (95 if tape == "stress" else 90)
     assert final["paused"] == 1 and final["view"] == int(tape == "standard")
     assert final["metric"] == actors[-1]["digest"]*1024 + actors[-1]["saved"]
