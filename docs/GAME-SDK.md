@@ -28,6 +28,10 @@ Run new once. It refuses to overwrite an existing project. Choose a lower-case n
 
 The browser runs the compiled Blood game in WebAssembly. A device adapter binds the canvas, WebGL 2, audio and input. The desktop package uses SDL2 and OpenGL 3.3. GPU programs are GLSL strings supplied by Blood. The Python CLI only creates projects and invokes the toolchain.
 
+## Start with your own model
+
+Use `./roina new gallery --model model.obj` to create a Prism viewer project. The [import guide](MESH-ASSETS.md) covers supported faces, palette slots, the shared index buffer, cluster visibility and limits. Use `./roina test gallery` to validate the copied model.
+
 ## Change the game
 
 The [Relay template](../native/samples/relay/) is a seven-gate flight course. Use W/S to move along the track, A/D to slide into each opening, C for camera, P for pause and R for reset. A missed gate stops the craft until it lines up. The new project lives in native/samples/omapeli. Edit that copy.

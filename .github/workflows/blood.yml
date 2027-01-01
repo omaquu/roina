@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Compile natively and exercise all seven packaged clients
+      - name: Compile natively and exercise all eight packaged clients
         shell: pwsh
         run: |
           ./native/windows.ps1 -Game all
@@ -85,6 +85,9 @@ jobs:
           python3 tools/qa-blood-occlusion.py
           python3 tools/test-blood.py
           ROINA_SDK_ASAN=1 ASAN_OPTIONS=detect_leaks=1 python3 tools/test-blood-sdk.py
+          ROINA_MESH_ASAN=1 ASAN_OPTIONS=detect_leaks=1 python3 tools/test-blood-mesh.py
+          ./roina new "import-$GITHUB_RUN_ID" --model native/samples/prism/sculpture.obj
+          ./roina test "import-$GITHUB_RUN_ID"
           sample="sdkcheck-$GITHUB_RUN_ID"
           ./roina new "$sample" --title "SDK test"
           BLOOD_THREADS=1 ./roina test "$sample"
@@ -102,7 +105,7 @@ jobs:
           python3 tools/qa-terrain.py
           BLOOD_THREADS=1 python3 tools/blood.py test sand
           BLOOD_THREADS=1 python3 tools/blood.py test probe
-          for game in sund probe sand echo atlas atlas-ridge relay; do
+          for game in sund probe sand echo atlas atlas-ridge relay prism; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -124,13 +127,15 @@ jobs:
           xvfb-run -a python3 tools/qa-profile.py
           # Redirect only the game's stdout. Keep Xvfb and SDL diagnostics in the job log.
           xvfb-run -a sh -c 'dist-native/relay/Roina --benchmark > checks/relay.jsonl'
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay
+          xvfb-run -a sh -c 'dist-native/prism/Roina --benchmark > checks/prism.jsonl'
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay prism
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci
           npx playwright install --with-deps chromium
           node tools/qa-blood.mjs
           node tools/qa-blood-sdk.mjs
+          node tools/qa-blood-mesh.mjs
           node tools/qa-water.mjs
           node tools/qa-blood-svt.mjs
           node tools/qa-blood-atlas.mjs
@@ -147,6 +152,8 @@ jobs:
         with:
           name: roina-profiles
           path: |
+            checks/prism.png
+            checks/prism.jsonl
             checks/relay.png
             checks/relay.jsonl
             checks/atlas.png

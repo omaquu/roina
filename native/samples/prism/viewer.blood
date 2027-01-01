@@ -1,0 +1,128 @@
+namespace roina
+
+@repr(C)
+@derive(Copy)
+pub struct Scene {
+    orbit: i32 = 0
+    zoom: i32 = 0
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    s.orbit = (s.orbit+240+keys[6]-keys[5])%240
+    s.zoom = std.num.max(-12,std.num.min(36,s.zoom+keys[3]-keys[4]))
+}
+
+pub fn game_metric(s: Scene) -> f64 { (s.orbit*100+s.zoom).to_f64() }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys: [i32;11] = [0;11]
+    keys[3] = 1
+    keys[5] = 1
+    for _ in 0..240 { game_tick(mut s,keys) }
+    if s.orbit != 0 || s.zoom != 36 { return false }
+    keys[3] = 0
+    keys[4] = 1
+    keys[5] = 0
+    keys[6] = 1
+    for _ in 0..60 { game_tick(mut s,keys) }
+    s.orbit == 60 && s.zoom == -12
+}
+
+test "orbit wraps in both directions and optical zoom stays bounded" {
+    assert game_test()
+}
+
+// Keep the whole bounding sphere between near and far at every zoom.
+// The comparison mode changes only cluster selection and the HUD label.
+priv fn prism_camera(s: Scene, aspect: f64, view: i32) -> [f64;10] {
+    let a = s.orbit.to_f64()*6.283185307179586/240.0
+    let elevation = if view == 2 { 1.03f64 } else { 0.095f64 }
+    let distance = 3.2*std.f64.cos(elevation)
+    let z = s.zoom.to_f64()
+    let zoom = 1.0+0.032*z+0.0038*z*std.f64.max(0.0,z)
+    let tangent = 0.394/(std.f64.min(1.0,aspect)*zoom)
+    [distance*std.f64.sin(a),3.2*std.f64.sin(elevation),distance*std.f64.cos(a),
+        0.0,0.0,0.0,tangent,aspect,0.1,50.0]
+}
+
+test "all-cluster comparison has identical lens, pose and clipping" {
+    let s = Scene { orbit:83, zoom:33 }
+    let a = prism_camera(s,1.7,0)
+    let b = prism_camera(s,1.7,1)
+    for i in 0u64..10 { assert a[i] == b[i] }
+    assert a[6] < 0.07 && a[8] < 2.2 && a[9] > 4.2
+    assert prism_camera(s,1.7,2)[1] > 2.6
+    let portrait = prism_camera(Scene {},0.5,0)
+    assert portrait[6]*portrait[7] > 0.33
+}
+
+pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
+    Host.mesh(0,sky_cube()) == 1 && upload_asset(8)
+}
+
+priv fn gallery_light(mut frame: [f32]) -> bool {
+    frame[20] = -0.63
+    frame[21] = 0.72
+    frame[22] = 0.41
+    frame[23] = 4.5
+    set_material(mut frame,0,Material { roughness:0.54 }) &&
+    set_material(mut frame,1,Material { roughness:0.26, metallic:0.91 }) &&
+    set_material(mut frame,2,Material { roughness:0.16, metallic:0.54, emission:0.22 }) &&
+    set_material(mut frame,3,Material { roughness:0.4, metallic:0.7 }) &&
+    set_material(mut frame,4,Material { roughness:0.28, emission:1.75 }) &&
+    set_material(mut frame,5,Material { roughness:0.64, metallic:0.14 })
+}
+
+priv fn prism_hud(width: i32, height: i32, view: i32, paused: i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/430,height/270))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000)
+    }
+    let mode = if view == 1 { "ALL" } else if view == 2 { "HIGH" } else { "CULL" }
+    let ice: u32 = 0x7affed
+    let gold: u32 = 0xffc767
+    hud.panel(10,10,113,41)
+    for i in 0i32..7 {
+        hud.rect(26-i,17+i,2*i+1,1,ice)
+        hud.rect(20+i,24+i,13-2*i,1,gold)
+    }
+    hud.label(40,17,2,if paused != 0 { "PAUSED" } else { "PRISM" },0xfff0cc)
+    hud.label(18,37,1,"${asset_clusters()} CLUSTERS",ice)
+    hud.label(91,37,1,mode,gold)
+    let x = (width/scale-251)/2
+    let y = height/scale-30
+    if x > 0 && y > 70 {
+        hud.panel(x,y,251,23)
+        hud.key(x+8,y+4,"W/S","ZOOM")
+        hud.key(x+69,y+4,"A/D","ORBIT")
+        hud.key(x+136,y+4,"C","MODE")
+        hud.key(x+191,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host } {
+    let camera = prism_camera(s,width.to_f64()/height.to_f64(),view)
+    let q = Queue {}
+    q.add(0,transform(camera[0],camera[1],camera[2],0.0,20.0),35.0)
+    let frame: [f32;48] = [0.0;48]
+    if !gallery_light(mut frame) || !submit(q,camera,mut frame) { return false }
+    let b = asset_extent()
+    if !(b[3] > 0.0) { return false }
+    let model = transform(-b[0]/b[3],-b[1]/b[3],-b[2]/b[3],0.0,1.0/b[3])
+    if !draw_asset(8,camera,model,view == 1,work.enabled) { return false }
+    let key = view+3*paused
+    if key != s.hud_key || width != s.width || height != s.height {
+        if Host.mesh(1,prism_hud(width,height,view,paused)) != 1 { return false }
+        s.hud_key = key
+        s.width = width
+        s.height = height
+    }
+    Host.draw(1,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}

@@ -53,6 +53,29 @@ class Projects(unittest.TestCase):
         sdk.main(["new", "second"])
         self.assertEqual(json.loads((self.samples / "second/game.json").read_text())["title"], "second")
 
+    def test_model_template(self):
+        template = self.samples / "prism"
+        template.mkdir()
+        (self.root / "native/modules/meshasset").mkdir()
+        (self.root / "native/modules/meshasset/asset.blood").touch()
+        spec = dict(self.spec, modules=["meshasset"], model="sample.obj", cluster_triangles=16)
+        (template / "game.json").write_text(json.dumps(spec))
+        (template / "viewer.blood").write_bytes(b"namespace roina")
+        source = self.root / "user file.OBJ"
+        cmd = ["new", "gallery", "--model", str(source)]
+        with self.assertRaises(ValueError):
+            sdk.main(cmd)
+        source.write_bytes(b"v 0 0 0")
+        sdk.main(cmd)
+        source.write_bytes(b"v 1 1 1")
+        with self.assertRaises(FileExistsError):
+            sdk.main(cmd)
+        game = self.samples / "gallery"
+        self.assertEqual((game / "model.obj").read_bytes(), b"v 0 0 0")
+        self.assertEqual((game / "viewer.blood").read_bytes(), b"namespace roina")
+        self.assertEqual(sdk.manifest(game), dict(spec, title="gallery", model="model.obj",
+                                                   cluster_triangles=128))
+
     def test_reserved_names_and_traversal(self):
         for name in ("../oops", "bad/name", "a\\b", "peli;", "foo.bar", "Upper", "con",
                      "lpt3", "com1", "aux", "nul", "prn", "all", "both", *sdk.blood.ATLAS):
