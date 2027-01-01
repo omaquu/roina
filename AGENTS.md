@@ -8,7 +8,7 @@ The shared engine lives in `native/engine/`. Read [the export guide](docs/BLOOD.
 
 ## Finding reusable visual effects
 
-Run `./roina effects --ready` or `./roina effects <search words>` from the checkout. The index accepts Finnish and English terms. Use the returned **manifest** packages in game.json and **example** command for an agent call. The [effect guide](docs/EFFECTS.md) covers the 54 Spectrum slots, three Arcana shaders, scope and offline verification. Preserve [the upstream notice](native/notices/GameDev-AI.txt) when distributing the adaptations. For GPU mesh changes compare CPU, native compute and WebGPU using the [same Prism replay](docs/WEBGPU.md).
+Run `./roina effects --ready` or `./roina effects <search words>` from the checkout. The index accepts Finnish and English terms. Use the returned **manifest** packages in game.json and **example** command for an agent call. The [effect guide](docs/EFFECTS.md) covers the 58 Spectrum slots, three Arcana shaders, scope and offline verification. Preserve the applicable [upstream notices](native/notices/) when distributing adaptations. Search for wobble to find both water fields, fireworks and snow. For rigid spheres and planes call [symplect](docs/SYMPLECT.md). For hair call [strands](docs/STRANDS.md). Test the two exported samples with node tools/qa-blood-dynamics.mjs after recording both native benchmarks. For GPU mesh changes compare CPU, native compute and WebGPU using the [same Prism replay](docs/WEBGPU.md).
 
 ## Start a session from anywhere
 

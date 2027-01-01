@@ -1,0 +1,110 @@
+namespace roina
+
+pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
+    if Host.mesh(0,starfield()) != 1 || Host.mesh(1,observatory()) != 1 { return false }
+    for i in 0i32..4 {
+        if Host.mesh(2+i,orb(i)) != 1 || Host.mesh(6+i,marker(i)) != 1 { return false }
+    }
+    Host.mesh(10,marker(4)) == 1
+}
+
+priv fn sphere_model(b: symplect.Ball) -> [f32;16] {
+    let q = b.rotation
+    let x = q[0]
+    let y = q[1]
+    let z = q[2]
+    let w = q[3]
+    let r = b.radius
+    let m = transform(b.center[0],b.center[1],b.center[2],0.0,r)
+    m[0] = (r*(1.0-2.0*(y*y+z*z))).to_f32()
+    m[1] = (2.0*r*(x*y+z*w)).to_f32()
+    m[2] = (2.0*r*(x*z-y*w)).to_f32()
+    m[4] = (2.0*r*(x*y-z*w)).to_f32()
+    m[5] = (r*(1.0-2.0*(x*x+z*z))).to_f32()
+    m[6] = (2.0*r*(y*z+x*w)).to_f32()
+    m[8] = (2.0*r*(x*z+y*w)).to_f32()
+    m[9] = (2.0*r*(y*z-x*w)).to_f32()
+    m[10] = (r*(1.0-2.0*(x*x+y*y))).to_f32()
+    m
+}
+
+priv fn circuit_light(mut frame: [f32]) -> bool {
+    frame[20] = -0.65
+    frame[21] = 0.80
+    frame[22] = 0.42
+    frame[23] = 4.65
+    set_material(mut frame,0,Material { roughness:0.66 }) &&
+    set_material(mut frame,1,Material { roughness:0.30,metallic:0.87 }) &&
+    set_material(mut frame,2,Material { roughness:0.45,emission:1.75 }) &&
+    set_material(mut frame,3,Material { roughness:0.26,metallic:0.35 }) &&
+    set_material(mut frame,4,Material { roughness:0.28,metallic:0.24,emission:0.44 }) &&
+    set_material(mut frame,5,Material { roughness:0.32,metallic:0.54 })
+}
+
+priv fn circuit_hud(width: i32, height: i32, score: i32, paused: i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/430,height/270))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000)
+    }
+    let mint: u32 = 0x7affed
+    let gold: u32 = 0xffc767
+    let right = width/scale-137
+    hud.panel(10,10,109,38)
+    hud.label(21,17,2,if paused != 0 { "PAUSED" } else { "KINETIC" },0xfff0cc)
+    hud.label(21,35,1,"STAR CIRCUIT",mint)
+    if right > 120 {
+        hud.panel(right,10,127,38)
+        hud.label(right+10,18,1,if score == 6 { "CIRCUIT COMPLETE" } else { "HIT THE ORANGE ORBS" },gold)
+        for i in 0i32..6 { hud.rect(right+10+i*12,32,8,7,if i < score { mint } else { 0x426576 }) }
+        hud.label(right+82,29,2,"${score}/6",0xfff0cc)
+    }
+    let x = (width/scale-251)/2
+    let y = height/scale-30
+    if x > 0 && y > 70 {
+        hud.panel(x,y,251,23)
+        hud.key(x+8,y+4,"WASD","MOVE")
+        hud.key(x+76,y+4,"C","VIEW")
+        hud.key(x+128,y+4,"P","PAUSE")
+        hud.key(x+191,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i32, mut work: Work) -> bool needs { Host } {
+    if work.enabled != 0 {
+        let point = s.balls[0].center
+        Host.trace("{\"type\":\"position\",\"xyz\":[${point[0]},${point[1]},${point[2]}]}")
+    }
+    let aspect = width.to_f64()/height.to_f64()
+    let h = if view == 1 { 10.0f64 } else if view == 2 { 5.4f64 } else { 8.5f64 }
+    let d = if view == 1 { 0.6f64 } else if view == 2 { 8.4f64 } else { 5.2f64 }
+    let lens = if view == 1 { 0.385f64 } else if view == 2 { 0.42f64 } else { 0.39f64 }
+    let camera: [f64;10] = [0.0,h,d,0.0,0.0,0.23,lens/std.f64.min(1.0,aspect/1.76),aspect,0.1,100.0]
+    let q = Queue {}
+    let identity = transform(0.0,0.0,0.0,0.0,1.0)
+    q.add(0,identity,86.0)
+    q.add(1,identity,5.9)
+    for i in 0u64..s.balls.len() {
+        let style = if i == 0 { 0 } else if i < 3 { 1 } else { 2+s.lit[i-3] }
+        let p = s.balls[i].center
+        q.add(2+style,sphere_model(s.balls[i]),s.balls[i].radius)
+        q.add(6+style,transform(p[0],0.0,p[2],0.0,1.0),0.64)
+    }
+    if s.pulse > 0 {
+        let p = s.balls[s.last.to_u64()].center
+        let r = 0.62+(22-s.pulse).to_f64()*0.055
+        q.add(10,transform(p[0],0.0,p[2],0.0,r),r+0.01)
+    }
+    let frame: [f32;48] = [0.0;48]
+    if !circuit_light(mut frame) || !submit(q,camera,mut frame) { return false }
+    let key = s.score+7*paused
+    if key != s.hud_key || width != s.width || height != s.height {
+        if Host.mesh(11,circuit_hud(width,height,s.score,paused)) != 1 { return false }
+        s.hud_key = key
+        s.width = width
+        s.height = height
+    }
+    Host.draw(11,identity)
+    true
+}

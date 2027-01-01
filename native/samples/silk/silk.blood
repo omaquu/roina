@@ -1,0 +1,172 @@
+namespace roina
+
+@repr(C)
+pub struct Scene {
+    orbit: i32 = 0
+    wind: i32 = 30
+    mode: i32 = 0
+    frame: i32 = 0
+    planted: i32 = 0
+    shown: i32 = -1
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+    locks: [strands.Lock;64] = [
+        strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},
+        strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},
+        strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},
+        strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},
+        strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},
+        strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},
+        strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},
+        strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {},strands.Lock {}
+    ]
+}
+
+priv fn silk_style(s:Scene) -> strands.Params {
+    let wind = s.wind.to_f64()*0.1
+    let gust = wind*(0.78+0.22*std.f64.sin(s.frame.to_f64()*0.063))
+    if s.mode == 1 { return strands.Params {wind:gust,stiffness:0.21,curl:0.48,tie:true,loss:0.25} }
+    if s.mode == 2 { return strands.Params {wind:gust,stiffness:0.68,curl:1.0,charge:0.85,oil:0.04,loss:0.19} }
+    strands.Params {wind:gust,stiffness:0.32,curl:0.19,charge:0.32,loss:0.22}
+}
+
+priv fn silk_roots(mut s:Scene) -> bool {
+    if s.planted!=0 { return true }
+    let p = silk_style(s)
+    // Four staggered arcs, higher at the centre part. Pair nearby roots so
+    // the local cohesion in the solver groups neighbours from the same arc.
+    for i in 0u64..64 {
+        let row = (i/16).to_f64()
+        let u = (i%16).to_f64()/15.0
+        let a = 0.96+4.36*u+0.05*std.f64.sin(3.0*row)
+        let h = 0.08+row*0.405+0.085*std.f64.sin(4.0*i.to_f64())
+        let length = 0.335+0.027*row+0.018*std.f64.sin(i.to_f64()*4.83)
+        let v = [std.f64.cos(h)*std.f64.sin(a),std.f64.sin(h),std.f64.cos(h)*std.f64.cos(a)]
+        if !strands.plant(mut s.locks[i],v,a*2.7+row,length,p) { return false }
+    }
+    s.planted = 1
+    true
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    if !silk_roots(mut s) { return }
+    if s.mode!=keys[10] {
+        let tool = if keys[10]==1 { strands.Groom {iron:0.68} } else { strands.Groom {wash:true} }
+        for i in 0u64..64 {
+            if !strands.groom(mut s.locks[i],tool) {
+                s = Scene {}
+                return
+            }
+        }
+    }
+    s.mode = keys[10]
+    s.orbit = (s.orbit+360+2*(keys[6]-keys[5]))%360
+    s.wind = std.num.max(-80,std.num.min(80,s.wind+keys[3]-keys[4]))
+    s.frame = (s.frame+1)%360000
+    let params = silk_style(s)
+    if !strands.tick(mut s.locks,params) { s = Scene {} }
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    (s.mode*100000+s.orbit*200+s.wind+80).to_f64()
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys: [i32;11] = [0;11]
+    keys[3] = 1
+    keys[5] = 1
+    for _ in 0..55 { game_tick(mut s,keys) }
+    if s.wind!=80 || s.orbit!=250 || s.planted!=1 { return false }
+    let before = s.locks[20].p[11]
+    keys[10] = 1
+    for _ in 0..35 { game_tick(mut s,keys) }
+    if s.locks[20].p[11][0]==before[0] || s.mode!=1 { return false }
+    keys[10] = 2
+    for _ in 0..20 { game_tick(mut s,keys) }
+    for lock in s.locks {
+        let e = strands.errors(lock)
+        if !(e[0]<0.0000001 && e[1]>-0.0000001) { return false }
+    }
+    s.mode==2 && s.frame==110
+}
+
+test "all three hair styles preserve the scalp and link lengths while orbiting in a gust" {
+    assert game_test()
+}
+
+priv fn silk_hud(s:Scene,width:i32,height:i32,paused:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/430,height/270))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000)
+    }
+    let style = if s.mode==1 { "TIED" } else if s.mode==2 { "CURLY" } else { "LOOSE" }
+    let mint: u32 = 0x7affed
+    let gold: u32 = 0xffc767
+    hud.panel(10,10,109,47)
+    hud.label(18,16,2,if paused!=0 { "PAUSED" } else { "SILK" },0xfff0cc)
+    hud.label(18,33,1,style,mint)
+    hud.label(61,33,1,"WIND",gold)
+    hud.rect(18,46,92,2,0x263855)
+    hud.rect(63,44,2,6,0xfef1d4)
+    if s.wind>0 { hud.rect(65,46,45*s.wind/80,2,gold) }
+    if s.wind<0 { hud.rect(63+45*s.wind/80,46,-45*s.wind/80,2,mint) }
+    let x = (width/scale-304)/2
+    let y = height/scale-30
+    if x>0 && y>70 {
+        hud.panel(x,y,304,23)
+        hud.key(x+8,y+4,"W/S","WIND")
+        hud.key(x+69,y+4,"A/D","ORBIT")
+        hud.key(x+136,y+4,"C","STYLE")
+        hud.key(x+193,y+4,"P","PAUSE")
+        hud.key(x+250,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    Host.mesh(0,silk_halo())==1 && Host.mesh(1,silk_bust())==1
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    if !silk_roots(mut s) { return false }
+    if work.enabled != 0 {
+        let point = s.locks[20].p[s.locks[20].last]
+        Host.trace("{\"type\":\"position\",\"xyz\":[${point[0]},${point[1]},${point[2]}]}")
+    }
+    if s.shown!=s.frame {
+        if Host.mesh(2,silk_hair(s))!=1 { return false }
+        s.shown = s.frame
+    }
+    let a = 0.58+s.orbit.to_f64()*0.01745329252
+    let aspect = width.to_f64()/height.to_f64()
+    let camera: [f64;10] = [std.f64.sin(a),-0.092,std.f64.cos(a),0.0,-0.092,0.0,
+                            0.291/std.f64.min(1.0,aspect),aspect,0.025,10.0]
+    let q = Queue {}
+    q.add(0,transform(0.0,-0.016,0.0,-a,1.0),4.0)
+    q.add(1,transform(0.0,0.0,0.0,0.0,1.0),0.45)
+    q.add(2,transform(0.0,0.0,0.0,0.0,1.0),0.61)
+    let frame: [f32;48] = [0.0;48]
+    frame[20] = -0.56
+    frame[21] = 0.76
+    frame[22] = 0.66
+    frame[23] = 3.4
+    if !set_material(mut frame,0,Material {roughness:0.67,emission:0.13}) ||
+       !set_material(mut frame,1,Material {roughness:0.27,metallic:0.87,emission:0.21}) ||
+       !set_material(mut frame,2,Material {roughness:0.43,metallic:0.33,emission:0.17}) ||
+       !set_material(mut frame,3,Material {roughness:0.64,metallic:0.6,emission:0.08}) ||
+       !set_material(mut frame,4,Material {roughness:0.31,emission:2.0}) ||
+       !set_material(mut frame,5,Material {roughness:1.0,ao:0.0,emission:1.0}) ||
+       !submit(q,camera,mut frame) { return false }
+    let key = s.mode*1000+paused*200+s.wind+80
+    if key!=s.hud_key || width!=s.width || height!=s.height {
+        if Host.mesh(3,silk_hud(s,width,height,paused))!=1 { return false }
+        s.hud_key = key
+        s.width = width
+        s.height = height
+    }
+    Host.draw(3,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}

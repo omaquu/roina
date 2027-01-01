@@ -12,7 +12,9 @@ The native and HTML clients select the same Blood sources by manifest. The fixed
 
 For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describes discrete calls for sand deformation, ocean sampling, stereo levels and terrain planning. These wrappers use the real kernels without a game. The sample manifests are the source of truth for full interactive builds. A new module should document its inputs, units, ownership, failure behavior, test client and opt-out path.
 
-R-034 and R-035 add [offline effect discovery](EFFECTS.md), reusable pure Blood probes and shader functions, and the Arcana and Spectrum clients. All 54 indexed techniques have headless calls. Spectrum samples the fields into a bounded dynamic RGBA plane on GL 3.3 and WebGL 2. Games select packs through the manifest list returned by the search. Both exports retain the MIT notice for the original three adapted modules.
+R-034 and R-035 add [offline effect discovery](EFFECTS.md), reusable pure Blood probes and shader functions, and the Arcana and Spectrum clients. All 54 initial GameDev-AI techniques have headless calls. Spectrum samples the fields into a bounded dynamic RGBA plane on GL 3.3 and WebGL 2. Games select packs through the manifest list returned by the search. Both exports retain the MIT notice for the original three adapted modules.
+
+R-037 adds [Wobble](WOBBLE.md) as four more searchable Spectrum fields and reusable kernels. [Kinetic](SYMPLECT.md) exercises sphere contacts with spin and friction. [Silk](STRANDS.md) simulates 64 hair locks. The solvers run at a fixed 60 Hz with internal substeps. Each scene owns its state. Both agent calls start from new initial conditions.
 
 ## Blood engine roadmap
 

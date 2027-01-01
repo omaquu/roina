@@ -52,5 +52,9 @@
   {"id":"vfx-portal","category":"magic","tags":["portal","vortex","gate","swirl","sparks","portaali","pyörre","portti","kierre","kipinät"],"module":"vortex"},
   {"id":"vignette","category":"camera","tags":["edges","falloff","darkening","vinjetti","reunat","tummennus"],"module":"vignette","description":"Dim the corners of the image"},
   {"id":"water-strike","category":"combat","tags":["water","sword","dragon","wave","vesi","miekka","lohikäärme","aalto"],"module":"water-strike","description":"Three cuts ending in a water dragon"},
-  {"id":"white-balance","category":"color","tags":["temperature","tint","grading","valkotasapaino","värilämpötila","sävy"],"module":"white-balance","description":"Adjust colour temperature and tint"}
+  {"id":"white-balance","category":"color","tags":["temperature","tint","grading","valkotasapaino","värilämpötila","sävy"],"module":"white-balance","description":"Adjust colour temperature and tint"},
+  {"id":"realistic-water","category":"wobble","tags":["water","pond","waves","ripples","caustics","vesi","lampi","aallot","väreet","kaustiikka"],"module":"realistic-water","description":"Pond with adjustable ripples and caustics"},
+  {"id":"stylized-water","category":"wobble","tags":["water","styles","cel","ukiyo-e","pixels","lava","ice","swamp","vesi","tyyli","jää","suo"],"module":"stylized-water","description":"Water in nine styles selected by strength"},
+  {"id":"fireworks","category":"wobble","tags":["rockets","sparks","bursts","ilotulitus","raketit","kipinät"],"module":"fireworks","description":"Rocket bursts with adjustable expansion speed"},
+  {"id":"snow","category":"wobble","tags":["winter","powder","snowfall","footprints","tracks","lumi","lumisade","jalanjäljet","talvi"],"module":"snow","description":"Snowfall over a trail of footprints"}
 ]

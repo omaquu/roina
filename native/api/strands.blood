@@ -1,0 +1,24 @@
+namespace roina
+
+// Two adjacent locks. Return the tip of the first along with the worst
+// geometric errors over both final polylines, in metres.
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=11 || output.len()!=5 { return 0 }
+    if !(args[0]>=0.0 && args[0]<=600.0 && std.f64.floor(args[0])==args[0] &&
+         (args[10]==0.0 || args[10]==1.0)) { return 0 }
+    let p = strands.Params {wind:args[1],gravity:args[2],mass:args[3],stiffness:args[4],curl:args[5],
+        loss:args[6],charge:args[7],oil:args[8],wetness:args[9],tie:args[10]==1.0}
+    let locks = [strands.Lock {},strands.Lock {}]
+    if !strands.plant(mut locks[0],[0.68,0.74,0.05],0.28,0.375,p) ||
+       !strands.plant(mut locks[1],[0.62,0.72,-0.05],0.71,0.375,p) { return 0 }
+    for _ in 0u64..args[0].to_u64() {
+        if !strands.tick(mut locks,p) { return 0 }
+    }
+    let a = strands.errors(locks[0])
+    let b = strands.errors(locks[1])
+    for i in 0u64..3 { output[i] = locks[0].p[16][i] }
+    output[3] = std.f64.max(a[0],b[0])
+    output[4] = std.f64.min(a[1],b[1])
+    5
+}

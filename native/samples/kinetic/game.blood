@@ -1,0 +1,90 @@
+namespace roina
+
+// Body 0 is the driven marble. The two purple marbles can be knocked
+// about, but only contacts between 0 and the six fixed lights score.
+@repr(C)
+pub struct Scene {
+    balls: [symplect.Ball;9] = [
+        symplect.Ball {center:[0.0,0.28,1.42],radius:0.28},
+        symplect.Ball {center:[-2.0,0.28,0.0],radius:0.28,mass:0.65},
+        symplect.Ball {center:[2.0,0.28,0.0],radius:0.28,mass:0.65},
+        symplect.Ball {center:[0.0,0.33,0.0],radius:0.33,mass:0.0},
+        symplect.Ball {center:[-3.32,0.33,1.35],radius:0.33,mass:0.0},
+        symplect.Ball {center:[3.32,0.33,1.35],radius:0.33,mass:0.0},
+        symplect.Ball {center:[-3.32,0.33,-1.35],radius:0.33,mass:0.0},
+        symplect.Ball {center:[3.32,0.33,-1.35],radius:0.33,mass:0.0},
+        symplect.Ball {center:[0.0,0.33,-1.60],radius:0.33,mass:0.0}
+    ]
+    lit: [i32;6] = [0;6]
+    score: i32 = 0
+    pulse: i32 = 0
+    last: i32 = 0
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
+    let rails = [
+        symplect.Plane {surface:symplect.Surface {rolling:0.012}},
+        symplect.Plane {normal:[1.0,0.0,0.0],offset:-4.65},
+        symplect.Plane {normal:[-1.0,0.0,0.0],offset:-4.65},
+        symplect.Plane {normal:[0.0,0.0,1.0],offset:-2.67},
+        symplect.Plane {normal:[0.0,0.0,-1.0],offset:-2.67}
+    ]
+    if s.pulse > 0 { s.pulse -= 1 }
+    let x = (keys[6]-keys[5]).to_f64()
+    let z = (keys[4]-keys[3]).to_f64()
+    let thrust = 0.41/std.f64.sqrt(std.f64.max(1.0,x*x+z*z))
+    s.balls[0].velocity[0] = 0.947*s.balls[0].velocity[0]+x*thrust
+    s.balls[0].velocity[2] = 0.947*s.balls[0].velocity[2]+z*thrust
+    let events: Vec<symplect.Contact> = []
+    if !symplect.tick(mut s.balls,rails,[0.0,-9.81,0.0],mut events) {
+        s = Scene {}
+        return
+    }
+    for e in events {
+        if e.a != 0 || e.b < 3 || s.lit[(e.b-3).to_u64()] != 0 { continue }
+        s.lit[(e.b-3).to_u64()] = 1
+        s.score += 1
+        s.pulse = 22
+        s.last = e.b
+    }
+}
+
+// Quantize to millimetres. The score occupies the high digits.
+pub fn game_metric(s: Scene) -> f64 {
+    let p = s.balls[0].center
+    s.score.to_f64()*100000000.0+std.f64.floor((p[0]+5.0)*1000.0+0.5)*10000.0+
+        std.f64.floor((p[2]+3.0)*1000.0+0.5)
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    for _ in 0..10 { game_tick(mut s,keys) }
+    if game_metric(s) != 50004420.0 { return false }
+    keys[3] = 1
+    for _ in 0..45 { game_tick(mut s,keys) }
+    s.score == 1 && s.lit[0] == 1 && s.balls[0].center[2] > 0.5 && s.balls[0].spin[0] != 0.0
+}
+
+test "a stationary start, a driven shot and no double scoring on rebound" {
+    assert game_test()
+}
+
+test "all six lights can be hit and the two free marbles cannot score" {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    s.balls[1].center = [-0.62,0.28,0.0]
+    s.balls[1].velocity[0] = 2.0
+    game_tick(mut s,keys)
+    assert s.balls[1].velocity[0] < 0.0 && s.score == 0
+    for i in 3u64..9 {
+        let p = s.balls[i].center
+        s.balls[0] = symplect.Ball {center:[p[0]+0.62,0.28,p[2]],velocity:[-3.0,0.0,0.0],radius:0.28}
+        game_tick(mut s,keys)
+        assert s.lit[i-3] == 1
+    }
+    assert s.score == 6
+}
