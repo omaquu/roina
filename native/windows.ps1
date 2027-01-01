@@ -16,14 +16,19 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitec
 $Game = $Game.ToLowerInvariant()
 $Target = $Target.ToLowerInvariant()
 $games = switch ($Game) {
-    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal', 'probe-adaptive', 'crowd', 'lantern', 'frontier', 'frontier-adaptive' }
+    'all'  { 'sund', 'probe', 'sand', 'echo', 'atlas', 'atlas-ridge', 'relay', 'prism', 'quarry', 'arcana', 'spectrum', 'kinetic', 'silk', 'shoal', 'probe-adaptive', 'crowd', 'lantern', 'frontier', 'frontier-adaptive', 'patrol', 'patrol-control', 'quarry-hiz', 'quarry-hiz-control', 'atlas-ridge-hiz' }
     'both' { 'sund', 'probe' }
     default { $Game }
 }
 foreach ($name in $games) {
-    $folder = if ($name -eq 'frontier-adaptive') { 'frontier' } elseif ($name -eq 'probe-adaptive') { 'probe' } elseif ($name -in 'atlas-static', 'atlas-reference', 'atlas-ridge', 'atlas-ridge-full', 'atlas-ridge-control') {
-        'atlas'
-    } else { $name }
+    $folder = switch ($name) {
+        { $_ -in 'quarry-hiz', 'quarry-hiz-control' } { 'quarry' }
+        'patrol-control' { 'patrol' }
+        'frontier-adaptive' { 'frontier' }
+        'probe-adaptive' { 'probe' }
+        { $_ -in 'atlas-static', 'atlas-reference', 'atlas-ridge', 'atlas-ridge-full', 'atlas-ridge-control', 'atlas-ridge-hiz' } { 'atlas' }
+        default { $name }
+    }
     if ($name -match '^(con|prn|aux|nul|(com|lpt)[1-9])$' -or
         -not (Test-Path -LiteralPath "$PSScriptRoot/samples/$folder/game.json" -PathType Leaf)) {
         throw "Unknown or reserved game name: $name"

@@ -1,5 +1,7 @@
 # ROINA ENGINE
 
+**[Patrol · Lantern Market](docs/PATROL.md)** · Try `./roina new mymarket --template patrol`. The [Hi-Z pass](docs/HIZ.md) skips fully hidden couriers while the simulation keeps them moving. Agents can call `routes` and `hiz` independently.
+
 **[Frontier · Wisp Trail](docs/FRONTIER.md)** · Create a seeded world with `./roina new mytrail --template frontier --seed 731`. Try the [population call](docs/POPULATION.md) or [compare the two recordings](docs/FRONTIER-QA.md) on both targets.
 
 Use [adaptive dispatch](docs/DISPATCH.md) to compare terrain jobs, [spatial queries](docs/SPATIAL.md) for nearby NPCs and [dynamic PBR lights](docs/LIGHTING.md) for direct light and shadows. Try `probe-adaptive`, `crowd` and `lantern` in the desktop and offline HTML packages.
@@ -22,7 +24,7 @@ Use the [Bloodlathe agent workflow](docs/LATHE-AGENT.md) to create a model. [Sho
 
 **[Blood engine and dual exports](docs/BLOOD.md)** · The engine in native/ owns the simulation loop and GPU draw queue. Sand Hopper tests deformation, Sund Passage tests water, Echo Station tests stereo sound and Voxel Citadel tests parallel mesh generation. Build each as a desktop executable or one offline HTML file. The original browser lab is maintained independently.
 
-[Agent module calls](docs/BLOOD.md#call-a-module-from-an-agent) · Run `python3 tools/modules.py catalog` to discover 75 headless Blood calls, including the [terrain planner](docs/BLOOD-STREAMING.md#call-the-planner-without-a-game). See the [Blood profiler and replay guide](docs/PROFILER.md), [parallel job ownership](docs/BLOOD.md#threading-and-ownership) and [the engine roadmap](docs/GEN2.md#blood-engine-roadmap).
+[Agent module calls](docs/BLOOD.md#call-a-module-from-an-agent) · Run `python3 tools/modules.py catalog` to discover 77 headless Blood calls, including the [terrain planner](docs/BLOOD-STREAMING.md#call-the-planner-without-a-game). See the [Blood profiler and replay guide](docs/PROFILER.md), [parallel job ownership](docs/BLOOD.md#threading-and-ownership) and [the engine roadmap](docs/GEN2.md#blood-engine-roadmap).
 
 **Generation 2 development · `develop`** — [Continue here](HANDOFF.md) · [Agent instructions](AGENTS.md) · [Engine architecture, Blood setup and benchmarks](docs/GEN2.md)
 

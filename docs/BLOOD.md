@@ -1,5 +1,7 @@
 # Roina Blood engine · APIs 1 and 2
 
+**[Patrol · Lantern Market](PATROL.md)** · Try `./roina new mymarket --template patrol`. The [Hi-Z pass](HIZ.md) skips fully hidden couriers while the simulation keeps them moving. Agents can call `routes` and `hiz` independently.
+
 **[Frontier · Wisp Trail](FRONTIER.md)** · Create a seeded world with `./roina new mytrail --template frontier --seed 731`. Try the [population call](POPULATION.md) or [compare the two recordings](FRONTIER-QA.md) on both targets.
 
 Use [adaptive dispatch](DISPATCH.md) to compare terrain jobs, [spatial queries](SPATIAL.md) for nearby NPCs and [dynamic PBR lights](LIGHTING.md) for direct light and shadows. Try `probe-adaptive`, `crowd` and `lantern` in the desktop and offline HTML packages.
@@ -78,7 +80,7 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 python3 tools/modules.py call audio '{"kind":0,"gain":0.5,"pan":-1}'
 ```
 
-The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the 75 headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
+The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the 77 headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
 
 The clusterpages probe uses a bit for each of the 32 sibling groups. A mask can contain up to 16 groups. The example starts with groups 0 and 1 resident and requests groups 1, 2 and 3. It retains group 1 and schedules 2 and 3 in one upload frame (24,576 bytes). Priority chooses the first group to consider, wrapping after 31. The estimate excludes read latency.
 

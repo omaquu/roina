@@ -1,0 +1,171 @@
+namespace roina
+
+// This is an alternative to the analytic horizon test. It conservatively
+// rasterizes the projected silhouettes of *resident* mountain sections.
+priv const SECTION_BYTES: i32 = 65*32*2
+
+@repr(C)
+@derive(Copy)
+pub struct Visibility { deferred: i32 = 0 }
+
+// Keep the frustum-only streaming order for a paired comparison.
+priv fn atlas_order(mut state: Visibility, camera: [f64], frame: i32, revision: i32,
+                    mut groups: Vec<i32>) -> () {}
+
+// Build an occupancy mask of the possible occluder band 0..16 m on X.
+// 8 m is the smallest patch width. Each bit in the result represents a
+// full-width 8 m row of the band. Never fill gaps between selected patches.
+priv fn ridge_rows(ids: [i32]) -> i32 {
+    if ids.len()>32 { return 0 }
+    let left = 0i32
+    let right = 0i32
+    for id in ids {
+        if id<0 || id>=168 { return 0 }
+        let side = if id<8 { 4i32 } else if id<40 { 2i32 } else { 1i32 }
+        let cell = if id<8 { id } else if id<40 { id-8 } else { id-40 }
+        let x = cell%(16/side)*side
+        let z = cell/(16/side)*side
+        let bits = ((1i32<<side)-1)<<z
+        if x<=8 && x+side>8 { left |= bits }
+        if x<=9 && x+side>9 { right |= bits }
+    }
+    left & right
+}
+
+priv fn ridge_band(rows:i32,eye:f64,z:f64,end:f64) -> bool {
+    let a = std.f64.min(eye,z)
+    let b = std.f64.max(eye,end)
+    if !(a> -32.0 && b<32.0) { return false }
+    for i in ((a+32.0)/8.0).to_u64()..(((b+32.0)/8.0).to_u64()+1) {
+        if (rows & (1i32<<i.to_i32()))==0 { return false }
+    }
+    true
+}
+
+// On the low camera the eye is at X=3 m. At X=4 m the ray must pass
+// above the surface. At a second X section it must pass underneath.
+// Continuous, seam-matched triangles between them force a hit. Rasterize
+// that far section as a vertical quad, using its own depth as an upper
+// bound. The 2 m strip limits enclose every allowed LOD on those planes.
+priv fn ridge_panels(mut h:hiz.Pyramid,rows:i32,eye:f64) {
+    let sections = ridge_sections()
+    for plane in 36u64..41 {
+        let x = plane.to_f64()*2.0-64.0
+        let distance = x-3.0
+        // Overlap consecutive 4 m panels. Both 2 m strips must be tall
+        // enough over their whole width, including the shared seam.
+        for j in 0u64..31 {
+            let z = j.to_f64()*2.0-32.0+0.03
+            let end = z+3.94
+            if !ridge_band(rows,eye,z,end) { continue }
+            let at = plane*32+j
+            let top = std.num.min(sections[at]&255,sections[at+1]&255).to_f64()*0.1-0.05
+            if top<0.5 { continue }
+            // Bound every ray's Z coordinate at X=4 (1 m from the eye).
+            let z0 = eye+(z-eye)/distance-0.03
+            let z1 = eye+(end-eye)/distance+0.03
+            if !(z0> -32.0 && z1<32.0) { continue }
+            let upper = 0u16
+            for k in ((z0+32.0)*0.5).to_u64()..(((z1+32.0)*0.5).to_u64()+1) {
+                upper = std.num.max(upper,sections[34*32+k]>>8)
+            }
+            let base = std.f64.max(-2.0,1.9+(0.05+upper.to_f64()*0.1-1.9)*distance)
+            if base>=top { continue }
+            hiz.cover(mut h,[[x,base,z],[x,base,end],[x,top,end],[x,top,z]])
+        }
+    }
+}
+
+priv fn ridge_query(h:hiz.Pyramid,ids:[i32],bounds:[f64]) -> RidgeResult {
+    let result = RidgeResult {}
+    for i in 0u64..ids.len() {
+        let id = ids[i]
+        let half = if id<8 { 16.0 } else if id<40 { 8.0 } else { 4.0 }
+        let at = id.to_u64()*4
+        let x = bounds[at]
+        let z = bounds[at+2]
+        // Keep every occluder, even those hidden by a closer panel.
+        if x-half<16.0 { continue }
+        result.tests+=1
+        let lo = [x-half,0.0,z-half]
+        let hi = [x+half,bounds[at+1]*2.0,z+half]
+        if hiz.hidden(h,lo,hi) { result.mask[i] = 1 }
+    }
+    result
+}
+
+priv fn ridge_pass(mut state: Visibility, ids: [i32], bounds: [f64], camera: [f64],
+                   frame: i32, revision: i32, trace: bool) -> RidgeResult needs { Host } {
+    let start = if trace { Host.now() } else { 0.0 }
+    let result = RidgeResult { reason:3 }
+    let split = start
+    let bytes = 0i32
+    let vp:[f64;16] = [0.0;16]
+    let rows = ridge_rows(ids)
+    // The high and map cameras never use low-view depth. Every frame,
+    // camera cut and page change starts with an empty hierarchy.
+    if rows!=0 && bounds.len()==672 && plan(camera,bounds[..0],mut vp)==16 &&
+       camera[0]==3.0 && camera[1]==1.9 && camera[8]==0.2 && camera[9]==400.0 &&
+       camera[6]==0.43 && camera[7]>=0.01 && camera[7]<=4.0 && camera[3]==22.0 {
+        let matrix:[f32;16] = [0.0;16]
+        for i in 0u64..16 { matrix[i] = vp[i].to_f32() }
+        let h = hiz.start(matrix,161,91)
+        ridge_panels(mut h,rows,camera[2])
+        hiz.build(mut h)
+        bytes = hiz.bytes(h)
+        if trace { split = Host.now() }
+        result = ridge_query(h,ids,bounds)
+    }
+    if trace {
+        let build = us(split-start)
+        let query = us(Host.now()-split)
+        let culled = 0i32
+        let saved = 0i32
+        for i in 0u64..ids.len() {
+            if result.mask[i]==0 { continue }
+            culled += 1
+            saved += if ids[i]<8 { 704 } else if ids[i]<40 { 576 } else { 512 }
+        }
+        let row = "{\"type\":\"hiz\",\"mode\":\"ridge\",\"candidates\":${ids.len()},\"culled\":$culled,\"saved\":$saved,\"bytes\":$bytes,\"build_us\":$build,\"query_us\":$query}"
+        Host.trace(row)
+    }
+    result
+}
+
+test "gaps, invalid IDs and missing neighbours break the resident terrain proof" {
+    assert ridge_rows([112,113,128,129])==48
+    assert ridge_rows([112,129])==0
+    assert ridge_rows([112,113,168])==0
+    assert ridge_rows([28])==48
+    assert ridge_rows([28,36])==240
+    assert ridge_band(48,5.0,3.0,8.5)
+    assert !ridge_band(16,5.0,3.0,8.5)
+    assert !ridge_band(16,11.0,3.0,6.0)
+}
+
+test "ridge depth never survives a cut, missing band or airborne camera" {
+    provide { Host } {
+        let geometry = AtlasGeometry {}
+        let ready: [u8;171] = [1;171]
+        let bytes = 0i32
+        let state = Visibility {}
+        let scene = Scene { z:-0.34 }
+        let camera = atlas_camera(scene,0,16.0/9.0)
+        let cut = atlas_cut(mut geometry,camera,360,ready,mut bytes)
+        assert cut.valid && cut.ids.len()<=32
+        let first = ridge_pass(mut state,cut.ids,geometry.bounds,camera,1,1,false)
+        let hidden = Vec.with_capacity<i32>(32)
+        for i in 0u64..cut.ids.len() {
+            if first.mask[i]!=0 { hidden.push(cut.ids[i]) }
+        }
+        assert !hidden.is_empty() && hidden.len()<cut.ids.len()
+        let clear: [u8;32] = [0;32]
+        // Reuse the same revision and candidates with all blockers gone.
+        assert ridge_pass(mut state,hidden,geometry.bounds,camera,2,1,false).mask==clear
+        for view in 1i32..3 {
+            let high = atlas_camera(scene,view,16.0/9.0)
+            assert ridge_pass(mut state,cut.ids,geometry.bounds,high,3,2,false).mask==clear
+        }
+        assert ridge_pass(mut state,cut.ids,geometry.bounds,camera,4,3,false).mask==first.mask
+    }
+}

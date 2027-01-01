@@ -62,7 +62,7 @@ def manifest(folder):
 
 
 def create(samples, name, title, model=None, starter=None, paged=False, lathe=None, clip=None, seed=None):
-    if name in blood.ATLAS or name in ("probe-adaptive", "frontier-adaptive"):
+    if blood.sample_name(name) != name or name in blood.ATLAS:
         raise ValueError(f"Reserved build name: {name}")
     if paged and not model:
         raise ValueError("--paged needs --model")
@@ -141,7 +141,7 @@ def main(argv):
     effects.add_argument("--ready", action="store_true", help="show only callable Blood implementations")
     new = commands.add_parser("new", help="create a project from a starter client, GLB or OBJ")
     source = new.add_mutually_exclusive_group()
-    source.add_argument("--template", choices=("arcana", "relay", "spectrum", "kinetic", "silk", "crowd", "lantern", "frontier"), help="starter client (default: relay)")
+    source.add_argument("--template", choices=("arcana", "relay", "spectrum", "kinetic", "silk", "crowd", "lantern", "frontier", "patrol"), help="starter client (default: relay)")
     source.add_argument("--lathe", type=Path, help="copy an embedded Bloodlathe GLB into a Shoal game")
     new.add_argument("--clip", help="animation to package (default: first)")
     source.add_argument("--model", type=Path, help="copy an OBJ and start a Prism viewer project")

@@ -151,3 +151,8 @@ test "a hidden parent yields both read lanes to visible groups without dropping 
         assert state.deferred == 0 && clusterpages.request(mut pool,0) == 23
     }
 }
+
+priv fn ridge_pass(mut state: Visibility, ids: [i32], bounds: [f64], camera: [f64],
+                   frame: i32, revision: i32, trace: bool) -> RidgeResult needs { Host } {
+    ridge_mask(mut state,ids,bounds,camera,frame,revision)
+}

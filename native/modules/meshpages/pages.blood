@@ -132,7 +132,8 @@ pub fn draw_pages(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
     let stop = plan(camera,bounds[0..4*n],mut out[0..16+n]).to_u64()
     if stop < 16 { return false }
     let p: [f32;20] = [0.0;20]
-    let occ = eye_planes(wall,camera,out,mut p)
+    let front = eye_planes(wall,camera,out,mut p)
+    let analytic = front && !PAGE_EXPERIMENT
     let q = Requests {}
     let focal = height.to_f64()/(2.0*camera[6])
     for j in 16u64..stop {
@@ -173,15 +174,22 @@ pub fn draw_pages(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
         c.synced = true
     }
     if gpu {
-        if Host.gpu_draw(first,model,if occ { 2 } else { 0 },p) != 1 { return false }
+        if Host.gpu_draw(first,model,if analytic { 2 } else { 0 },p) != 1 { return false }
         if profile == 0 { return true }
+    }
+    // Visibility cannot change prefetch priorities, cache residency or
+    // per-cluster LOD. Compare against exactly the same active page cut.
+    let rejected: [u8;128] = [0;128]
+    let usable = front && !gpu && height>=48 && camera[7]*height.to_f64()>=48.0
+    if PAGE_EXPERIMENT {
+        rejected = page_hiz(wall,usable,out[..stop],model,c.active,coarse,full,profile)
     }
     let ids: [i32;128] = [0;128]
     let sizes: [i32;128] = [0;128]
     let count = 0u64
     for j in 16u64..stop {
         let i = out[j].to_u64()
-        if occ && covered(p,bounds[4*i..4*i+4]) { continue }
+        if rejected[i]!=0 || (analytic && covered(p,bounds[4*i..4*i+4])) { continue }
         let slot = page_slot(c.active,i.to_i32()+1)
         if slot < 0 {
             ids[count] = first+i.to_i32()
@@ -194,6 +202,7 @@ pub fn draw_pages(mut c: MeshCache, first: i32, camera: [f64], model: [f32;16],
     }
     if !gpu && count > 0 && Host.draw_group(ids[0..count],model) != 1 { return false }
     if profile != 0 {
+        let occ = analytic || (usable && PAGE_HIZ)
         let row = "{\"type\":\"pages\",\"cover\":$occ,\"frustum\":${stop-16},\"attempts\":${transfers.attempts},\"loaded\":${transfers.loaded},\"evicted\":${transfers.evicted},\"cut\":["
         for i in 0u64..n {
             if i != 0 { row.push(",") }

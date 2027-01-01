@@ -6,7 +6,7 @@ Pan with **WASD** or the arrow keys. Press **C** for close, map and survey views
 
 ## Ridge Pass
 
-Launch `atlas-ridge.html` or the executable in `atlas-ridge/` with both packs beside it. In the low view W/S moves along the shore and A/D turns the camera. Press C to rise above the ridge, switch to a map and return to water level. The ordinary `atlas` build keeps its survey views. Ridge Pass enables adaptive culling. Two test-only builds follow exactly the same cameras. Use `atlas-ridge-full` for the previous always-on filter and `atlas-ridge-control` for frustum selection alone.
+Launch `atlas-ridge.html` or the executable in `atlas-ridge/` with both packs beside it. In the low view W/S moves along the shore and A/D turns the camera. Press C to rise above the ridge, switch to a map and return to water level. The ordinary `atlas` build keeps its survey views. Ridge Pass enables adaptive culling. Three additional builds follow exactly the same cameras. Use [atlas-ridge-hiz](RIDGE-HIZ.md) for hierarchical depth. Use `atlas-ridge-full` for the previous always-on filter and `atlas-ridge-control` for frustum selection alone.
 
 ### What gets removed
 
@@ -47,7 +47,7 @@ python3 tools/modules.py call adaptive '{"patch":2,"step_z":0.25}'
 
 ```sh
 python3 tools/qa-blood-occlusion.py
-for game in atlas-ridge-control atlas-ridge-full atlas-ridge; do
+for game in atlas-ridge-control atlas-ridge-full atlas-ridge atlas-ridge-hiz; do
   python3 tools/blood.py test "$game"
   python3 tools/blood.py build "$game" both
   dist-native/"$game"/Roina --self-test

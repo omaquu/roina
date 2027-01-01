@@ -112,6 +112,23 @@ pub fn fragment_shader() -> str { "" }
             self.assertEqual("horizon.blood" in sources, enabled)
             self.assertEqual("occlusion" in config["modules"], enabled)
 
+    def test_depth_and_routes_are_opt_in(self):
+        for name in ("patrol", "patrol-control", "quarry-hiz", "quarry-hiz-control", "atlas-ridge-hiz",
+                     "quarry", "prism", "atlas-ridge", "atlas-ridge-control", "frontier"):
+            with self.subTest(name=name):
+                config, files = blood.source_set(name)
+                enabled = name.startswith("patrol") or "hiz" in name
+                self.assertEqual(enabled, "hiz" in config["modules"])
+                self.assertEqual(enabled, "pyramid.blood" in {f.name for f in files})
+                self.assertEqual(name.startswith("patrol"), "routes" in config["modules"])
+                self.assertTrue(all(f.exists() for f in files))
+                if "meshpages" in config["modules"]:
+                    hook = "active.blood" if enabled else "control.blood"
+                    self.assertIn(blood.SRC / "modules/meshpages/hiz" / hook, files)
+                if name == "atlas-ridge-hiz":
+                    self.assertNotIn("occlusion", config["modules"])
+                    self.assertIn(blood.SRC / "samples/atlas/views/hiz.blood", files)
+
     def test_pure_pool_does_not_require_atlas(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

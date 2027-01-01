@@ -1,4 +1,4 @@
-"""Compare frustum-only, always-on and adaptive Ridge Pass on the same route."""
+"""Compare frustum-only, always-on, adaptive and Hi-Z Ridge Pass on the same route."""
 import hashlib
 import json
 from pathlib import Path
@@ -9,8 +9,8 @@ import tempfile
 import blood
 
 GAME = blood.ROOT / "dist-native/atlas-ridge"
-OFF, FULL, ADAPTIVE = range(3)
-SUFFIX = ("-control", "-full", "")
+OFF, FULL, ADAPTIVE, HIZ = range(4)
+SUFFIX = ("-control", "-full", "", "-hiz")
 BUILDS = [GAME.with_name(GAME.name + suffix) for suffix in SUFFIX]
 OUTPUT = blood.ROOT / "checks/profiles"
 TRIANGLES = [704] * 8 + [576] * 32 + [512] * 128
@@ -55,6 +55,10 @@ def check_policy(c, g, mode):
         assert c["reason"] == 3 and c["deferred"] == 0
     elif mode == FULL:
         assert c["reason"] == 0 and c["tests"] == c["before"] and c["deferred"] == 0
+    elif mode == HIZ:
+        assert c["reason"] in (0, 3)
+        if c["frame"] >= HIGH_FRAME:
+            assert c["reason"] == 3 and c["tests"] == 0
     elif c["frame"] >= HIGH_FRAME:
         assert c["reason"] == 1, "Expected immediate height bypass"
     else:
@@ -107,6 +111,16 @@ def benchmark(exe, mode, missing=False):
             assert not hidden, "Occlusion leaked into the high camera"
             revealed.update(hidden_cells & covered)
 
+    if mode == HIZ:
+        samples = [r for r in rows if r["type"] == "hiz"]
+        assert len(samples) == 96
+        for c, sample in zip(culls, samples, strict=True):
+            assert sample["mode"] == "ridge"
+            assert sample["bytes"] == (78660 if c["reason"] == 0 else 0)
+            assert sample["culled"] == c["culled"] and sample["candidates"] == c["before"]
+            assert sample["saved"] == c["triangles_before"] - c["triangles_after"]
+            assert min(sample["build_us"], sample["query_us"]) >= 0
+        print(name, "Build/query us", sum(s["build_us"] for s in samples), sum(s["query_us"] for s in samples))
     assert any(p["feedback"] and p["visible"] for p in pages)
     if missing:
         assert any(g["errors"] for g in geometry)
@@ -132,12 +146,12 @@ def compare(executables, missing=False):
     # The ideal pre-cull selection is independent of disk timing. When the
     # fine pack is absent the actual selection is deterministic too.
     baseline, control = runs[OFF]
-    assert baseline == runs[FULL][0] == runs[ADAPTIVE][0]
+    assert baseline == runs[FULL][0] == runs[ADAPTIVE][0] == runs[HIZ][0]
     full, adaptive = runs[FULL][1], runs[ADAPTIVE][1]
     assert 0 < sum(c["tests"] for c in adaptive) < sum(c["tests"] for c in full)
-    for off, old, new in zip(control, full, adaptive, strict=True):
+    for off, old, new, depth in zip(control, full, adaptive, runs[HIZ][1], strict=True):
         if missing:
-            assert off["ids"] == old["ids"] == new["ids"]
+            assert off["ids"] == old["ids"] == new["ids"] == depth["ids"]
         if old["ids"] == new["ids"]:
             # A bypass may keep extra terrain. A cache hit must never
             # remove a patch that the full proof would keep.
@@ -161,7 +175,7 @@ if __name__ == "__main__":
     baseline = compare(executables)
     with tempfile.TemporaryDirectory() as work:
         shutil.copyfile(GAME / "atlas.rsvt", Path(work) / "atlas.rsvt")
-        # All three executables see identical textures but no atlas.rgeo.
+        # All four executables see identical textures but no atlas.rgeo.
         isolated = [shutil.copy2(exe, Path(work) / exe.parent.name) for exe in executables]
         absent = compare(isolated, missing=True)
         assert baseline == absent

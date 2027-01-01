@@ -21,6 +21,6 @@ priv fn atlas_order(mut state: Visibility, camera: [f64], frame: i32, revision: 
                     mut groups: Vec<i32>) -> () {}
 
 priv fn atlas_filter(mut state: Visibility, ids: [i32], triangles: i32, bounds: [f64],
-                     camera: [f64], frame: i32, revision: i32, trace: bool) -> [u8;32] needs { Host } {
+                     camera: [f64], frame: i32, revision: i32, trace: bool, height:i32) -> [u8;32] needs { Host } {
     [0;32]
 }

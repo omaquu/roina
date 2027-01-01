@@ -10,7 +10,7 @@ pub struct Visibility { deferred: i32 = 0 }
 priv fn atlas_order(mut state: Visibility, camera: [f64], frame: i32, revision: i32,
                     mut groups: Vec<i32>) -> () {}
 
-priv fn ridge_mask(mut state: Visibility, ids: [i32], bounds: [f64], camera: [f64],
-                   frame: i32, revision: i32) -> RidgeResult {
+priv fn ridge_pass(mut state: Visibility, ids: [i32], bounds: [f64], camera: [f64],
+                   frame: i32, revision: i32, trace: bool) -> RidgeResult needs { Host } {
     RidgeResult { reason:3 }
 }

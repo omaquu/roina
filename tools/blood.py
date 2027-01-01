@@ -18,8 +18,8 @@ SRC = ROOT / "native"
 HOST = SRC / "platform"
 NOTICE = ROOT / "engine/voxel/LICENSE-Blood"
 VERSION = "0.0.28"
-# 0 = frustum only, 1 = every patch, 2 = adaptive
-RIDGE = {"atlas-ridge-control": 0, "atlas-ridge-full": 1, "atlas-ridge": 2}
+# 0 = frustum only, 1 = every patch, 2 = adaptive, 3 = opaque strips with Hi-Z
+RIDGE = {"atlas-ridge-control": 0, "atlas-ridge-full": 1, "atlas-ridge": 2, "atlas-ridge-hiz": 3}
 ATLAS = ("atlas", "atlas-static", "atlas-reference", *RIDGE)
 PORTABLE = {"voxel": "faces", "pacing": "pacing", "sight": "sight", "descent": "descent",
             "sand": "sand", "anime": "anime"}
@@ -34,7 +34,14 @@ def pinned(module):
     return path
 
 
+QUARRY_HIZ = ("quarry-hiz", "quarry-hiz-control")
+
+
 def sample_name(name):
+    if name in QUARRY_HIZ:
+        return "quarry"
+    if name == "patrol-control":
+        return "patrol"
     if name in ("probe-adaptive", "frontier-adaptive"):
         return name.removesuffix("-adaptive")
     return "atlas" if name in ATLAS else name
@@ -45,11 +52,13 @@ def source_set(name):
         raise SystemExit("Invalid sample name")
     sample = SRC / "samples" / sample_name(name)
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
+    if name in QUARRY_HIZ or name == "atlas-ridge-hiz":
+        config["modules"].append("hiz")
     if name in RIDGE:
         if not {"clusterlod", "clusterpages", "vtlive"} <= set(config["modules"]):
             raise SystemExit("The ridge comparison needs the streamed Atlas hierarchy")
         config["title"] = "Atlas · Ridge Pass"
-        if RIDGE[name] and "occlusion" not in config["modules"]:
+        if RIDGE[name] in (1, 2) and "occlusion" not in config["modules"]:
             config["modules"].append("occlusion")
     if name == "atlas-reference":
         config["modules"] = [m for m in config["modules"] if m != "clusterlod"]
@@ -83,12 +92,16 @@ def source_set(name):
         views = sample / "views"
         files.append(views / ("ridge.blood" if name in RIDGE else "survey.blood"))
         if name in RIDGE:
-            files.append(views / ("active.blood" if RIDGE[name] else "control.blood"))
+            files.append(views / ("hiz.blood" if RIDGE[name] == 3 else
+                                  "active.blood" if RIDGE[name] else "control.blood"))
         variant = "reference"
         if "clusterlod" in config["modules"]:
             files.append(sample / "geometry/detail.blood")
             variant = "paged" if "clusterpages" in config["modules"] else "fixed"
         files.append(sample / "geometry" / (variant + ".blood"))
+    if "meshpages" in config["modules"]:
+        hook = "active.blood" if "hiz" in config["modules"] else "control.blood"
+        files.append(SRC / "modules/meshpages/hiz" / hook)
     return config, files
 
 
@@ -162,6 +175,11 @@ def stage(folder, name, target):
     config, files = source_set(name)
     try:
         model = model_options(config)
+        if "hiz" in config["modules"]:
+            (folder / "depth-config.blood").write_text(
+                "namespace roina\n"
+                f"priv const QUARRY_HIZ: bool = {str(name != 'quarry-hiz-control').lower()}\n"
+                f"priv const PATROL_HIZ: bool = {str(name != 'patrol-control').lower()}\n", encoding="utf-8")
         if "world_seed" in config:
             budget = 600 if name == "frontier-adaptive" else 0
             (folder / "world-config.blood").write_text(
@@ -179,7 +197,7 @@ def stage(folder, name, target):
                 files.extend(sorted((SRC / "modules/meshasset/gpu").glob("*.blood")))
             files.extend(sorted((SRC / "modules/meshasset" / backend).glob("*.blood")))
             filename, limit = model
-            data = model_bytes(SRC / "samples" / name / filename)
+            data = model_bytes(SRC / "samples" / sample_name(name) / filename)
             cooked = cook_model(data, limit)
             if "meshpages" in config["modules"]:
                 files.append(SRC / "modules/meshpages" / backend / "payload.blood")

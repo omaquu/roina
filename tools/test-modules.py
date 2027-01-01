@@ -46,6 +46,7 @@ class HeadlessModules(unittest.TestCase):
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
+                             ("routes", "routes"), ("hiz", "pyramid"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("clusterlod", "cut"),
@@ -153,6 +154,16 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("bloodlathe", time=1.5, yaw=-1.57079632679),
                          dict(row=24, column=4, phase=.5))
         self.assertEqual(self.invoke("bloodlathe", time=1, loops=0)["column"], 7)
+
+    def test_route_and_depth_are_independent(self):
+        self.assertEqual(self.invoke("routes"), dict(x_mm=0, z_mm=-2000, goal=1, arrived=0))
+        self.assertEqual(self.invoke("routes", tick=80), dict(x_mm=5000, z_mm=-2000, goal=1, arrived=1))
+        self.assertEqual(self.invoke("routes", tick=130, back=80, dwell=10)["x_mm"], 0)
+        self.assertEqual(self.invoke("hiz")["hidden"], 1)
+        self.assertEqual(self.invoke("hiz", gap=0.00001)["hidden"], 0)
+        self.assertEqual(self.invoke("hiz", z=0.4)["hidden"], 0)
+        with self.assertRaises(ValueError):
+            modules.arguments("routes", {"duration": 0})
 
     def test_population_edits_survive_reuse(self):
         hit = self.invoke("population")

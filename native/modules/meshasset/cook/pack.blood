@@ -48,7 +48,7 @@ pub fn cook(data: [f32], limit: i32) -> str {
     let p = partition(data,limit)
     if p.ends.is_empty() { return "" }
     let extent: Vec<f64> = []
-    enclose(data,p.order,mut extent)
+    let _ = enclose(data,p.order,mut extent)
     // Prism fits to a unit sphere using an f32 model matrix. Reject
     // extreme offsets before normalization can lose the local geometry.
     for i in 0u64..3 {
@@ -72,6 +72,14 @@ pub fn cook(data: [f32], limit: i32) -> str {
     source.push(std.enc.base64_str(bank.indices,.Standard))
     source.push("\" }\n")
     append_lod(mut source,bank,p.ends)
+    // The coarse cut only collapses edges to original corners of this
+    // leaf, so the exact full-detail box encloses both index streams.
+    source.push("priv fn cluster_boxes() -> [f64;${n*6}] { [\n")
+    for i in 0u64..n {
+        constants(mut source,p.boxes.view_of()[6*i..6*i+6])
+        source.push("\n")
+    }
+    source.push("] }\n")
     source
 }
 

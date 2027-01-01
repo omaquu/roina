@@ -1,0 +1,88 @@
+namespace roina
+
+// One marked courier and six circulating groups. Every position belongs to
+// the simulator. The renderer never advances a waypoint or rewinds a route.
+@repr(C)
+pub struct Scene {
+    tick:u64 = 0
+    player_x:i32 = 0
+    player_z:i32 = 3100
+    x_mm:[i32;97] = [0;97]
+    z_mm:[i32;97] = [0;97]
+    arrived:i32 = 0
+    goal:i32 = 0
+    ready:i32 = 0
+    hud_key:i32 = -1
+    width:i32 = 0
+    height:i32 = 0
+}
+
+priv fn couriers(mut s:Scene) {
+    let gold = routes.follow([[-5000i32,-2000,80],[5000,-2000,0]],s.tick,false)
+    s.x_mm[0] = gold.x_mm
+    s.z_mm[0] = gold.z_mm
+    s.arrived = if gold.arrived { 1 } else { 0 }
+    s.goal = gold.goal
+    for lane in 0u64..6 {
+        let z = [-3100i32,-6100,-8100,-11100,-13100,-15100][lane]
+        let t = 640+lane.to_i32()*64
+        let path = [[-12800i32,z,t],[12800,z,24],[12800,z-900,t],[-12800,z-900,24]]
+        let period = 2*t.to_u64()+48
+        for member in 0u64..16 {
+            let at = s.tick%period+member*(period/16)+lane*83
+            let p = routes.follow(path,at,true)
+            let i = 1+lane*16+member
+            s.x_mm[i] = p.x_mm
+            s.z_mm[i] = p.z_mm
+        }
+    }
+    s.ready = 1
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    s.tick = s.tick.wrapping_add(1)
+    let dx = keys[6]-keys[5]
+    let dz = keys[4]-keys[3]
+    let step = if dx*dz==0 { 90i32 } else { 64i32 }
+    s.player_x = std.num.clamp(s.player_x+dx*step,-11500,11500)
+    s.player_z = std.num.clamp(s.player_z+dz*step,1200,6500)
+    couriers(mut s)
+}
+
+priv fn route_digest(s:Scene) -> u32 {
+    let hash = 2166136261u32
+    for i in 0u64..97 {
+        hash = (hash ^ (s.x_mm[i]+13000).to_u32()).wrapping_mul(16777619)
+        hash = (hash ^ (s.z_mm[i]+17000).to_u32()).wrapping_mul(16777619)
+    }
+    hash
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    route_digest(s).to_f64()*2.0+s.arrived.to_f64()
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    for _ in 0..40 { game_tick(mut s,keys) }
+    if s.x_mm[0]!=0 || s.goal!=1 || s.arrived!=0 { return false }
+    let half = route_digest(s)
+    for _ in 0..50 { game_tick(mut s,keys) }
+    s.x_mm[0]==5000 && s.z_mm[0]== -2000 && s.arrived==1 && route_digest(s)!=half
+}
+
+test "all couriers advance for 90 ticks without a camera or a single draw" {
+    assert game_test()
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    for i in 1i32..91 {
+        keys[10] = i%3
+        game_tick(mut s,keys)
+        assert s.x_mm[0]==std.num.min(5000,-5000+125*i)
+        assert (s.arrived!=0)==(i>=80)
+    }
+    let late = Scene {tick:90}
+    couriers(mut late)
+    assert late.x_mm==s.x_mm && late.z_mm==s.z_mm
+}
