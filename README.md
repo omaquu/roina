@@ -2,6 +2,8 @@
 
 **[Yieldway · Night Exchange](docs/AVOIDANCE.md)** · Run `./roina new mysquare --template yieldway` to combine A* with local crowd avoidance. Call `avoidance` for head-on traffic, crossing paths or separate floors. Check every swept pair on both targets.
 
+**[Frontier · Outposts](docs/PARTITION.md)** · Run `./roina build frontier-partition both` to test simulation cells independently from streamed terrain. Use the `partition` agent call to inspect an out-and-back trip. Compare both recordings with Frontier and Frontier Adaptive.
+
 **[Terrace · Sky Gardens](docs/WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer.
 
 **[Crossing · River Post](docs/NAVIGATION.md)** · Create a delivery route with `./roina new myport --template crossing`. Close a bridge to reroute the courier using NavMesh and A*. Compare [simulation LOD](docs/SIMLOD.md) with `crossing-full`.

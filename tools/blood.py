@@ -44,6 +44,8 @@ def sample_name(name):
         return "crossing"
     if name == "patrol-control":
         return "patrol"
+    if name == "frontier-partition":
+        return "frontier"
     if name in ("probe-adaptive", "frontier-adaptive"):
         return name.removesuffix("-adaptive")
     return "atlas" if name in ATLAS else name
@@ -54,6 +56,9 @@ def source_set(name):
         raise SystemExit("Invalid sample name")
     sample = SRC / "samples" / sample_name(name)
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
+    if name == "frontier-partition":
+        config["title"] = "Frontier · Outposts"
+        config["modules"].append("partition")
     if name in QUARRY_HIZ or name == "atlas-ridge-hiz":
         config["modules"].append("hiz")
     if name in RIDGE:
@@ -89,6 +94,9 @@ def source_set(name):
     if "pbr" in config["modules"] and "lighting" not in config["modules"]:
         files.append(SRC / "modules/pbr/default/palette.blood")
     files.extend(sorted(sample.glob("*.blood")))
+    if config.get("frontier_outposts"):
+        hook = "outposts_active.blood" if "partition" in config["modules"] else "outposts_control.blood"
+        files.append(SRC / "samples/frontier/outposts" / hook)
     if sample.name == "probe":
         policy = "adaptive.blood" if name == "probe-adaptive" else "fixed.blood"
         files.append(sample / "policy" / policy)
@@ -118,6 +126,8 @@ def model_options(config):
         if "walkmesh" not in selected or not isinstance(level, str) or not re.fullmatch(
                 r"[a-zA-Z0-9_-]+\.obj", level, re.ASCII | re.I):
             raise ValueError("walk_model needs walkmesh and an OBJ filename in the game folder")
+    if "partition" in selected and "world" not in selected:
+        raise ValueError("partition needs world")
     if "population" in selected and not {"spatial", "world"} <= selected:
         raise ValueError("population needs spatial and world")
     if "region" in selected and not {"world", "streaming", "jobs"} <= selected:

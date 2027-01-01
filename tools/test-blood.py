@@ -12,13 +12,14 @@ import blood
 
 class Packages(unittest.TestCase):
     def test_frontier_policy_and_module_isolation(self):
-        for name, budget in (("frontier", 0), ("frontier-adaptive", 600), ("probe", None)):
+        for name, budget in (("frontier", 0), ("frontier-adaptive", 600), ("frontier-partition", 0), ("probe", None)):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
                 folder = Path(tmp)
                 blood.stage(folder, name, "html")
                 config = folder / "world-config.blood"
                 for source in (config, folder / "field.blood", folder / "region.blood"):
                     self.assertEqual(source.is_file(), budget is not None)
+                self.assertEqual((folder / "cells.blood").is_file(), name == "frontier-partition")
                 if budget is not None:
                     text = config.read_text()
                     self.assertIn("WORLD_SEED: u64 = 731u64", text)
