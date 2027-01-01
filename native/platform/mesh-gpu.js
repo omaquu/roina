@@ -9,6 +9,7 @@ imports.roina_gpu_shaders = (v, nv, c, nc) => {
 imports.roina_gpu_enabled = () => Number(!!gpu);
 imports.roina_gpu_bank = (...args) => gpu?.bank(...args) ?? 0;
 imports.roina_detail_records = (...args) => gpu?.records(...args) ?? 0;
+imports.roina_gpu_pyramid = (...args) => gpu?.pyramid(...args) ?? 0;
 imports.roina_gpu_draw = (...args) => gpu?.indirect(...args) ?? 0;
 
 // Wasm links imports before async device preparation. Preserve the existing
@@ -61,7 +62,7 @@ prepareGPU = async (exports) => {
     const format = navigator.gpu.getPreferredCanvasFormat();
     const render = device.createShaderModule({ code: renderSource });
     const compute = device.createShaderModule({ code: computeSource });
-    const [pipeline, select, gather] = await Promise.all([
+    const [pipeline, select, gather, reduce] = await Promise.all([
       device.createRenderPipelineAsync({
         layout: "auto",
         vertex: {
@@ -85,7 +86,7 @@ prepareGPU = async (exports) => {
           depthCompare: "less-equal",
         },
       }),
-      ...["selectClusters", "gather"].map((entryPoint) =>
+      ...["selectClusters", "gather", "buildDepth"].map((entryPoint) =>
         device.createComputePipelineAsync({
           layout: "auto",
           compute: { module: compute, entryPoint },
@@ -99,7 +100,7 @@ prepareGPU = async (exports) => {
     context = canvas.getContext("webgpu");
     if (!context) throw Error("WebGPU canvas unavailable");
     context.configure({ device, format, alphaMode: "opaque" });
-    gpu = meshDevice(device, context, pipeline, select, gather);
+    gpu = meshDevice(device, context, pipeline, select, gather, reduce);
     document.body.dataset.renderer = "webgpu";
     for (const a of tools.querySelectorAll("a:not(#renderer)")) {
       const url = new URL(a.href);
@@ -114,7 +115,7 @@ prepareGPU = async (exports) => {
   }
 };
 
-function meshDevice(device, context, pipeline, select, gather) {
+function meshDevice(device, context, pipeline, select, gather, reduce) {
   const U = GPUBufferUsage;
   const buffer = (size, usage, label) =>
     device.createBuffer({ size, usage, label });
@@ -124,7 +125,7 @@ function meshDevice(device, context, pipeline, select, gather) {
   const slotCount = 512;
   const transforms = uniform(slotCount * 256);
   const slots = [];
-  const bypass = [0, 1, 2].map((n) => new Uint32Array([n]));
+  const bypass = [0, 1, 2, 3].map((n) => new Uint32Array([n]));
   // A HUD update or mesh release may follow a reference to the old
   // buffer in this frame. Retire only after command submission.
   const retired = [];
@@ -267,6 +268,30 @@ function meshDevice(device, context, pipeline, select, gather) {
         new Uint32Array(data),
       );
     },
+    pyramid(ptr, n, plan, levels) {
+      if (
+        !asset?.reserve ||
+        asset.widths ||
+        asset.locked ||
+        n !== 6 * asset.count ||
+        levels !== 9
+      )
+        return 0;
+      const widths = new Int32Array(memory.buffer, plan >>> 0, levels).slice();
+      if (widths.some((w, i) => w !== (i ? Math.ceil(widths[i - 1] / 2) : 161)))
+        return 0;
+      asset.widths = widths;
+      asset.hiz = buffer(
+        4 * (19665 + n),
+        U.STORAGE | U.COPY_DST,
+        "hierarchical depth",
+      );
+      return update(
+        asset.hiz,
+        4 * 19665,
+        new Float32Array(memory.buffer, ptr >>> 0, n),
+      );
+    },
     records(ptr, n) {
       if (!asset?.reserve || n !== 8 * asset.count || asset.locked) return 0;
       const data = new Uint32Array(memory.buffer, ptr >>> 0, n);
@@ -391,7 +416,8 @@ function meshDevice(device, context, pipeline, select, gather) {
     indirect(first, ptr, n, all, planes, count) {
       if (!asset || asset.first !== first) return 0;
       const slot = transformSlot(ptr, n);
-      if (all === 2) {
+      if (!bypass[all] || (all === 3 && !asset.widths)) return 0;
+      if (all >= 2) {
         if (count !== 20) return 0;
         device.queue.writeBuffer(
           transforms,
@@ -401,14 +427,27 @@ function meshDevice(device, context, pipeline, select, gather) {
       }
       asset.locked = true;
       device.queue.writeBuffer(transforms, slot.offset + 64, bypass[all]);
+      // Non-depth builds bind one unused word to the common selector.
+      asset.hiz ??= buffer(4, U.STORAGE);
       slot.select ??= bind(select, [
         [0, frameData],
         [1, transforms, slot.offset, 160],
         [2, asset.clusters],
         [3, asset.args],
+        [6, asset.hiz],
       ]);
       endPass();
       const compute = encoder.beginComputePass();
+      if (all === 3) {
+        slot.reduce ??= bind(reduce, [
+          [1, transforms, slot.offset, 160],
+          [6, asset.hiz],
+        ]);
+        compute.setPipeline(reduce);
+        compute.setBindGroup(0, slot.reduce);
+        // Dispatch boundaries order storage writes between adjacent levels.
+        for (const width of asset.widths) compute.dispatchWorkgroups(width);
+      }
       compute.setPipeline(select);
       compute.setBindGroup(0, slot.select);
       compute.dispatchWorkgroups(1);

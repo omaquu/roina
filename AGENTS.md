@@ -14,6 +14,8 @@ Use the [Bloodlathe agent workflow](docs/LATHE-AGENT.md) to create a model. [Sho
 
 Use [adaptive dispatch](docs/DISPATCH.md) to compare terrain jobs, [spatial queries](docs/SPATIAL.md) for nearby NPCs and [dynamic PBR lights](docs/LIGHTING.md) for direct light and shadows. Try `probe-adaptive`, `crowd` and `lantern` in the desktop and offline HTML packages. For headless requests use `dispatch`, `spatial` and `lighting` from the catalog. Keep rendering and grid writes on the owner thread. Run both input tapes before changing dispatch.
 
+When editing [GPU depth](docs/GPU-HIZ.md), run tools/qa-blood-gpu-hiz.py before tools/qa-blood-gpu-hiz.mjs. A profiled pages row is a CPU reference. Validate device-written indices independently.
+
 ## Finding reusable visual effects
 
 Run `./roina effects --ready` or `./roina effects <search words>` from the checkout. The index accepts Finnish and English terms. Use the returned **manifest** packages in game.json and **example** command for an agent call. The [effect guide](docs/EFFECTS.md) covers the 58 Spectrum slots, three Arcana shaders, scope and offline verification. Preserve the applicable [upstream notices](native/notices/) when distributing adaptations. Search for wobble to find both water fields, fireworks and snow. For rigid spheres and planes call [symplect](docs/SYMPLECT.md). For hair call [strands](docs/STRANDS.md). Test the two exported samples with node tools/qa-blood-dynamics.mjs after recording both native benchmarks. For GPU mesh changes compare CPU, native compute and WebGPU using the [same Prism replay](docs/WEBGPU.md).

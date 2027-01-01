@@ -41,6 +41,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 | [silk](STRANDS.md) · The Moon Weaver | Adjust wind W/S, orbit A/D and change hairstyle with C. |
 | [spectrum](EFFECTS.md) · Effect gallery | A/D selects one of 58 effects. Use W/S to try the nine water styles in slot 56. |
 | [arcana](EFFECTS.md) · The Meridian Key | C selects dissolve, rim or portal. W/S adjusts strength and A/D turns the sword. Search with `./roina effects --ready`. |
+| [quarry-hiz](GPU-HIZ.md) · Device depth | Try `?webgpu` or `ROINA_GPU=1`. Compare against `quarry-hiz-control` on the same device. |
 | [quarry](MESH-PAGES.md) · Azure reliquary | Orbit A/D and zoom W/S. C compares occlusion, reference rendering and an open view. Keep model.rgeo with the native executable. |
 | [prism](MESH-ASSETS.md) · Meridian | Orbit with A/D and zoom with W/S. C compares camera culling, full submission and an elevated view of an imported model. In HTML press Esc to try [WebGPU](WEBGPU.md). |
 | [frontier](FRONTIER.md) · Wisp Trail | Travel with WASD, collect wisps and press A+D to warp out and back. Compare `frontier-adaptive` with the fixed policy. |

@@ -1,0 +1,58 @@
+namespace hiz
+
+// The GPU evaluates four padded half spaces at cell centres. Normalize
+// their coefficients before conversion and shrink each edge to cover
+// f32 multiply-add, NDC centre and coefficient rounding. Depth grows
+// toward the far plane. Every uncertain projection declines the pass.
+pub fn device_quad(vp:[f32],polygon:[[f64;3]],mut packet:[f32]) -> bool {
+    if polygon.len()!=4 || packet.len()!=20 || vp.len()<16 { return false }
+    let matrix:[f64;16] = [0.0;16]
+    for i in 0u64..16 {
+        if !std.f32.is_finite(vp[i]) { return false }
+        matrix[i] = vp[i].to_f64()
+    }
+    let face = footprint(matrix,161,91,polygon)
+    if face.left>=face.right || face.bottom>=face.top || !(face.far<1.0) { return false }
+    for i in 0u64..4 {
+        let edge = face.edges[i]
+        let scale = std.f64.abs(edge[0])+std.f64.abs(edge[1])
+        if !(scale>0.0000000001) { return false }
+        packet[4*i] = (edge[0]/scale).to_f32()
+        packet[4*i+1] = (edge[1]/scale).to_f32()
+        packet[4*i+2] = (edge[2]/scale+0.000001).to_f32()
+        packet[4*i+3] = 0.0
+    }
+    packet[16] = (face.far+0.0000001).to_f32()
+    for i in 17u64..20 { packet[i] = 0.0 }
+    true
+}
+
+test "the device quad covers only CPU proven cells, including odd edges and oblique sides" {
+    let packet:[f32;20] = [0.0;20]
+    let quad = [[-0.8f64,-0.83,0.2],[0.65,-0.69,0.4],[0.92,0.72,0.4],[-0.34,0.82,0.2]]
+    for dx in [-0.75f64,-0.002,0.0,0.001,0.48] {
+        let shifted = quad
+        for i in 0u64..4 { shifted[i][0] += dx }
+        let h = start(EYE,161,91)
+        cover(mut h,shifted)
+        assert device_quad(EYE,shifted,mut packet)
+        let hits = 0i32
+        for i in 0u64..14651 {
+            let x = (2.0f32*(i%161).to_f32()+1.0)/161.0-1.0
+            let y = (2.0f32*(i/161).to_f32()+1.0)/91.0-1.0
+            let accepted = for k in 0u64..4 {
+                if packet[4*k]*x+packet[4*k+1]*y<=packet[4*k+2] { break false }
+            } else { true }
+            if accepted {
+                assert h.z[i]<=packet[16] && packet[16]<1.0
+                hits += 1
+            }
+        }
+        assert hits>100
+    }
+    assert !device_quad(EYE,quad[..3],mut packet)
+    assert !device_quad(EYE[..15],quad,mut packet)
+    let clipped = quad
+    clipped[1][2] = 0.0
+    assert !device_quad(EYE,clipped,mut packet)
+}

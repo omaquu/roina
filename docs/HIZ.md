@@ -8,7 +8,7 @@ Use [Patrol](PATROL.md) to see a courier reach its goal while it is offscreen. W
 | [Quarry](QUARRY-HIZ.md) | `quarry-hiz` | `quarry-hiz-control` | The physical shutter in front of streamed mesh clusters |
 | [Ridge Pass](RIDGE-HIZ.md) | `atlas-ridge-hiz` | `atlas-ridge-control` | Continuous resident terrain below the ridge line |
 
-All three run on desktop OpenGL and offline WebGL 2. Blood computes the hierarchy on the CPU. The normal `quarry` and `atlas-ridge` clients retain their original classifiers. The experimental Quarry variants use frustum selection when explicitly switched to indirect GPU rendering. GPU Hi-Z remains open.
+All three run on desktop OpenGL and offline WebGL 2. Blood computes the hierarchy on the CPU. The normal `quarry` and `atlas-ridge` clients retain their original classifiers. For [GPU Hi-Z and indirect drawing](GPU-HIZ.md) opt into GL 4.3 compute or WebGPU with `quarry-hiz`. Its paired control retains frustum selection.
 
 ## Use the module
 
