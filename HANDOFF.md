@@ -14,7 +14,7 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
-Blood 0.0.28 check, clean lint, 22 Shoal tests, six asset tests and three authoring adapter tests. Native Linux and offline Chromium matched on 96 frames each for the bundled Quaternius swim clip, an upstream walking fox and a stationary mannequin. All eight question schemas ran through the pinned upstream scripts.
+Blood 0.0.28 check, clean lint, 22 Shoal tests, six asset tests and three authoring adapter tests. Native Linux and offline Chromium matched on 96 frames each for the bundled Quaternius swim clip, an upstream walking fox and a stationary mannequin. All eight question schemas ran through the pinned upstream scripts. Keep the JSONL redirection inside the Xvfb command so SDL diagnostics stay on the CI log.
 
 ## Limitations
 

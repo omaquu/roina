@@ -137,7 +137,7 @@ jobs:
           xvfb-run -a sh -c 'dist-native/spectrum/Roina --benchmark > checks/spectrum.jsonl'
           xvfb-run -a sh -c 'dist-native/kinetic/Roina --benchmark > checks/kinetic.jsonl'
           xvfb-run -a sh -c 'dist-native/silk/Roina --benchmark > checks/silk.jsonl'
-          xvfb-run -a dist-native/shoal/Roina --benchmark > checks/shoal.jsonl
+          xvfb-run -a sh -c 'dist-native/shoal/Roina --benchmark > checks/shoal.jsonl'
           cmp native/notices/Bloodlathe.txt dist-native/shoal/LICENSE-Bloodlathe.txt
           cmp native/notices/symplect3d.txt dist-native/kinetic/LICENSE-symplect3d.txt
           cmp native/notices/wobble-fx.txt dist-native/spectrum/LICENSE-wobble-fx.txt
