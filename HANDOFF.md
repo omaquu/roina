@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**R-033 · 2027-01-01** · Continue [WebGPU mesh rendering](docs/WEBGPU.md) on `feature/r-033-blood-webgpu` until merged. [R-032](https://github.com/omaquu/roina/pull/19) is on develop at [16141f9](https://github.com/omaquu/roina/commit/16141f9397de0ef053ba55f245d2585b69884aa8). Keep Forge separate. No deployment.
+**R-034 · 2027-01-01** · Continue [Blood effects](docs/EFFECTS.md) on `feature/r-034-blood-effect-library` until merged. This work follows [R-033](https://github.com/omaquu/roina/pull/20) at edfe5a0. Keep Forge separate. No deployment.
 
 ## Next task: R-020 — size parallel jobs from measured cost
 
@@ -14,23 +14,36 @@ Resume the deferred R-013 experiment in Voxel Citadel. Measure how much work jus
 
 ## Verified
 
+Blood 0.0.28 check and lint passed with 19 Arcana tests. All 17 headless API tests passed including standalone calls, JSON bounds and Finnish lookup. The index covers 54 directories at GameDev-AI 7fed1ab6. Three entries have callable implementations. Linux llvmpipe and offline Chromium SwiftShader matched ticks, draws and upload bytes across 96 frames and final state. The [effect check](tools/qa-blood-effects.mjs) changed all three settings separately at the same animation time, compared pixels and checked pause, reset and the license panel.
+
+## Limitations
+
+The remaining 51 entries are references. A headless call samples the kernel, not an entire image. Arcana uses OpenGL 3.3 and WebGL 2, separate from the optional WebGPU mesh pipeline. No hardware frame-time measurements.
+
+## Rollback
+
+Opt out by leaving the effect modules and calls out of a game. The default SDK starter remains Relay. Preserve custom project sources and keep the MIT notice with any distributed adaptations. No deployed game changed.
+
+## History of SDK work
+
+- **R-034** adds [searchable effect metadata](native/api/effects.json), pure Blood and shader modules for [rim light](native/modules/fresnel/), [dissolve](native/modules/dissolve/) and [portal flow](native/modules/vortex/), plus the [Arcana template](native/samples/arcana/). Keep R-020 next.
+- **R-033** adds the [WebGPU backend](native/modules/meshasset/webgpu/), [device bridge](native/platform/mesh-gpu.js) and [offline readback check](tools/qa-blood-webgpu.mjs). It implements part of R-024. Keep R-020 next.
+- **R-032** adds the [Blood importer](native/modules/meshasset/cook/), [indexed asset module](native/modules/meshasset/asset.blood), [Prism client](native/samples/prism/) and SDK option to create an editable viewer from a model.
+- **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
+
+### R-033 verification
+
 Blood 0.0.28 check and lint passed on desktop and browser sources. All 19 Prism tests passed. The [WebGPU check](docs/WEBGPU.md#verify) on offline Chromium with SwiftShader matched all 96 indirect arguments, selections, compacted index sequences and final simulation state against Linux llvmpipe. One indirect draw per model used two compute dispatches. The zoomed scene matched the full draw outside the HUD label. Both missing-adapter and failed-canvas setup returned to WebGL 2. The WebGL reference also passed all 96 selections and three image comparisons.
 
 A separate device test moved a one-triangle model and the 128-cluster limit case out of view and back. Index counts went from 3 and 49,152 to zero and back respectively. The legacy voxel GPU probe matched 10,976 values on software Vulkan.
 
-## Limitations
+### R-033 limitations
 
 This is optional HTML support for a resident OBJ and PBR palette. It does not virtualize storage, generate LODs, stream geometry or perform occlusion. No physical GPU timing or interactive Windows verification. Do not treat indirect command counts as an FPS measurement.
 
-## Rollback
+### R-033 rollback
 
 Omit the webgpu search parameter or use the WebGL 2 link in the Esc menu. Native and browser fallback use the existing CPU selection. Reverting R-033 needs no model migration. No deployment.
-
-## History of SDK work
-
-- **R-033** adds the [WebGPU backend](native/modules/meshasset/webgpu/), [device bridge](native/platform/mesh-gpu.js) and [offline readback check](tools/qa-blood-webgpu.mjs). It implements part of R-024. Keep R-020 next.
-- **R-032** adds the [Blood importer](native/modules/meshasset/cook/), [indexed asset module](native/modules/meshasset/asset.blood), [Prism client](native/samples/prism/) and SDK option to create an editable viewer from a model.
-- **R-031** adds the [project CLI](roina), [Relay template](native/samples/relay/), [PBR](native/modules/pbr/pbr.blood), [mesh selection](native/modules/vmesh/vmesh.blood), [page ownership](native/modules/vmesh/residency.blood), Windows project packaging and offline checks. The user prioritized a playable SDK with these rendering capabilities. Task numbers R-020 through R-030 keep their existing meanings.
 
 ### R-032 verification
 

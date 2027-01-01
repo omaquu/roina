@@ -27,7 +27,64 @@ ATLAS_INPUTS = {
     "eye_z": number(5, -32, 32, "Eye Z in metres"),
     "patch": number(118, 0, 167, "Row-major patch ID, levels start at 0, 8 and 40", "integer"),
 }
+EFFECTS = {
+    "fresnel": {
+        "source": "native/modules/fresnel/rim.blood",
+        "description": "Fresnel rim highlight at a surface point. Use rim_glsl for the GPU.",
+        "inputs": {
+            "cosine": number(0.5, -1, 1, "Dot product of unit normal and direction to eye"),
+            "power": number(2.8, 0, 32, "Higher values narrow the rim"),
+            "intensity": number(1.3, 0, 32, "Linear rim strength"),
+        },
+        "outputs": {"gain": "Linear multiplier applied to the rim colour"},
+    },
+    "dissolve": {
+        "source": "native/modules/dissolve/cutout.blood",
+        "description": "Repeatable noise dissolve with a luminous surviving edge. Use dissolve_glsl for the GPU.",
+        "inputs": {
+            "u": number(0.25, -10000, 10000, "Horizontal texture coordinate, repeating"),
+            "v": number(0.5, -10000, 10000, "Vertical texture coordinate, repeating"),
+            "threshold": number(0.5, 0, 1, "0 keeps all pixels, 1 removes all"),
+            "width": number(0.1, 0, 1, "Edge width in noise units"),
+        },
+        "outputs": {"mask": "Noise from 0 to 1", "visible": "0 discarded or 1 kept", "edge": "Linear edge gain"},
+    },
+    "vortex": {
+        "source": "native/modules/vortex/gate.blood",
+        "description": "Sample the spiral portal profile for a spark or tunnel. Use vortex_glsl for the GPU.",
+        "inputs": {
+            "depth": number(0.5, 0, 1, "0 at mouth, 1 at centre"),
+            "twist": number(2.0, -16, 16, "Signed twist coefficient"),
+            "radius": number(1.65, 0.001, 10000, "Portal radius in metres"),
+        },
+        "outputs": {"radius_m": "Local ring radius", "axial_m": "Distance behind mouth", "angle_rad": "Angular offset"},
+    },
+}
+
+EFFECTS_REF = "7fed1ab6d3352e03a2fd4d4890074145889b2e53"
+
+
+def find_effects(query, ready):
+    terms = query.casefold().split()
+    records = json.loads((API / "effects.json").read_text(encoding="utf-8"))
+    results = []
+    for item in records:
+        name = item["module"]
+        fields = [item["id"], item["category"], name or "", *item["tags"]]
+        text = " ".join(fields).casefold()
+        if (ready and not name) or not all(term in text for term in terms):
+            continue
+        row = dict(item, status="blood" if name else "reference",
+                   upstream=f"https://github.com/csdjk/GameDev-AI/tree/{EFFECTS_REF}/skills/{item['id']}")
+        if name:
+            row.update(source=EFFECTS[name]["source"], sample="arcana",
+                       example=["python3", "tools/modules.py", "call", name, "{}"])
+        results.append(row)
+    return sorted(results, key=lambda row: (not row["module"], row["id"]))
+
+
 MODULES = {
+    **EFFECTS,
     "adaptive": {
         "source": "native/modules/occlusion/adaptive.blood",
         "description": "Follow one Atlas patch along a linear camera path with fresh occlusion history.",
@@ -264,11 +321,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="action", required=True)
     modes.add_parser("catalog", help="Describe the available arguments, bounds and results")
+    search = modes.add_parser("effects", help="Find local Blood effects or upstream references offline")
+    search.add_argument("query", nargs="*", help="Require every word in the effect name, category or tags")
+    search.add_argument("--ready", action="store_true", help="Show only callable Blood implementations")
     invoke = modes.add_parser("call", help="Run one isolated Blood computation")
     invoke.add_argument("module", choices=MODULES)
     invoke.add_argument("payload", help="JSON object. Omitted fields use catalog defaults")
     args = parser.parse_args()
-    if args.action == "catalog":
+    if args.action == "effects":
+        data = {"api": 1, "effects": find_effects(" ".join(args.query), args.ready)}
+    elif args.action == "catalog":
         data = {"api": 1, "blood": blood.VERSION, "modules": MODULES}
     else:
         data = {"api": 1, "module": args.module,

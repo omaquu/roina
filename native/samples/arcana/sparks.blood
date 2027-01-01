@@ -1,0 +1,41 @@
+namespace roina
+
+// Reuse the agent kernels for moving four-point stars along the gate.
+// Plane at Z=0, positive travel into the gate points away from the viewer.
+priv fn gate_sparks(t: f64, opening: f64) -> Vec<f32> {
+    let v = Vec.with_capacity<f32>(12000)
+    for i in 0u64..96 {
+        let u = i.to_f64()/96.0
+        let cycle = t*(0.14+0.07*std.f64.sin(91.0*u))+u*27.0
+        let life = cycle-std.f64.floor(cycle)
+        let noise = dissolve_at(u,0.42,1.0-opening,0.09)
+        if noise[1] == 0.0 { continue }
+        let path = vortex_path(life*0.68,2.0,1.65)
+        let a = 38.0*u+t*0.32+path[2]
+        let radius = path[0]+0.46*noise[0]
+        let x = radius*std.f64.cos(a)
+        let y = radius*std.f64.sin(a)
+        let z = -0.5-path[1]
+        let gain = rim_gain(std.f64.abs(2.0*life-1.0),1.2,1.0)
+        let size = (0.008+0.024*noise[0])*gain
+        let points = [0.0f64,0.0, -0.68,0.0, 0.0,1.6, 0.68,0.0, 0.0,-1.6]
+        for j in [0u64,1,2, 0,2,3, 0,3,4, 0,4,1] {
+            v.push((x+size*points[2*j]).to_f32())
+            v.push((y+size*points[2*j+1]).to_f32())
+            v.push(z.to_f32())
+            v.push(0.0)
+            v.push(0.0)
+            v.push(1.0)
+            v.push((0.6+noise[0]).to_f32())
+            v.push(0.72)
+            v.push(0.36)
+            v.push(3.0)
+        }
+    }
+    move v
+}
+
+test "portal sparks obey visibility and a fixed allocation budget" {
+    assert gate_sparks(1.2,0.0).is_empty()
+    assert gate_sparks(1.2,1.0).len() == 96*12*10
+}

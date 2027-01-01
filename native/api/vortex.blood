@@ -1,0 +1,9 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args: [f64], mut output: [f64]) -> u32 {
+    if args.len() != 3 || output.len() != 3 { return 0 }
+    let path = vortex_path(args[0],args[1],args[2])
+    for i in 0u64..3 { output[i] = path[i] }
+    3
+}

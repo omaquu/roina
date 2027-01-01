@@ -27,6 +27,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 
 | Sample | What to exercise |
 |---|---|
+| [arcana](EFFECTS.md) · The Meridian Key | C selects dissolve, rim or portal. W/S adjusts strength and A/D turns the sword. Search with `./roina effects --ready`. |
 | [prism](MESH-ASSETS.md) · Meridian | Orbit with A/D and zoom with W/S. C compares camera culling, full submission and an elevated view of an imported model. In HTML press Esc to try [WebGPU](WEBGPU.md). |
 | [relay](GAME-SDK.md) · Sun Circuit | Fly through seven gates. W/S drives and A/D slides. C changes the camera. |
 | [atlas-ridge](ATLAS.md#ridge-pass) · Ridge Pass | W/S along the shore, A/D to turn in low view. Press C for high, map and low views. Tests [adaptive terrain occlusion](ATLAS.md#adaptive-occlusion) with the same packs as Atlas. |
@@ -41,6 +42,8 @@ All accept arrow keys, C for view or help, P or Space for pause, R for reset and
 ## Call a module from an agent
 
 ```sh
+python3 tools/modules.py effects --ready
+python3 tools/modules.py call fresnel '{"power":2}'
 python3 tools/modules.py call adaptive '{"patch":118,"frames":8}'
 python3 tools/modules.py call occlusion '{"patch":118,"eye_y":1.9}'
 python3 tools/modules.py call occlusion '{"patch":118,"eye_y":33}'

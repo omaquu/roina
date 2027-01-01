@@ -6,6 +6,10 @@ Work from **develop**. The default GitHub branch is **main** and a push there de
 
 The shared engine lives in `native/engine/`. Read [the export guide](docs/BLOOD.md) for the pinned compiler, two targets and test commands. Games are test clients of reusable modules. Implement engine behavior in Blood. Restrict SDL and browser adapters to platform calls. Each sample selects optional features through its manifest. Keep both exporters operational and verify the actual built files. Document OS and hardware coverage separately from simulation checks. Start with `python3 tools/modules.py catalog` for the headless sand, ocean, audio, stream, svt, world, clusterlod, clusterpages, occlusion and adaptive APIs. For occlusion changes compare all three [Ridge Pass builds](docs/ATLAS.md#ridge-pass) on desktop and offline HTML. For Atlas changes compare the streamed, preloaded and flat builds using the [recorded terrain route](docs/ATLAS.md#reproduce). For live terrain changes read [the Blood window contract](docs/BLOOD-STREAMING.md) and compare the four settled Probe traces. Read [threading and ownership](docs/BLOOD.md#threading-and-ownership) before dispatching CPU jobs. Compare native serial and pool output and offline browser worker and fallback output. For runtime changes compare [recorded inputs and job traces](docs/PROFILER.md) with profiling on and off. The archived browser handoff records earlier work.
 
+## Finding reusable visual effects
+
+Run `./roina effects --ready` or `./roina effects <search words>` from the checkout. The index accepts Finnish and English terms. Check status and the module name before using an entry. Only blood entries have callable kernels. Reference entries link to an upstream technique. Use the [effect guide](docs/EFFECTS.md) for arguments, shader composition and the offline test. Preserve [the upstream notice](native/notices/GameDev-AI.txt) when distributing the adaptations.
+
 ## Start a session from anywhere
 
 1. Read [HANDOFF.md](HANDOFF.md) first, then [the architecture and build notes](docs/GEN2.md). Use English for repo changes. No local chat, special editor or private assets are required.
