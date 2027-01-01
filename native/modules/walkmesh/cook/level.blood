@@ -1,0 +1,131 @@
+namespace meshcook
+
+// Host-only OBJ proxy conversion. Keep face order and winding, including
+// walls and undersides. Games choose their own grade during walkmesh.bake.
+@derive(Copy,Eq,Hash)
+priv struct Millimetres { x:i32, y:i32, z:i32 }
+
+@derive(Show)
+priv struct LevelError { reason:str }
+
+priv fn nearest_mm(component:f32) -> i32 fails { LevelError } {
+    let m = component.to_f64()
+    if !(m>= -500.0 && m<=500.0) {
+        fail LevelError { reason:"OBJ positions must be within 500 metres of the origin on each axis." }
+    }
+    let size = std.f64.floor(std.f64.abs(m)*1000.0+0.5).to_i32()
+    if m<0.0 { -size } else { size }
+}
+
+priv fn collapsed(v:[[i32;3];3]) -> bool {
+    // Test all three cross product components on the quantized geometry.
+    for i in 0u64..3 {
+        let j = (i+1)%3
+        let a = (v[1][i]-v[0][i]).to_i64()*(v[2][j]-v[0][j]).to_i64()
+        let b = (v[1][j]-v[0][j]).to_i64()*(v[2][i]-v[0][i]).to_i64()
+        if a!=b { return false }
+    }
+    true
+}
+
+priv fn level_source(raw:[u8]) -> str fails { LevelError } {
+    let data = try { parse_obj(raw)? } catch {
+        std.Malformed { at } => fail LevelError { reason:"Invalid or unsupported OBJ at byte $at." }
+    }
+    let triangles = data.len()/30
+    if triangles>512 { fail LevelError { reason:"Walkmesh proxy exceeds 512 triangles." } }
+    let ids = Map.new<Millimetres,u32>()
+    let vertices = ""
+    let indices = ""
+    for t in 0u64..triangles {
+        let v:[[i32;3];3] = [[0;3];3]
+        for j in 0u64..3 {
+            let start = t*30+j*10
+            for k in 0u64..3 { v[j][k] = nearest_mm(data[start+k])? }
+        }
+        if collapsed(v) {
+            fail LevelError { reason:"Triangle ${t+1} collapses at millimetre precision." }
+        }
+        // First occurrence defines each ID. Never insert OBJ strings or
+        // attributes in the generated source, even in comments.
+        for p in v {
+            let key = Millimetres { x:p[0],y:p[1],z:p[2] }
+            if !indices.is_empty() { indices.push(",") }
+            if ids.lookup(key) is .Some(id) {
+                indices.push("$id")
+            } else {
+                let id = ids.len().to_u32()
+                ids.insert(key,id)
+                if id>0 { vertices.push(",") }
+                vertices.push("[${p[0]},${p[1]},${p[2]}]")
+                indices.push("$id")
+            }
+        }
+    }
+    let source = "namespace roina\npriv const WALK_VERTICES:[[i32;3];${ids.len()}] = [$vertices]\n"
+    source.push("priv const WALK_INDICES:[u32;${triangles*3}] = [$indices]\n")
+    source
+}
+
+priv fn import_level() needs { std.sys.Fs } fails { std.sys.IoError, LevelError } {
+    let fd = std.sys.Fs.open("input.obj",.ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close(move fd)?
+    let size = std.sys.Fs.size(fd)?
+    if size>8388608 { fail LevelError { reason:"Walkmesh OBJ exceeds 8 MiB." } }
+    let bytes = std.bytes.Bytes.with_capacity(size+1)
+    if std.sys.Fs.read_at(fd,0,size+1,mut bytes)?!=size {
+        fail LevelError { reason:"Walkmesh OBJ size changed while reading." }
+    }
+    let source = level_source(bytes.into_vec())?
+    std.sys.Fs.write_atomic("level.blood",std.bytes.of_str(source))?
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        try { import_level()?; 0 } catch {
+            LevelError { reason } => { std.sys.Stdio.write_out("$reason\n")?; 1 }
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.write_out("Walkmesh import failed at $path ($kind).\n")?
+                1
+            }
+        }
+    }
+}
+
+test "level source welds rounded positions across seams and preserves triangle order" {
+    let obj = "o UntrustedData\nv -.0625 0 0\nv 0 0 2\nv 1 0 0\nv 1.0001 0 0\nv 0 .0625 2\n"
+    obj.push("f 1 2 3\nusemtl slot3\nf 4 2 5\n")
+    let expected = "namespace roina\npriv const WALK_VERTICES:[[i32;3];4] = [[-63,0,0],[0,0,2000],[1000,0,0],[0,63,2000]]\n"
+    expected.push("priv const WALK_INDICES:[u32;6] = [0,1,2,2,1,3]\n")
+    assert level_source(std.bytes.of_str(obj))?==expected
+}
+
+test "proxy input bounds and degenerate quantized triangles reject before replacement" {
+    provide { std.sys.MemFs } {
+        let valid = "v -500 0 0\nv 0 500 0\nv 500 0 0\nf 1 2 3"
+        std.sys.Fs.write_atomic("input.obj",std.bytes.of_str(valid))?
+        import_level()?
+        let prior = std.sys.Fs.read("level.blood")?
+        for bad in ["f 1 2 3","v 0 0 0\nv 1 0 0\nv 2 .0001 0\nf 1 2 3",
+                    "v 0 0 0\nv .0002 0 0\nv 0 0 1\nf 1 2 3",
+                    "v 0 0 0\nv 0 1 0\nv 0 0 -500.001\nf 1 2 3"] {
+            std.sys.Fs.write_atomic("input.obj",std.bytes.of_str(bad))?
+            let rejected = try { import_level()?; false } catch {
+                LevelError { .. } => true
+                _ => ?
+            }
+            assert rejected && std.sys.Fs.read("level.blood")?==prior
+        }
+    }
+}
+
+test "proxy limit applies after triangulating quads" {
+    let obj = "v 0 0 0\nv 0 0 1\nv 1 0 1\nv 1 0 0\n"
+    for _ in 0..256 { obj.push("f 1 2 3 4\n") }
+    assert !level_source(std.bytes.of_str(obj))?.is_empty()
+    obj.push("f 1 2 3\n")
+    let rejected = try { let _ = level_source(std.bytes.of_str(obj))?; false } catch {
+        LevelError { .. } => true
+    }
+    assert rejected
+}

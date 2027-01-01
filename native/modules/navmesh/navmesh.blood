@@ -1,44 +1,8 @@
 namespace navmesh
 
-// Convex cells in XZ millimetres. Counterclockwise winding in the XZ plane.
-// Cells describe the walkable centre of an agent. Bake clearance into the
-// boundaries. min_width is an additional gate filter, not polygon erosion.
-@repr(C)
-@derive(Copy)
-pub struct Face {
-    corners:[[i32;2];4] = [[0;2];4]
-    count:u64 = 0
-    weight:i32 = 1
-}
-
 pub fn rect(x0:i32,z0:i32,x1:i32,z1:i32) -> Face {
     if x0>=x1 || z0>=z1 { return Face {} }
     Face {corners:[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],count:4}
-}
-
-pub fn triangle(a:[i32;2],b:[i32;2],c:[i32;2]) -> Face {
-    Face {corners:[a,b,c,a],count:3}
-}
-
-@repr(C)
-@derive(Copy)
-pub struct Portal {
-    a:u64 = 0
-    b:u64 = 0
-    midpoint:[i32;2] = [0;2]
-    width_squared:i64 = 0
-    cost:i64 = 0
-    closed:bool = false
-}
-
-@repr(C)
-pub struct Mesh {
-    count:u64 = 0
-    faces:[Face;64] = [Face {};64]
-    blocked:[bool;64] = [false;64]
-    centres:[[i32;2];64] = [[0;2];64]
-    links:u64 = 0
-    portals:[Portal;192] = [Portal {};192]
 }
 
 @repr(C)
@@ -58,12 +22,6 @@ priv fn cross(a:[i32;2],b:[i32;2],c:[i32;2]) -> i64 {
 
 priv fn valid(p:[i32;2]) -> bool {
     p[0]>= -10000000 && p[0]<=10000000 && p[1]>= -10000000 && p[1]<=10000000
-}
-
-priv fn distance(a:[i32;2],b:[i32;2]) -> i64 {
-    let x = a[0]-b[0]
-    let z = a[1]-b[1]
-    (std.num.max(x,-x)+std.num.max(z,-z)).to_i64()
 }
 
 // A separating edge can border an entire portal, only a point, or nothing.
@@ -143,23 +101,6 @@ pub fn bake(faces:[Face]) -> Mesh {
     m
 }
 
-pub fn gate(mut m:Mesh,a:u64,b:u64,closed:bool) -> bool {
-    for k in 0u64..m.links {
-        let p = m.portals[k]
-        if (p.a==a && p.b==b) || (p.a==b && p.b==a) {
-            m.portals[k].closed = closed
-            return true
-        }
-    }
-    false
-}
-
-pub fn area(mut m:Mesh,id:u64,closed:bool) -> bool {
-    if id>=m.count { return false }
-    m.blocked[id] = closed
-    true
-}
-
 pub fn locate(m:Mesh,p:[i32;2]) -> i32 {
     if !valid(p) { return -1 }
     for i in 0u64..m.count {
@@ -188,59 +129,18 @@ priv fn append(mut path:Path,p:[i32;2],speed:i32) {
     path.count += 1
 }
 
-// A* on the weighted cell graph. Centre Manhattan distance is consistent
-// by the triangle inequality and weights >= 1. Stable ties use face IDs.
-// The returned path connects actual portal midpoints inside convex faces.
 pub fn find(m:Mesh,start:[i32;2],goal:[i32;2],min_width:i32,speed:i32) -> Path {
     let a = locate(m,start)
     let b = locate(m,goal)
-    if a<0 || b<0 || min_width<0 || speed<=0 { return Path {} }
-    let source = a.to_u64()
-    let target = b.to_u64()
-    let closed:[bool;64] = [false;64]
-    let via:[u64;64] = [0;64]
-    let g:[i64;64] = [std.i64.MAX;64]
-    let width = min_width.to_i64()*min_width.to_i64()
-    g[source] = 0
-    let path = Path {}
-    loop {
-        let next = m.count
-        let best = std.i64.MAX
-        for i in 0u64..m.count {
-            if closed[i] || g[i]==std.i64.MAX { continue }
-            let priority = g[i]+distance(m.centres[i],m.centres[target])
-            if priority<best {
-                next = i
-                best = priority
-            }
-        }
-        if next==m.count { return path }
-        closed[next] = true
-        path.expanded += 1
-        if next==target { break }
-        for k in 0u64..m.links {
-            let p = m.portals[k]
-            if p.closed || p.width_squared<width || (p.a!=next && p.b!=next) { continue }
-            let id = if p.a==next { p.b } else { p.a }
-            if closed[id] || m.blocked[id] || g[id]<=g[next]+p.cost { continue }
-            g[id] = g[next]+p.cost
-            via[id] = k
-        }
-    }
-    path.cost = g[target]
-    let reverse:[[i32;2];64] = [[0;2];64]
-    let n = 0u64
-    let at = target
-    while at!=source {
-        let edge = m.portals[via[at]]
-        reverse[n] = edge.midpoint
-        n += 1
-        at = if edge.a==at { edge.b } else { edge.a }
-    }
+    if a<0 || b<0 || speed<=0 { return Path {} }
+    let route = search(m,a.to_u64(),b.to_u64(),min_width)
+    let path = Path {cost:route.cost,expanded:route.expanded}
+    if !route.found { return path }
     append(mut path,start,speed)
+    let n = route.count
     while n>0 {
         n -= 1
-        append(mut path,reverse[n],speed)
+        append(mut path,m.portals[route.reverse[n]].midpoint,speed)
     }
     append(mut path,goal,speed)
     path

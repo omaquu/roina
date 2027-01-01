@@ -82,6 +82,31 @@ class Projects(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sdk.blood.model_options(dict(spec, modules=modules))
 
+    def test_terrace_copies_only_its_declared_walk_model(self):
+        src = self.samples / "terrace"
+        src.mkdir()
+        (src / "play.blood").touch()
+        folder = self.root / "native/modules/walkmesh"
+        folder.mkdir()
+        (folder / "walkmesh.blood").touch()
+        spec = dict(self.spec, modules=["walkmesh"], walk_model="path.obj")
+        (src / "game.json").write_text(json.dumps(spec))
+        (src / "other.obj").touch()
+        with self.assertRaises(ValueError):
+            sdk.main(["new", "missing", "--template", "terrace"])
+        self.assertFalse((self.samples / "missing").exists())
+        (src / "path.obj").write_bytes(b"v -1.5 0 0")
+        sdk.main(["new", "hill", "--template", "terrace"])
+        game = self.samples / "hill"
+        self.assertEqual((game / "path.obj").read_bytes(), b"v -1.5 0 0")
+        self.assertFalse((game / "other.obj").exists())
+        self.assertEqual(sdk.manifest(game)["walk_model"], "path.obj")
+        for bad in [None, 42, "../path.obj", "/path.obj", "path.obj.blood", "x/y.obj"]:
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options(dict(spec, walk_model=bad))
+        with self.assertRaises(ValueError):
+            sdk.blood.model_options(dict(spec, modules=[]))
+
     def test_comparison_variants_cannot_shadow_authored_projects(self):
         for name in ("crossing-full", "patrol-control", "quarry-hiz", "quarry-hiz-control", "atlas-ridge-hiz"):
             with self.assertRaisesRegex(ValueError, "Reserved"):

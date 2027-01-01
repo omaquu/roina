@@ -14,6 +14,8 @@ For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describ
 
 R-034 and R-035 add [offline effect discovery](EFFECTS.md), reusable pure Blood probes and shader functions, and the Arcana and Spectrum clients. All 54 initial GameDev-AI techniques have headless calls. Spectrum samples the fields into a bounded dynamic RGBA plane on GL 3.3 and WebGL 2. Games select packs through the manifest list returned by the search. Both exports retain the MIT notice for the original three adapted modules.
 
+R-041 adds [3D navigation](WALKMESH.md) from indexed geometry or an optional walk_model OBJ. The host converts the level to millimetre arrays. The runtime projects endpoints by height and uses the same bounded A* search as planar navigation. The simulation owns the graph and route snapshots.
+
 R-040 adds [NavMesh and A*](NAVIGATION.md) and [simulation LOD](SIMLOD.md). The simulation owns walkable XZ faces, changes to portal availability and elapsed route time. A player-relative distance tier schedules optional decisions. The next waypoint or gate closure wakes an agent immediately. Rendering reads positions and has no say in route deadlines.
 
 R-023 adds an opt-in [Blood Hi-Z reference](HIZ.md) for Ridge Pass, Quarry and [Patrol](PATROL.md). Culling is per view. Simulation and waypoint arrival stay independent of draw submission.

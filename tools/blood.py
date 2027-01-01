@@ -84,6 +84,8 @@ def source_set(name):
             if not extra:
                 raise SystemExit(f"Missing module {module}")
             files.extend(extra)
+    if "walkmesh" in config["modules"] and "navmesh" not in config["modules"]:
+        files.append(SRC / "modules/navmesh/navgraph.blood")
     if "pbr" in config["modules"] and "lighting" not in config["modules"]:
         files.append(SRC / "modules/pbr/default/palette.blood")
     files.extend(sorted(sample.glob("*.blood")))
@@ -111,6 +113,11 @@ def source_set(name):
 
 def model_options(config):
     selected = set(config["modules"])
+    if "walk_model" in config:
+        level = config["walk_model"]
+        if "walkmesh" not in selected or not isinstance(level, str) or not re.fullmatch(
+                r"[a-zA-Z0-9_-]+\.obj", level, re.ASCII | re.I):
+            raise ValueError("walk_model needs walkmesh and an OBJ filename in the game folder")
     if "population" in selected and not {"spatial", "world"} <= selected:
         raise ValueError("population needs spatial and world")
     if "region" in selected and not {"world", "streaming", "jobs"} <= selected:
@@ -146,28 +153,45 @@ def model_bytes(path):
     return data
 
 
-def prepare_mesh_cooker(folder):
-    for path in (SRC / "modules/meshasset/cook").glob("*.blood"):
+def prepare_mesh_cooker(folder, sources=None):
+    if sources is None:
+        sources = (SRC / "modules/meshasset/cook").glob("*.blood")
+    for path in sources:
         shutil.copyfile(path, folder / path.name)
     (folder / "package.blood").write_text(
         f'Package {{ name: "meshcook", version: "0.1.0", toolchain: "{VERSION}" }}\n', encoding="utf-8")
 
 
-@lru_cache(maxsize=1)
-def cook_model(data, limit):
-    """Reuse identical cooked bytes for both targets in a single build."""
+def prepare_walk_cooker(folder):
+    prepare_mesh_cooker(folder, (SRC / "modules/meshasset/cook/obj.blood",))
+    shutil.copyfile(SRC / "modules/walkmesh/cook/level.blood", folder / "convert.blood")
+
+
+def run_obj_cooker(data, prepare, output, limit=None):
     with tempfile.TemporaryDirectory(prefix="roina-mesh-") as directory:
         folder = Path(directory)
-        prepare_mesh_cooker(folder)
+        prepare(folder)
         exe = folder / ("cook.exe" if os.name == "nt" else "cook")
         subprocess.run(["blood", "build", "meshcook.main", "--release", "-o", str(exe)],
                        cwd=folder, check=True, stdout=sys.stderr)
         (folder / "input.obj").write_bytes(data)
-        (folder / "limit.txt").write_text(str(limit), encoding="ascii")
+        if limit is not None:
+            (folder / "limit.txt").write_text(str(limit), encoding="ascii")
         result = subprocess.run([str(exe)], cwd=folder, stdout=subprocess.PIPE, text=True)
         if result.returncode:
             raise ValueError(result.stdout.strip() or "Blood model import failed")
-        return (folder / "model.blood").read_bytes()
+        return (folder / output).read_bytes()
+
+
+@lru_cache(maxsize=1)
+def cook_model(data, limit):
+    """Reuse identical cooked bytes for both targets in a single build."""
+    return run_obj_cooker(data, prepare_mesh_cooker, "model.blood", limit)
+
+
+@lru_cache(maxsize=1)
+def cook_walk_model(data):
+    return run_obj_cooker(data, prepare_walk_cooker, "level.blood")
 
 
 def supports_webgpu(config):
@@ -179,6 +203,9 @@ def stage(folder, name, target):
     config, files = source_set(name)
     try:
         model = model_options(config)
+        if "walk_model" in config:
+            obj = SRC / "samples" / sample_name(name) / config["walk_model"]
+            (folder / "walk-model.blood").write_bytes(cook_walk_model(model_bytes(obj)))
         if "simlod" in config["modules"]:
             (folder / "simulation-config.blood").write_text(
                 "namespace roina\n"

@@ -44,7 +44,7 @@ if closed && path.count>0 {
 
 A* uses a weighted Manhattan graph cost from each cell's integer vertex average through the common crossing to the adjacent average. The unweighted distance between averages is a consistent lower bound. Equal priorities choose the lowest face ID. Each returned segment connects points within one convex cell. The selected corridor minimizes the graph cost. Its midpoint path can be longer than a straightened path. Face weights steer route choice independently of physical speed.
 
-This implementation handles authored planar regions. It does not infer a walkable surface from a 3D model, connect floors, automatically steer around other moving actors or save state between sessions. For large worlds connect regions at a higher level and plan a local corridor as each region becomes relevant.
+For OBJ geometry, ramps and overlapping floors, use [3D walkable surfaces](WALKMESH.md). Both planners use the same A* search. Moving obstacle avoidance and saved state remain game responsibilities. For large worlds connect regions at a higher level and plan a local corridor as each region becomes relevant.
 
 ## Simulation and rendering
 

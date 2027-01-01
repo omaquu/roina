@@ -46,7 +46,7 @@ class HeadlessModules(unittest.TestCase):
                 self.assertEqual({p.name for p in dest.iterdir()}, expected)
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
-                             ("navmesh", "navmesh"), ("simlod", "simlod"),
+                             ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
                              ("routes", "routes"), ("hiz", "pyramid"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("symplect", "rigid"), ("strands", "strands"),
@@ -58,6 +58,10 @@ class HeadlessModules(unittest.TestCase):
                 dest = Path(directory)
                 modules.stage(dest, name)
                 files = {"package.blood", "call.blood", kernel + ".blood"}
+                if name in ("navmesh", "walkmesh"):
+                    files.add("navgraph.blood")
+                    self.assertEqual((dest / "navgraph.blood").read_bytes(),
+                                     (blood.SRC / "modules/navmesh/navgraph.blood").read_bytes())
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
                 if name == "clusterlod":
@@ -168,6 +172,25 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("simlod", x_mm=0)["updates"], 64)
         self.assertEqual(self.invoke("simlod", x_mm=6000)["updates"], 16)
         self.assertEqual(self.invoke("simlod", urgent_tick=37)["updates"], 5)
+
+    def test_walkmesh_ramp(self):
+        middle = self.invoke("walkmesh")
+        self.assertEqual(middle, dict(faces=6, links=5, found=1, ticks=36,
+                                      x_mm=0, y_mm=1000, z_mm=0, arrived=0))
+        end = self.invoke("walkmesh", start_y_mm=51, snap_mm=51, min_width=2000, tick=36)
+        self.assertEqual(end, dict(middle, x_mm=3500, y_mm=2000, arrived=1))
+        early = self.invoke("walkmesh", speed=125, tick=24)
+        self.assertEqual(early, dict(middle, ticks=72, x_mm=-1000, y_mm=500))
+        # A steep ramp leaves both decks intact but disconnected.
+        steep = self.invoke("walkmesh", max_grade=499)
+        self.assertEqual(steep, dict(faces=4, links=2, found=0, ticks=0,
+                                     x_mm=0, y_mm=0, z_mm=0, arrived=0))
+        for options in ({"min_width": 2001}, {"start_y_mm": -51}):
+            self.assertEqual(self.invoke("walkmesh", **options), dict(steep, faces=6, links=5))
+        for options in ({"max_grade": 4001}, {"speed": 0}, {"tick": 1.5},
+                        {"snap_mm": -1}, {"start_y_mm": False}):
+            with self.assertRaises(ValueError):
+                modules.arguments("walkmesh", options)
 
     def test_route_and_depth_are_independent(self):
         self.assertEqual(self.invoke("routes"), dict(x_mm=0, z_mm=-2000, goal=1, arrived=0))

@@ -1,0 +1,84 @@
+namespace roina
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    Host.mesh(0,sky_cube())==1 && Host.mesh(1,gardens())==1 && Host.mesh(3,courier(0))==1
+}
+
+priv fn terrace_hud(mut s:Scene,w:i32,h:i32,paused:i32) -> bool needs { Host } {
+    let key = 4*paused+(if s.west { 2 } else { 0 })+(if s.arrived { 1 } else { 0 })
+    if key!=s.hud_key || w!=s.width || h!=s.height {
+        let scale = std.num.max(1,std.num.min(w/440,h/300))
+        let hud = Hud {dx:2.0f32*scale.to_f32()/w.to_f32(),dy:2.0f32*scale.to_f32()/h.to_f32(),
+            vertices:Vec.with_capacity<f32>(60000)}
+        hud.panel(10,10,153,41)
+        hud.label(20,18,2,if paused==1 { "PAUSED" } else { "SKY GARDENS" },0xffefcf)
+        hud.label(20,36,1,"TERRACE / AIR MAIL",0x7affed)
+        let right = w/scale-148
+        if right>165 {
+            hud.panel(right,10,138,41)
+            hud.label(right+10,18,1,if s.west { "WEST / FROST" } else { "EAST / SUN" },
+                if s.west { 0x7affed } else { 0xffc767 })
+            hud.label(right+10,30,2,if s.arrived { "DELIVERED" } else { "IN TRANSIT" },0xffefcf)
+        }
+        let x = (w/scale-302)/2
+        let y = h/scale-31
+        if x>0 && y>65 {
+            hud.panel(x,y,302,23)
+            hud.key(x+8,y+4,"A","WEST")
+            hud.key(x+64,y+4,"D","EAST")
+            hud.key(x+120,y+4,"C","VIEW")
+            hud.key(x+176,y+4,"P","PAUSE")
+            hud.key(x+238,y+4,"R","RESET")
+        }
+        if Host.mesh(2,hud.vertices)!=1 { return false }
+        s.hud_key = key
+        s.width = w
+        s.height = h
+    }
+    Host.draw(2,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}
+
+priv fn garden_lens(p:[f64;3],view:i32,aspect:f64) -> [f64;10] {
+    if view==1 { return [p[0],p[1]+3.3,p[2]+4.2,p[0],p[1]+0.62,p[2],0.44,aspect,0.17,90.0] }
+    let zoom = 0.41/std.f64.min(1.0,aspect/1.53)
+    if view==2 { return [0.0,19.5,2.1,0.0,0.0,2.1,zoom,aspect,0.2,90.0] }
+    [0.0,10.6,15.2,0.0,1.0,1.35,zoom,aspect,0.2,90.0]
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    if s.faces==0 { dispatch_letter(mut s,false) }
+    if s.path.count<2 { return false }
+    let p = metres(s.pos)
+    let camera = garden_lens(p,view,width.to_f64()/height.to_f64())
+    let frame:[f32;48] = [0.0;48]
+    let out:[f64;17] = [0.0;17]
+    let q = Queue {}
+    let yaw = 0.21*std.f64.sin((s.tick%60).to_f64()*0.10471975512)
+    q.add(3,transform(p[0],p[1],p[2],yaw,1.21),1.6)
+    if prepare_draws(q,camera,mut frame,mut out)!=17 { return false }
+    frame[20] = -0.5
+    frame[21] = 0.79
+    frame[22] = 0.61
+    frame[23] = 1.8
+    if !set_material(mut frame,0,Material {roughness:0.87}) ||
+        !set_material(mut frame,1,Material {roughness:0.31,metallic:0.73}) ||
+        !set_material(mut frame,2,Material {roughness:0.55,emission:0.35}) ||
+        !set_material(mut frame,3,Material {roughness:0.43,emission:1.75}) { return false }
+    let west = if s.west { 1i32 } else { 0 }
+    if west!=s.route_key {
+        if Host.mesh(4,breadcrumbs(s.path,s.west))!=1 { return false }
+        s.route_key = west
+    }
+    Host.begin(frame)
+    Host.draw(0,transform(camera[0],camera[1],camera[2],0.0,37.0))
+    Host.draw(1,transform(0.0,0.0,0.0,0.0,1.0))
+    Host.draw(4,transform(0.0,0.0,0.0,0.0,1.0))
+    Host.draw(q.ids[0],q.models[0])
+    if !terrace_hud(mut s,width,height,paused) { return false }
+    if work.enabled!=0 {
+        let arrived = if s.arrived { 1i32 } else { 0 }
+        Host.trace("{\"type\":\"terrace\",\"tick\":${s.tick},\"x_mm\":${s.pos[0]},\"y_mm\":${s.pos[1]},\"z_mm\":${s.pos[2]},\"west\":$west,\"arrived\":$arrived,\"view\":$view,\"faces\":${s.faces},\"ticks\":${s.path.ticks}}")
+    }
+    true
+}

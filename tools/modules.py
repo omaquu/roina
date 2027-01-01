@@ -164,6 +164,22 @@ MODULES = {
         "outputs": {"found": "Route exists", "points": "Waypoints", "bridge_z": "First portal Z in mm",
                     "cost": "Weighted graph cost", "ticks": "Travel ticks", "expanded": "Cells expanded"},
     },
+    "walkmesh": {
+        "source": "native/modules/walkmesh/walkmesh.blood",
+        "manifest": ["walkmesh"],
+        "description": "Bake a 2 m wide ramp rising 2 m over 4 m. Sample a route between the flat decks.",
+        "inputs": {
+            "max_grade": number(500, 0, 4000, "Maximum rise in mm per horizontal metre", "integer"),
+            "start_y_mm": number(0, -10000, 10000, "Start height relative to the lower deck in mm", "integer"),
+            "snap_mm": number(50, 0, 10000, "Maximum vertical projection distance in mm", "integer"),
+            "min_width": number(500, 0, 10000, "Minimum portal span in mm", "integer"),
+            "speed": number(250, 1, 10000, "Manhattan XYZ mm per tick", "integer"),
+            "tick": number(18, 0, 2147483647, "Elapsed simulation ticks", "integer"),
+        },
+        "outputs": {"faces": "Walkable triangles", "links": "Shared portals", "found": "Route exists",
+                    "ticks": "Total travel ticks", "x_mm": "Current X", "y_mm": "Current height",
+                    "z_mm": "Current Z", "arrived": "Terminal arrival flag"},
+    },
     "simlod": {
         "source": "native/modules/simlod/simlod.blood",
         "description": "Simulate distance-based NPC decisions from a fixed position, observer at origin. Tick zero primes the state.",
@@ -463,6 +479,8 @@ def stage(folder, name):
             shutil.copyfile(blood.SRC / "modules/occlusion/horizon.blood", folder / "horizon.blood")
         patterns, _ = blood.cook_grid(folder)
         (folder / "atlas-patterns.blood").write_bytes(patterns)
+    if name in ("navmesh", "walkmesh"):
+        shutil.copyfile(blood.SRC / "modules/navmesh/navgraph.blood", folder / "navgraph.blood")
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):
             shutil.copyfile(blood.SRC / "modules" / src, folder / Path(src).name)
