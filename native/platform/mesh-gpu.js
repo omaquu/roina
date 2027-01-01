@@ -417,7 +417,15 @@ function meshDevice(device, context, pipeline, select, gather, reduce) {
       if (!asset || asset.first !== first) return 0;
       const slot = transformSlot(ptr, n);
       if (!bypass[all] || (all === 3 && !asset.widths)) return 0;
-      if (all >= 2) {
+      if (all === 3) {
+        if (count < 20 || count > 160 || count % 20) return 0;
+        const batch = new Float32Array(memory.buffer, planes >>> 0, count);
+        if (batch[17] !== count / 20) return 0;
+        // A separate uniform per draw avoids overwriting the next 256-byte
+        // transform slot. Reuse it across frames, uploading only live faces.
+        slot.occluders ??= uniform(80 + 8 * 80);
+        device.queue.writeBuffer(slot.occluders, 80, batch);
+      } else if (all === 2) {
         if (count !== 20) return 0;
         device.queue.writeBuffer(
           transforms,
@@ -440,8 +448,8 @@ function meshDevice(device, context, pipeline, select, gather, reduce) {
       const compute = encoder.beginComputePass();
       if (all === 3) {
         slot.reduce ??= bind(reduce, [
-          [1, transforms, slot.offset, 160],
           [6, asset.hiz],
+          [7, slot.occluders],
         ]);
         compute.setPipeline(reduce);
         compute.setBindGroup(0, slot.reduce);

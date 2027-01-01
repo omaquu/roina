@@ -18,6 +18,8 @@ R-042 adds [crowd avoidance](AVOIDANCE.md). The simulation owner submits a snaps
 
 R-043 adds [simulation layers](PARTITION.md) with one center, independent activation, preload and retention radii and a write-through session journal. The window revision and exact cell key qualify edits. A wake reports elapsed ticks, allowing patrols to seek to an absolute time after long absences. Loaded simulation cells do not expand terrain, job or GPU budgets.
 
+R-044 extends [GPU Hi-Z](MULTI-HIZ.md) to a batch of up to eight opaque XY panels at independent depths. The nearest individually proven depth wins per base cell. No combining partial edges across a gap. The compute passes reuse the same nine levels. A dedicated WebGPU uniform isolates the extended packet from the existing transform stride. CPU draws and single-panel callers keep their previous interfaces.
+
 R-041 adds [3D navigation](WALKMESH.md) from indexed geometry or an optional walk_model OBJ. The host converts the level to millimetre arrays. The runtime projects endpoints by height and uses the same bounded A* search as planar navigation. The simulation owns the graph and route snapshots.
 
 R-040 adds [NavMesh and A*](NAVIGATION.md) and [simulation LOD](SIMLOD.md). The simulation owns walkable XZ faces, changes to portal availability and elapsed route time. A player-relative distance tier schedules optional decisions. The next waypoint or gate closure wakes an agent immediately. Rendering reads positions and has no say in route deadlines.

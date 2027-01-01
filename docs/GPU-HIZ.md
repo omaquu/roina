@@ -1,5 +1,7 @@
 # R-024 · Indirect mesh drawing with hierarchical depth
 
+For up to eight solid faces see [the batch API and three-panel control](MULTI-HIZ.md). The single-face controls below remain available.
+
 Try the same [paged Quarry](QUARRY-HIZ.md) on desktop compute and offline WebGPU. The client supplies one known opaque rectangular face and an imported asset with up to 128 clusters. It can switch views without waiting for a previous frame. The normal game never reads the visibility result back to the CPU.
 
 | Path | Desktop | Offline HTML |

@@ -44,7 +44,11 @@ function capture() {
     return hierarchy;
   };
   GPUQueue.prototype.writeBuffer = function (buffer, at, data) {
-    if (at % 256 === 80 && data.byteLength === 80) {
+    if (
+      at % 256 === 80 &&
+      data.byteLength >= 80 &&
+      data.byteLength % 80 === 0
+    ) {
       edges.set(frame, Array.from(data));
     }
     return write.apply(this, arguments);
@@ -75,29 +79,49 @@ function capture() {
     return finish.apply(this, arguments);
   };
 
-  function checkChain(z, i) {
+  function checkChain(z, i, count) {
     const packet = edges.get(i);
-    if (!packet || !(packet[16] > 0 && packet[16] < 1))
+    if (!packet || packet.length !== count * 20 || packet[17] !== count)
       throw Error("Missing depth packet " + i);
+    const depths = [];
+    for (let k = 0; k < count; k++) {
+      const d = packet[20 * k + 16];
+      if (!(d > 0 && d < 1)) throw Error("Invalid occluder depth " + i);
+      depths.push(d);
+    }
     let at = 0,
       w = 161,
       h = 91;
-    // Check both the interior and the uncovered side of the panel.
-    // Avoid asserting on a threshold another device could round differently.
+    // Compare the entire union, including the empty spaces between panels.
+    // A conservative cell selects the nearest of the fully covering faces.
+    // Allow either result at a numerical boundary of that face alone.
+    const seen = new Set();
     for (let j = 0; j < w * h; j++) {
       const x = (2 * (j % w) + 1) / w - 1;
       const y = (2 * Math.floor(j / w) + 1) / h - 1;
-      let margin = Infinity;
-      for (let e = 0; e < 16; e += 4) {
-        margin = Math.min(
-          margin,
-          packet[e] * x + packet[e + 1] * y - packet[e + 2],
-        );
+      let nearest = 1,
+        sure = 1;
+      for (let k = 0; k < count; k++) {
+        let margin = Infinity;
+        for (let e = 20 * k; e < 20 * k + 16; e += 4) {
+          margin = Math.min(
+            margin,
+            packet[e] * x + packet[e + 1] * y - packet[e + 2],
+          );
+        }
+        if (margin >= -0.000002) nearest = Math.min(nearest, depths[k]);
+        if (margin > 0.000002) sure = Math.min(sure, depths[k]);
       }
-      if (z[j] !== 1 && z[j] !== packet[16]) throw Error("Invalid depth " + i);
-      if (Math.abs(margin) > 0.000002 && z[j] < 1 !== margin > 0)
+      if (z[j] !== 1 && !depths.includes(z[j]))
+        throw Error("Invalid depth " + i);
+      if (z[j] < nearest || z[j] > sure)
         throw Error("Wrong coverage at frame " + i + " cell " + j);
+      seen.add(z[j]);
     }
+    if (!seen.has(1) || seen.size < count + 1)
+      throw Error(
+        "Expected distinct visible panels and clear cells in frame " + i,
+      );
     // Independently reduce every child, including odd right and top tails.
     // A single uncovered cell must keep its ancestors at depth 1.
     let mixed = 0;
@@ -142,6 +166,7 @@ function capture() {
         mixed += checkChain(
           new Float32Array(raw, i * stride + imageBytes, depthBytes / 4),
           i,
+          sample.occluders,
         );
       const rgba = new Uint8Array(raw, i * stride, imageBytes).slice();
       const hash = await crypto.subtle.digest("SHA-256", rgba);
@@ -250,8 +275,8 @@ async function verify(game) {
   return pixels;
 }
 
-async function recovery() {
-  const game = await open("quarry-hiz", "", () => {
+async function recovery(variant) {
+  const game = await open(variant, "", () => {
     const configure = GPUCanvasContext.prototype.configure;
     GPUCanvasContext.prototype.configure = function (desc) {
       window.lose = async () => {
@@ -283,12 +308,12 @@ async function recovery() {
   assert.equal(await game.evaluate(() => roina.frames), 2);
   await game.close();
 
-  const fallback = await open("quarry-hiz", "benchmark", () => {
+  const fallback = await open(variant, "benchmark", () => {
     Object.defineProperty(navigator, "gpu", { value: undefined });
   });
   assert.equal(await fallback.getAttribute("body", "data-renderer"), "webgl2");
   const rows = await fallback.evaluate(() => roinaProfile.rows);
-  const reference = await records("checks/profiles/gpu-hiz-native-quarry-hiz");
+  const reference = await records("checks/profiles/gpu-hiz-native-" + variant);
   const pages = (data) => data.filter((r) => r.type === "pages");
   assert.deepEqual(pages(rows), pages(reference));
   assert.ok(!rows.some((r) => r.type === "gpu_hiz"));
@@ -296,21 +321,21 @@ async function recovery() {
 }
 
 try {
-  assert.deepEqual(
-    await verify("quarry-hiz"),
-    await verify("quarry-hiz-control"),
-  );
+  for (const variant of ["quarry-hiz", "quarry-many"]) {
+    assert.deepEqual(await verify(variant), await verify(variant + "-control"));
+    await recovery(variant);
+  }
   const probe = await open("quarry-hiz", "", depthProbe);
   assert.deepEqual(await probe.evaluate(() => window.boundaries()), [
     [0, 3, 3, 6, 9, 9],
     [3, 6, 6, 9, 12, 15],
     [0, 3, 6, 9, 12, 12],
   ]);
+  assert.equal(await probe.evaluate(() => window.batchReuse()), true);
   await probe.close();
-  await recovery();
   assert.deepEqual(errors, []);
   console.log(
-    "96 WebGPU images matched, odd pyramid edges, device restart and WebGL fallback passed.",
+    "Both 96-frame WebGPU pairs matched, including depth, restart and WebGL fallback.",
   );
 } finally {
   await browser.close();

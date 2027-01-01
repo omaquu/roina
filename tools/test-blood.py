@@ -179,13 +179,15 @@ pub fn fragment_shader() -> str { "" }
 
     def test_depth_and_routes_are_opt_in(self):
         for name in ("patrol", "patrol-control", "quarry-hiz", "quarry-hiz-control", "atlas-ridge-hiz",
+                     "quarry-many", "quarry-many-control",
                      "quarry", "prism", "atlas-ridge", "atlas-ridge-control", "frontier"):
             with self.subTest(name=name):
                 config, files = blood.source_set(name)
-                enabled = name.startswith("patrol") or "hiz" in name
+                enabled = name.startswith(("patrol", "quarry-many")) or "hiz" in name
                 self.assertEqual(enabled, "hiz" in config["modules"])
                 self.assertEqual(enabled, "pyramid.blood" in {f.name for f in files})
-                self.assertEqual(name.startswith("quarry-hiz"), blood.SRC / "modules/hiz/gpu/packet.blood" in files)
+                self.assertEqual(name.startswith(("quarry-hiz", "quarry-many")),
+                                 blood.SRC / "modules/hiz/gpu/packet.blood" in files)
                 self.assertEqual(name.startswith("patrol"), "routes" in config["modules"])
                 self.assertTrue(all(f.exists() for f in files))
                 if "meshpages" in config["modules"]:

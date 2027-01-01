@@ -250,12 +250,14 @@ int32_t roina_gpu_pyramid(const float *boxes, size_t n, const int32_t *widths, s
 int32_t roina_gpu_draw(int32_t first, const float *model, size_t n, int32_t all,
                        const float *planes, size_t count) {
     if (!mesh_gpu.count || first != mesh_gpu.first || !model || n != 16 || all < 0 || all > 3 ||
-        (all == 3 && !mesh_gpu.widths[0]) || (all >= 2 && (!planes || count != 20)))
+        (all == 2 && (!planes || count != 20)) ||
+        (all == 3 && (!mesh_gpu.widths[0] || !planes || count < 20 || count > 160 ||
+                      count % 20 != 0 || planes[17] != (float)(count / 20))))
         return 0;
     pUseProgram(mesh_gpu.program);
     pUniformMatrix4fv(mesh_gpu.model, 1, GL_FALSE, model);
     pUniform1i(mesh_gpu.bypass, all);
-    if (all >= 2) pUniform4fv(mesh_gpu.cover, 5, planes);
+    if (all >= 2) pUniform4fv(mesh_gpu.cover, (GLsizei)(count / 4), planes);
     if (all == 3) {
         // One dispatch per level. Each group covers a column, so the
         // shader can recover the current level from gl_NumWorkGroups.x.

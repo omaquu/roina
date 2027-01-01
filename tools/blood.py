@@ -34,7 +34,8 @@ def pinned(module):
     return path
 
 
-QUARRY_HIZ = ("quarry-hiz", "quarry-hiz-control")
+QUARRY_MANY = ("quarry-many", "quarry-many-control")
+QUARRY_HIZ = ("quarry-hiz", "quarry-hiz-control", *QUARRY_MANY)
 
 
 def sample_name(name):
@@ -225,7 +226,8 @@ def stage(folder, name, target):
         if "hiz" in config["modules"]:
             (folder / "depth-config.blood").write_text(
                 "namespace roina\n"
-                f"priv const QUARRY_HIZ: bool = {str(name != 'quarry-hiz-control').lower()}\n"
+                f"priv const QUARRY_HIZ: bool = {str(name not in ('quarry-hiz-control', 'quarry-many-control')).lower()}\n"
+                f"priv const QUARRY_MANY: bool = {str(name in QUARRY_MANY).lower()}\n"
                 f"priv const PATROL_HIZ: bool = {str(name != 'patrol-control').lower()}\n", encoding="utf-8")
         if "world_seed" in config:
             budget = 600 if name == "frontier-adaptive" else 0

@@ -18,7 +18,7 @@ Blood 0.0.28 check and lint passed on both experimental Quarry clients with 31 t
 
 ## Limitations
 
-This GPU pass tests the known opaque shutter in the paged path. The current schedule adds nine compute dispatches to active views. Profiling also computes the CPU cut as an independent reference. The numbers are from software rendering. General scene depth, GPU traversal of deeper LOD trees, physical device performance and release sign-off remain open.
+The original R-024 test uses one known opaque shutter. R-044 extends the paged path to multiple rectangles. The current schedule adds nine compute dispatches to active views. Profiling also computes the CPU cut as an independent reference. The numbers are from software rendering. General scene depth, GPU traversal of deeper LOD trees, physical device performance and release sign-off remain open.
 
 ## Rollback
 
@@ -36,6 +36,12 @@ Continue on feature/r-043-blood-world-partition until merged. [Partition](docs/P
 
 Blood 0.0.28 check and lint passed with 57 tests including a same-key restart. Two 96-frame routes across three Frontier variants and four device modes checked exact keys, patrols, stale jobs and the terrain baseline. One center per layer, 81 resident cells and 256 session edits. Disk saves are separate work. Omit partition or choose frontier to use only the existing region and wisp systems.
 
+## R-044 · Multiple GPU occluders · 2027-01-01
+
+Continue on feature/r-044-blood-multi-hiz until merged. [Quarry Many](docs/MULTI-HIZ.md) extends R-024 with one to eight independently projected solid rectangles at different depths. The program still needs opaque geometry supplied by the caller. It cannot infer full-scene depth or holes within a face.
+
+Blood 0.0.28 check and lint passed with 33 tests for each Hi-Z variant. In the 96-frame three-panel recording GL 4.3 submitted 292,692 of 355,836 indices. With the detail sidecar absent it submitted 264,888 of 323,184. The browser comparison matched all 96 presentations and 45 active depth chains on WebGPU. These software tests verify visibility and draw work only. Use quarry-many-control to keep all in-frustum geometry or quarry-hiz for the earlier single face.
+
 ## History of SDK work
 
 - **R-023** adds [Blood Hi-Z](docs/HIZ.md) and [Patrol](docs/PATROL.md) routes in [#28](https://github.com/omaquu/roina/pull/28). All 97 couriers retained their route digests. The marked courier arrived offscreen at tick 80 and reappeared at its goal. The 96-frame comparisons saved 651,880 Patrol and 19,194 Quarry triangles.
@@ -52,7 +58,7 @@ Blood 0.0.28 check and lint passed with 57 tests including a same-key restart. T
 
 ### NPC navigation and simulation
 
-**R-041 · 2027-01-01** · Continue navigation on feature/r-041-blood-walkmesh until merged. This work builds on [R-040](https://github.com/omaquu/roina/pull/30) at a8926a5. The renderer work landed in [#29](https://github.com/omaquu/roina/pull/29).
+**R-041 · 2027-01-01** · [3D navigation](https://github.com/omaquu/roina/pull/31) builds on [R-040](https://github.com/omaquu/roina/pull/30). The renderer work landed in [#29](https://github.com/omaquu/roina/pull/29).
 
 - **R-041** adds [Terrace and walkmesh](docs/WALKMESH.md). A host-only Blood converter consumes the game's walk_model OBJ. Runtime geometry and the A* graph share indexed positions. The headless catalog has 80 calls.
 - **Verified** with Blood 0.0.28, 27 Terrace tests, 8 converter tests, 30 tests per Crossing variant and a fresh SDK project. Linux and offline Chromium agree on all 96 presentations including the 2 m climb and delivery at tick 81. Browser input switches to the west route. Repeat the [Terrace checks](docs/WALKMESH.md#verify) and [Crossing checks](docs/NAVIGATION.md#verify) when changing the shared graph.

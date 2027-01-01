@@ -12,6 +12,8 @@ Use the [Bloodlathe agent workflow](docs/LATHE-AGENT.md) to create a model. [Sho
 
 **[Frontier · Outposts](docs/PARTITION.md)** · Run `./roina build frontier-partition both` to test simulation cells independently from streamed terrain. Use the `partition` agent call to inspect an out-and-back trip. Compare both recordings with Frontier and Frontier Adaptive.
 
+**[Quarry · Multiple occluders](docs/MULTI-HIZ.md)** · Build `quarry-many` and `quarry-many-control` for both targets. Run the GPU depth checks on both pairs. Hand `draw_pages_batch` only opaque rectangles actually drawn for the current camera.
+
 **[Terrace · Sky Gardens](docs/WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer. Compare the east and west deliveries on both targets and rerun Crossing after changing the shared graph.
 
 **[Crossing · River Post](docs/NAVIGATION.md)** · Create a delivery route with `./roina new myport --template crossing`. Close a bridge to reroute the courier using NavMesh and A*. Compare [simulation LOD](docs/SIMLOD.md) with `crossing-full`. Run both clients and compare route digests, arrivals, decision counts and live detours. Call `navmesh` and `simlod` from the catalog. Keep urgent events and movement independent of the camera.
