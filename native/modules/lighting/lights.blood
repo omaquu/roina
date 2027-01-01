@@ -1,0 +1,147 @@
+namespace roina
+
+// Build one immutable packet on the render thread per scene and frame.
+// The Frame UBO continues to own the six materials, camera and sunlight.
+// Lighting holds 32 more vec4s in a separate optional block.
+pub struct LightRig {
+    lamps: u64 = 0
+    shapes: u64 = 0
+    data: [f32;128] = [0.0;128]
+}
+
+@derive(Copy)
+pub enum Shadows { Soft, Hard, Off }
+
+priv fn position_ok(p:[f64;3]) -> bool {
+    for coord in p { if !(std.f64.abs(coord)<=10000.0) { return false } }
+    true
+}
+
+priv fn color_ok(c:[f64;3]) -> bool {
+    for k in c { if !(k>=0.0 && k<=1.0) { return false } }
+    true
+}
+
+priv fn LightRig.pack(mut r:LightRig,offset:u64,xyz:[f64;3],w:f64) {
+    for i in 0u64..3 { r.data[offset+i] = xyz[i].to_f32() }
+    r.data[offset+3] = w.to_f32()
+}
+
+pub fn LightRig.point(mut r:LightRig,p:[f64;3],rgb:[f64;3],power:f64,reach:f64,radius:f64) -> bool {
+    if r.lamps>=4 || !position_ok(p) || !color_ok(rgb) ||
+       !(power>=0.0 && power<=1.0e6 && reach>=0.001 && reach<=10000.0 &&
+         radius>=0.0 && radius<reach) { return false }
+    let off = 4*r.lamps
+    r.pack(8+off,p,radius)
+    r.pack(24+off,[power*rgb[0],power*rgb[1],power*rgb[2]],reach)
+    r.lamps += 1
+    true
+}
+
+pub fn LightRig.sphere(mut r:LightRig,center:[f64;3],radius:f64) -> bool {
+    if r.shapes>=11 || !position_ok(center) || !(radius>=1.0e-5 && radius<=10000.0) { return false }
+    r.pack(40+4*r.shapes,center,radius)
+    r.shapes += 1
+    true
+}
+
+pub fn LightRig.box(mut r:LightRig,center:[f64;3],half:[f64;3]) -> bool {
+    if r.shapes>=11 || !position_ok(center) { return false }
+    for h in half { if !(h>=1.0e-5 && h<=10000.0) { return false } }
+    r.pack(40+4*r.shapes,center,0.0)
+    r.pack(84+4*r.shapes,half,0.0)
+    r.shapes += 1
+    true
+}
+
+pub fn LightRig.bind(mut r:LightRig,ambient:[f64;3],sun_slope:f64,bias:f64,mode:Shadows) -> bool needs { Host } {
+    if r.lamps>4 || r.shapes>11 || !color_ok(ambient) ||
+       !(sun_slope>=0.0 && sun_slope<=1.0 && bias>=0.0 && bias<=0.1) { return false }
+    let flags:f64 = match mode { .Soft => 0.0, .Hard => 1.0, .Off => 2.0 }
+    r.pack(0,[r.lamps.to_f64(),r.shapes.to_f64(),flags],sun_slope)
+    r.pack(4,ambient,bias)
+    Host.lights(r.data)==1
+}
+
+test "lighting block rejects bad records atomically and never overlaps array ranges" {
+    let r = LightRig {}
+    let origin:[f64;3] = [0.0;3]
+    assert !r.point([std.f64.NAN,0.0,0.0],origin,1.0,2.0,0.2)
+    assert !r.point(origin,[0.1,-0.01,0.0],1.0,2.0,0.2)
+    assert !r.point(origin,origin,0.0,2.0,2.0)
+    assert !r.sphere(origin,0.0) && !r.box(origin,[std.f64.INFINITY,1.0,2.0])
+    assert r.lamps==0 && r.shapes==0
+    for v in r.data { assert v==0.0 }
+    for _ in 0..4 { assert r.point(origin,[1.0,0.25,0.0],4.0,8.0,0.5) }
+    assert !r.point(origin,origin,1.0,2.0,0.2)
+    for _ in 0..10 { assert r.sphere(origin,1.0) }
+    assert r.box([1.0,2.0,3.0],[0.2,0.5,0.75])
+    assert !r.box(origin,[0.1,0.1,0.1]) && !r.sphere(origin,0.1)
+    assert r.data[23]==0.5 && r.data[24]==4.0 && r.data[25]==1.0 && r.data[39]==8.0
+    assert r.data[43]==1.0 && r.data[79]==1.0 && r.data[82]==3.0 && r.data[83]==0.0
+    assert r.data[125]==0.5 && r.data[126]==0.75 && r.data[127]==0.0
+}
+
+// CPU visibility query for an already bound rig. Gameplay can sample
+// visibility independently of GPU readback (e.g. light-sensitive switches).
+pub fn LightRig.visibility(r:LightRig,index:u64,point:[f64;3],normal:[f64;3]) -> f64 {
+    if index>=r.lamps || r.lamps>4 || r.shapes>11 || !position_ok(point) { return 0.0 }
+    let start = point
+    let l:[f64;3] = [0.0;3]
+    let d2 = 0.0
+    let len = 0.0
+    let nl = 0.0
+    for i in 0u64..3 {
+        start[i] += normal[i]*r.data[7].to_f64()
+        let delta = r.data[8+4*index+i].to_f64()-point[i]
+        l[i] = delta-normal[i]*r.data[7].to_f64()
+        d2 += delta*delta
+        len += l[i]*l[i]
+        nl += normal[i]*delta
+    }
+    let reach = r.data[27+4*index].to_f64()
+    if !(nl>0.0 && d2<reach*reach) { return 0.0 }
+    len = std.f64.sqrt(len)
+    if r.data[2]>1.5 || len<=1.0e-6 { return 1.0 }
+    for i in 0u64..3 { l[i] /= len }
+    let slope = if r.data[2]>0.5 { 0.0f64 } else { r.data[11+4*index].to_f64()/len }
+    let lit = 1.0
+    for i in 0u64..r.shapes {
+        let c:[f64;3] = [0.0;3]
+        let h:[f64;3] = [0.0;3]
+        for j in 0u64..3 {
+            c[j] = r.data[40+4*i+j].to_f64()
+            h[j] = r.data[84+4*i+j].to_f64()
+        }
+        let radius = r.data[43+4*i].to_f64()
+        let visible = if radius>0.0 { lighting.sphere_visibility(start,l,len,slope,c,radius) }
+            else { lighting.box_visibility(start,l,len,slope,c,h) }
+        lit = std.f64.min(lit,visible)
+    }
+    lit
+}
+
+test "the same bound point sees a moving caster in soft, hard and disabled modes" {
+    let r = LightRig {}
+    let floor:[f64;3] = [0.0;3]
+    let up:[f64;3] = [0.0,1.0,0.0]
+    assert r.point([0.0,2.0,0.0],[1.0;3],2.0,4.0,0.25)
+    assert r.visibility(0,floor,up)==1.0
+    assert r.visibility(1,floor,up)==0.0
+    assert r.visibility(0,[5.0,0.0,0.0],up)==0.0
+    assert r.visibility(0,floor,[1.0,0.0,0.0])==0.0
+    assert r.box([0.625,1.0,0.0],[0.5,0.25,0.25])
+    assert r.visibility(0,floor,up)==1.0
+    assert r.sphere([0.49,1.0,0.0],0.5)
+    let soft = r.visibility(0,floor,up)
+    assert soft>0.0 && soft<0.5
+    r.data[2] = 1.0
+    assert r.visibility(0,floor,up)==0.0
+    r.data[2] = 2.0
+    assert r.visibility(0,floor,up)==1.0
+    r.data[2] = 0.0
+    r.data[44] = 1.0
+    assert r.visibility(0,floor,up)==1.0
+    r.data[40] = 0.0
+    assert r.visibility(0,floor,up)==0.0
+}

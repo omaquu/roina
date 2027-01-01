@@ -27,6 +27,8 @@ extern service Host {
     fn page_read(offset: i32, mut bytes: [u8]) -> i32 = "roina_page_read"
     fn mesh_flags(mut ready: [u8]) -> () = "roina_mesh_flags"
     fn mesh_release(id: i32) -> () = "roina_mesh_release"
+    // Optional std140 lighting block. Exactly 32 vec4 values at binding one.
+    fn lights(data: [f32]) -> i32 = "roina_lights"
     fn begin(frame: [f32]) -> () = "roina_begin"
     fn draw(id: i32, model: [f32]) -> () = "roina_draw"
     fn present() -> () = "roina_present"
@@ -47,6 +49,8 @@ extern service Host {
     // A positive revision identifies exactly one immutable set of samples.
     // 1 accepted/ready, 0 unavailable/failure, -1 busy/pending.
     fn live_submit(revision: i32, count: i32, data: [i32]) -> i32 = "roina_live_submit"
+    // Number of background stream workers available to this owner.
+    fn stream_capacity(width: i32) -> i32 = "roina_stream_capacity"
     // Stream transport borrows its snapshot only until submission returns.
     fn stream_submit(revision: i32, count: i32, data: [i32], width: i32) -> i32 = "roina_stream_submit"
     fn live_poll(revision: i32) -> i32 = "roina_live_poll"

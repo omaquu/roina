@@ -13,6 +13,7 @@ function runJobs() {
             throw Error("Unavailable in worker");
           };
         }
+        imports.env.roina_now = () => performance.now() / 1000;
         imports.env.roina_job_result = (ptr, n) => {
           if (output || n < 0 || n > 4 * 1024 * 1024)
             throw Error("Invalid job result");
@@ -146,6 +147,7 @@ export function createHost(canvas, onTrace, freshCanvas) {
     program,
     model,
     frame,
+    lights,
     events,
     lost = false;
   const sources = new Set();
@@ -496,8 +498,9 @@ export function createHost(canvas, onTrace, freshCanvas) {
     }
     vertexBank = null;
     gl.deleteBuffer(frame ?? null);
+    gl.deleteBuffer(lights ?? null);
     gl.deleteProgram(program ?? null);
-    gl = program = frame = model = null;
+    gl = program = frame = lights = model = null;
   }
   function compile(kind, ptr, n) {
     const source = text(ptr, n).replace(
@@ -565,6 +568,11 @@ export function createHost(canvas, onTrace, freshCanvas) {
       )
         return 0;
       return dispatch(liveModule, count, revision, ptr, n, !!stats, null);
+    },
+    roina_stream_capacity(_width) {
+      if (!liveModule || lost || failed || typeof Worker === "undefined")
+        return 0;
+      return Math.min(3, navigator.hardwareConcurrency || 1);
     },
     roina_stream_submit(revision, count, ptr, n, _width) {
       // The owner supplies lane capacity on desktop. Here every WASM
@@ -640,6 +648,22 @@ export function createHost(canvas, onTrace, freshCanvas) {
           ) > 192
         )
           throw Error("Expected model and a Frame block of up to 192 bytes");
+        const sceneLights = gl.getUniformBlockIndex(program, "Lighting");
+        if (sceneLights !== gl.INVALID_INDEX) {
+          if (
+            gl.getActiveUniformBlockParameter(
+              program,
+              sceneLights,
+              gl.UNIFORM_BLOCK_DATA_SIZE,
+            ) !== 512
+          )
+            throw Error("Expected a 512-byte Lighting block");
+          gl.uniformBlockBinding(program, sceneLights, 1);
+          lights = gl.createBuffer();
+          gl.bindBuffer(gl.UNIFORM_BUFFER, lights);
+          gl.bufferData(gl.UNIFORM_BUFFER, 512, gl.DYNAMIC_DRAW);
+          gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, lights);
+        }
         gl.uniformBlockBinding(program, block, 0);
         frame = gl.createBuffer();
         gl.bindBuffer(gl.UNIFORM_BUFFER, frame);
@@ -857,6 +881,26 @@ export function createHost(canvas, onTrace, freshCanvas) {
         stats[1] += (performance.now() - start) / 1000;
       }
       return mesh.count ? 1 : 0;
+    },
+    roina_lights(ptr, n) {
+      if (
+        !gl ||
+        lost ||
+        !lights ||
+        n !== 128 ||
+        ptr & 3 ||
+        (ptr >>> 0) + 512 > memory.buffer.byteLength
+      )
+        return 0;
+      const start = stats && performance.now();
+      gl.bindBuffer(gl.UNIFORM_BUFFER, lights);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, floats(), ptr >>> 2, n);
+      gl.bindBuffer(gl.UNIFORM_BUFFER, frame);
+      if (stats) {
+        stats[0] += 512;
+        stats[1] += (performance.now() - start) / 1000;
+      }
+      return 1;
     },
     roina_begin(ptr, n) {
       if (!gl || lost || n !== 48) return;

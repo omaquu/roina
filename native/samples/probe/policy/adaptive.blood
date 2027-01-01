@@ -1,0 +1,7 @@
+namespace roina
+
+// Experimental owner CPU target. The upload cap covers three worst-case
+// cell meshes, matching the fixed comparison. Reset clears all estimates.
+priv fn probe_limits() -> StreamLimits {
+    StreamLimits { owner_us:600, upload_bytes:2359296 }
+}

@@ -101,6 +101,7 @@ static struct {
     SDL_AudioDeviceID audio;
     int pad_init, audio_tried;
     GLint model;
+    GLuint frame, lights;
     GLuint plane;
     int plane_w, plane_h;
     GLuint bank, elements, shared_vao;
@@ -303,11 +304,24 @@ static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) 
         return 0;
     }
     pUniformBlockBinding(program, block, 0);
-    GLuint ubo;
-    pGenBuffers(1, &ubo);
-    pBindBuffer(GL_UNIFORM_BUFFER, ubo);
+    GLuint lighting = pGetUniformBlockIndex(program, "Lighting");
+    if (lighting != GL_INVALID_INDEX) {
+        pGetActiveUniformBlockiv(program, lighting, GL_UNIFORM_BLOCK_DATA_SIZE, &bytes);
+        if (bytes != 512) {
+            fprintf(stderr, "Expected a 512-byte Lighting block\n");
+            return 0;
+        }
+        pUniformBlockBinding(program, lighting, 1);
+        pGenBuffers(1, &host.lights);
+        pBindBuffer(GL_UNIFORM_BUFFER, host.lights);
+        const float dark[128] = {0};
+        pBufferData(GL_UNIFORM_BUFFER, sizeof dark, dark, GL_DYNAMIC_DRAW);
+        pBindBufferBase(GL_UNIFORM_BUFFER, 1, host.lights);
+    }
+    pGenBuffers(1, &host.frame);
+    pBindBuffer(GL_UNIFORM_BUFFER, host.frame);
     pBufferData(GL_UNIFORM_BUFFER, FRAME_FLOATS * sizeof(float), NULL, GL_DYNAMIC_DRAW);
-    pBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo);
+    pBindBufferBase(GL_UNIFORM_BUFFER, 0, host.frame);
     pEnable(GL_DEPTH_TEST);
     pDepthFunc(GL_LEQUAL);
     return gl_ok("pipeline");
@@ -326,6 +340,8 @@ void roina_close(void) {
 #ifdef ROINA_COMPUTE
     mesh_gpu_close();
 #endif
+    if (host.lights) pDeleteBuffers(1, &host.lights);
+    if (host.frame) pDeleteBuffers(1, &host.frame);
     if (host.shared_vao) pDeleteVertexArrays(1, &host.shared_vao);
     if (host.elements) pDeleteBuffers(1, &host.elements);
     if (host.bank) pDeleteBuffers(1, &host.bank);
@@ -522,6 +538,19 @@ int32_t roina_mesh(int32_t id, const float *data, size_t n) {
         if (host.mesh[id].count) host.profile.bytes += n * sizeof(float);
     }
     return host.mesh[id].count > 0;
+}
+
+int32_t roina_lights(const float *data, size_t n) {
+    if (!host.context || !host.lights || !data || n != 128) return 0;
+    double start = host.profile.active ? roina_now() : 0;
+    pBindBuffer(GL_UNIFORM_BUFFER, host.lights);
+    pBufferSubData(GL_UNIFORM_BUFFER, 0, 512, data);
+    pBindBuffer(GL_UNIFORM_BUFFER, host.frame);
+    if (host.profile.active) {
+        host.profile.bytes += 512;
+        host.profile.upload_seconds += roina_now() - start;
+    }
+    return gl_ok("lighting update");
 }
 
 void roina_begin(const float *frame, size_t n) {
@@ -779,13 +808,19 @@ static int finished(void) {
     return 1;
 }
 
+int32_t roina_stream_capacity(int32_t lanes) {
+    if (lanes <= 1) return 0;
+    return lanes - 1 < WORKER_LIMIT ? lanes - 1 : WORKER_LIMIT;
+}
+
 int32_t roina_stream_submit(int32_t revision, int32_t count, const int32_t *data,
                             size_t n, int32_t lanes) {
     if (stream.discard && finished()) clear_batch();
     if (stream.count) return -1;
     if (revision < 1 || count < 1 || count > WORKER_LIMIT || lanes < 2 ||
         !data || !n || n > SNAPSHOT_WORDS) return 0;
-    int active = lanes - 1 < count ? lanes - 1 : count;
+    int available = roina_stream_capacity(lanes);
+    int active = available < count ? available : count;
     for (int i = 0; i < active; ++i) {
         Worker *lane = &stream.workers[i];
         if (lane->thread) continue;
@@ -851,6 +886,7 @@ int32_t roina_job_read(float *data, size_t n) {
 int32_t roina_job_result(const float *data, size_t n) { (void)data; (void)n; return 0; }
 int32_t roina_job_size(void) { return 0; }
 int32_t roina_job_read(float *data, size_t n) { (void)data; (void)n; return 0; }
+int32_t roina_stream_capacity(int32_t lanes) { (void)lanes; return 0; }
 int32_t roina_stream_submit(int32_t revision, int32_t count, const int32_t *data,
                             size_t n, int32_t lanes) {
     (void)revision; (void)count; (void)data; (void)n; (void)lanes;

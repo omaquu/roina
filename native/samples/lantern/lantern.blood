@@ -1,0 +1,137 @@
+namespace roina
+
+@repr(C)
+@derive(Copy)
+pub struct Scene {
+    x: i32 = 0
+    z: i32 = 0
+    tick: i32 = 0
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+// Disc of radius 2.1 m keeps the sphere clear of every pedestal.
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    let x = s.x+keys[6]-keys[5]
+    let z = s.z+keys[4]-keys[3]
+    if x*x+z*z<=42*42 {
+        s.x = x
+        s.z = z
+    } else if x*x<s.x*s.x { s.x=x }
+    else if z*z<s.z*s.z { s.z=z }
+    s.tick = (s.tick+1)%660
+}
+
+pub fn game_metric(s:Scene) -> f64 { (10000+s.x*100+s.z).to_f64() }
+
+pub fn game_test() -> bool {
+    let keys:[i32;11] = [0;11]
+    let s = Scene {}
+    keys[3] = 1
+    keys[6] = 1
+    for _ in 0..330 { game_tick(mut s,keys) }
+    if s.x!=29 || s.z!= -29 || s.tick!=330 { return false }
+    keys[3] = 0
+    keys[6] = 0
+    keys[4] = 1
+    keys[5] = 1
+    for _ in 0..330 { game_tick(mut s,keys) }
+    let umbra = lighting.probe(0.0,0.0,-2.0,0.24,-1.0,0.5,0.0)
+    s.x== -29 && s.z==29 && s.tick==0 && umbra[0]==0.0
+}
+
+test "diagonal motion remains on the dial and the lamp loops" { assert game_test() }
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    Host.mesh(0,distance_mesh())==1 && Host.mesh(1,courtyard())==1 &&
+    Host.mesh(2,enamel())==1 && Host.mesh(3,ember())==1
+}
+
+priv fn lantern_hud(width:i32,height:i32,paused:i32,view:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/430,height/270))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000)
+    }
+    let mint:u32 = 0x7affed
+    let gold:u32 = 0xffc767
+    let right = width/scale-116
+    hud.panel(10,10,106,38)
+    hud.label(20,17,2,if paused!=0 { "PAUSED" } else { "LANTERN" },0xfff0cc)
+    hud.label(20,35,1,"SOLSTICE DIAL",gold)
+    if right>118 {
+        hud.panel(right,10,106,38)
+        hud.label(right+10,18,1,"SHADOWS",mint)
+        hud.label(right+10,29,2,if view==0 { "SOFT" } else if view==1 { "HARD" } else { "OFF" },0xfff0cc)
+        for i in 0i32..3 {
+            hud.rect(right+72+i*8,31,5,9,if i==view { gold } else { 0x425878 })
+        }
+    }
+    let x = (width/scale-276)/2
+    let y = height/scale-30
+    if x>0 && y>70 {
+        hud.panel(x,y,276,23)
+        hud.key(x+8,y+4,"WASD","ORB")
+        hud.key(x+80,y+4,"C","SHADOW")
+        hud.key(x+150,y+4,"P","PAUSE")
+        hud.key(x+214,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+priv fn dial_palette(mut frame:[f32]) -> bool {
+    frame[20] = 0.53
+    frame[21] = 0.69
+    frame[22] = -0.78
+    frame[23] = 0.88
+    set_material(mut frame,0,Material { roughness:0.63 }) &&
+    set_material(mut frame,1,Material { roughness:0.29,metallic:0.83,emission:0.045 }) &&
+    set_material(mut frame,2,Material { roughness:0.36,emission:1.55 }) &&
+    set_material(mut frame,3,Material { roughness:0.25,metallic:0.44 }) &&
+    set_material(mut frame,4,Material { roughness:0.29,emission:6.4 }) &&
+    set_material(mut frame,5,Material { roughness:0.4,metallic:0.4 })
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    let aspect = width.to_f64()/height.to_f64()
+    let camera:[f64;10] = [0.0,6.45,9.3,0.0,0.26,0.0,0.437/std.f64.min(1.0,aspect/1.26),aspect,0.1,100.0]
+    let a = TURN*s.tick.to_f64()/660.0
+    let ember_x = -2.63*std.f64.cos(a)
+    let ember_y = 2.18+0.38*std.f64.sin(3.0*a)
+    let ember_z = -0.96+1.18*std.f64.sin(2.0*a)
+    let x = s.x.to_f64()*0.05
+    let z = s.z.to_f64()*0.05
+    let y = 0.832
+    let rig = LightRig {}
+    if !rig.point([ember_x,ember_y,ember_z],[1.0,0.415,0.103],37.0,9.5,0.335) ||
+       !rig.point([2.62,2.52,1.56],[0.06,0.50,1.0],13.0,7.8,0.23) ||
+       !rig.sphere([x,y,z],0.82) { return false }
+    for i in 0i32..6 {
+        let p = pillar(i)
+        if !rig.box([p[0],p[1]*0.5,p[2]],[0.245,p[1]*0.5,0.245]) { return false }
+    }
+    let mode:Shadows = if view==0 { .Soft } else if view==1 { .Hard } else { .Off }
+    if !rig.bind([0.11,0.17,0.39],0.019,0.0015,mode) { return false }
+    if work.enabled!=0 {
+        let direct = rig.visibility(0,[1.09,0.0,0.49],[0.0,1.0,0.0])
+        Host.trace("{\"type\":\"lighting\",\"light\":[${ember_x},${ember_y},${ember_z}],\"caster\":[$x,$y,$z],\"mode\":$view,\"direct\":$direct}")
+    }
+    let q = Queue {}
+    let identity = transform(0.0,0.0,0.0,0.0,1.0)
+    q.add(0,identity,43.0)
+    q.add(1,identity,5.3)
+    q.add(2,transform(x,y,z,-0.5+2.0*a,0.82),0.82)
+    q.add(3,transform(ember_x,ember_y,ember_z,0.56+3.0*a,1.0),0.5)
+    let frame:[f32;48] = [0.0;48]
+    if !dial_palette(mut frame) || !submit(q,camera,mut frame) { return false }
+    let key = view+3*paused
+    if key!=s.hud_key || width!=s.width || height!=s.height {
+        if Host.mesh(4,lantern_hud(width,height,paused,view))!=1 { return false }
+        s.hud_key = key
+        s.width = width
+        s.height = height
+    }
+    Host.draw(4,identity)
+    true
+}
