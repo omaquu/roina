@@ -18,6 +18,7 @@ typedef struct {
 } VImage;
 
 enum { MAX_IMAGES = 16 };
+enum { V_IDLE, V_STARTED, V_SCENE };
 static struct {
     VkInstance instance;
     VkSurfaceKHR surface;
@@ -82,10 +83,11 @@ static int v_buffer(VBuffer *b, VkDeviceSize size, VkBufferUsageFlags usage) {
     return 1;
 }
 
-static int v_image(VImage *target, VkFormat format, VkImageAspectFlags aspect, VkImageUsageFlags use) {
+static int v_image(VImage *target, VkFormat format, VkImageAspectFlags aspect, VkImageUsageFlags use,
+                   VkExtent2D extent) {
     if (!target->image) {
         VkImageCreateInfo image = { .sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType=VK_IMAGE_TYPE_2D,
-            .format=format, .extent={vk.extent.width,vk.extent.height,1}, .mipLevels=1, .arrayLayers=1,
+            .format=format, .extent={extent.width,extent.height,1}, .mipLevels=1, .arrayLayers=1,
             .samples=VK_SAMPLE_COUNT_1_BIT, .usage=use };
         VCHECK(vkCreateImage(vk.device,&image,NULL,&target->image));
         VkMemoryRequirements req;
@@ -148,9 +150,9 @@ static int v_targets(int w, int h) {
         VCHECK(vkGetSwapchainImagesKHR(vk.device,vk.chain,&vk.images,images));
         for (unsigned i=0; i<vk.images; ++i) vk.color[i].image=images[i];
     }
-    if (!v_image(&vk.depth,VK_FORMAT_D32_SFLOAT,VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) return 0;
+    if (!v_image(&vk.depth,VK_FORMAT_D32_SFLOAT,VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,vk.extent)) return 0;
     for (unsigned i=0; i<vk.images; ++i) {
-        if (!v_image(&vk.color[i],VK_FORMAT_B8G8R8A8_UNORM,VK_IMAGE_ASPECT_COLOR_BIT,usage)) return 0;
+        if (!v_image(&vk.color[i],VK_FORMAT_B8G8R8A8_UNORM,VK_IMAGE_ASPECT_COLOR_BIT,usage,vk.extent)) return 0;
         VkImageView views[] = {vk.color[i].view,vk.depth.view};
         VkFramebufferCreateInfo info = { .sType=VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
             .renderPass=vk.pass, .attachmentCount=2, .pAttachments=views,
@@ -159,6 +161,12 @@ static int v_targets(int w, int h) {
     }
     return 1;
 }
+
+static int v_start(void);
+static void v_emit(int id,const float *model);
+#ifdef ROINA_SHADOW
+#include "sun.h"
+#endif
 
 static int v_pipeline(void) {
     VkAttachmentDescription attachments[] = {
@@ -177,18 +185,28 @@ static int v_pipeline(void) {
 
     VkDescriptorSetLayoutBinding bindings[] = {
         {0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,NULL},
-        {1,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,NULL}
+        {1,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,NULL},
+#ifdef ROINA_SHADOW
+        {2,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,NULL},
+        {3,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,NULL},
+#endif
     };
     VkDescriptorSetLayoutCreateInfo layout = { .sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .bindingCount=2, .pBindings=bindings };
+        .bindingCount=sizeof bindings/sizeof bindings[0], .pBindings=bindings };
     VCHECK(vkCreateDescriptorSetLayout(vk.device,&layout,NULL,&vk.bindings));
     VkPushConstantRange model = {VK_SHADER_STAGE_VERTEX_BIT,0,64};
     VkPipelineLayoutCreateInfo pipeline = { .sType=VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount=1, .pSetLayouts=&vk.bindings, .pushConstantRangeCount=1, .pPushConstantRanges=&model };
     VCHECK(vkCreatePipelineLayout(vk.device,&pipeline,NULL,&vk.layout));
-    VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,2};
+    VkDescriptorPoolSize sizes[] = {
+#ifdef ROINA_SHADOW
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,3}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1}
+#else
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,2}
+#endif
+    };
     VkDescriptorPoolCreateInfo pool = { .sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets=1, .poolSizeCount=1, .pPoolSizes=&size };
+        .maxSets=1, .poolSizeCount=sizeof sizes/sizeof sizes[0], .pPoolSizes=sizes };
     VCHECK(vkCreateDescriptorPool(vk.device,&pool,NULL,&vk.descriptors));
     VkDescriptorSetAllocateInfo alloc = { .sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .descriptorPool=vk.descriptors, .descriptorSetCount=1, .pSetLayouts=&vk.bindings };
@@ -240,6 +258,9 @@ static int v_pipeline(void) {
         .pViewportState=&vp, .pRasterizationState=&raster, .pMultisampleState=&multi,
         .pDepthStencilState=&z, .pColorBlendState=&blend, .pDynamicState=&dynamic, .layout=vk.layout, .renderPass=vk.pass };
     VCHECK(vkCreateGraphicsPipelines(vk.device,VK_NULL_HANDLE,1,&info,NULL,&vk.pipeline));
+#ifdef ROINA_SHADOW
+    if (!v_sun_pipeline(info)) return 0;
+#endif
     return 1;
 }
 
@@ -248,6 +269,9 @@ static void v_close(void) {
         vkDeviceWaitIdle(vk.device);
         vkDestroyCommandPool(vk.device,vk.pool,NULL);
         v_targets_close();
+#ifdef ROINA_SHADOW
+        v_sun_close();
+#endif
         vkDestroyPipeline(vk.device,vk.pipeline,NULL);
         vkDestroyShaderModule(vk.device,vk.vs,NULL);
         vkDestroyShaderModule(vk.device,vk.fs,NULL);
@@ -275,6 +299,9 @@ static int v_choose(VkPhysicalDevice device) {
     VkFormatProperties format;
     vkGetPhysicalDeviceFormatProperties(device,VK_FORMAT_D32_SFLOAT,&format);
     if (!(format.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) return 0;
+#ifdef ROINA_SHADOW
+    if (!(format.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) return 0;
+#endif
     if (vk.surface) {
         VkSurfaceFormatKHR formats[128];
         uint32_t count=128;
@@ -345,8 +372,10 @@ static int v_open(int w, int h) {
     return v_pipeline() && v_targets(w,h);
 }
 
-static int v_begin(const float *frame,size_t n) {
-    if (vk.failed || vk.recording || !frame || n!=FRAME_FLOATS) return 0;
+// Begin one command buffer for all passes. Keep vk.used live through
+// the whole frame so later uploads cannot invalidate a recorded caster.
+static int v_start(void) {
+    if (!vk.device || vk.failed || vk.recording) return 0;
     int w,h;
     v_size(&w,&h);
     if ((uint32_t)w!=vk.extent.width || (uint32_t)h!=vk.extent.height)
@@ -360,11 +389,23 @@ static int v_begin(const float *frame,size_t n) {
         }
         if (acquire!=VK_SUBOPTIMAL_KHR && acquire!=VK_SUCCESS) return 0;
     }
-    memcpy(vk.frame.mapped,frame,4*FRAME_FLOATS);
     memset(vk.used,0,sizeof vk.used);
     VkCommandBufferBeginInfo begin={ .sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
     VCHECK(vkBeginCommandBuffer(vk.cmd,&begin));
+    vk.recording=V_STARTED;
+    return 1;
+}
+
+static int v_begin(const float *frame,size_t n) {
+    if (vk.failed || !frame || n!=FRAME_FLOATS) return 0;
+#ifdef ROINA_SHADOW
+    // shadow_pass starts the frame even when sunlight is off.
+    if (vk.recording!=V_STARTED) return 0;
+#else
+    if (!v_start()) return 0;
+#endif
+    memcpy(vk.frame.mapped,frame,4*FRAME_FLOATS);
     VkClearValue clears[2] = {{.color={{0,0,0,1}}},{.depthStencil={1,0}}};
     VkRect2D rect={{0,0},vk.extent};
     VkRenderPassBeginInfo pass={ .sType=VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
@@ -376,23 +417,27 @@ static int v_begin(const float *frame,size_t n) {
     vkCmdSetScissor(vk.cmd,0,1,&rect);
     vkCmdBindPipeline(vk.cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,vk.pipeline);
     vkCmdBindDescriptorSets(vk.cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,vk.layout,0,1,&vk.set,0,NULL);
-    vk.recording=1;
+    vk.recording=V_SCENE;
     return 1;
 }
 
-static int v_draw(int id,const float *model,size_t n) {
-    if (!vk.recording || id<0 || id>=MESH_LIMIT || !host.mesh[id].count || !model || n!=16) return 0;
+static void v_emit(int id,const float *model) {
     VkDeviceSize offset=0;
     vkCmdBindVertexBuffers(vk.cmd,0,1,&vk.vertices[id].buffer,&offset);
     vkCmdPushConstants(vk.cmd,vk.layout,VK_SHADER_STAGE_VERTEX_BIT,0,64,model);
     vkCmdDraw(vk.cmd,(uint32_t)host.mesh[id].count,1,0,0);
     vk.used[id]=1;
     if (host.profile.active) ++host.profile.draws;
+}
+
+static int v_draw(int id,const float *model,size_t n) {
+    if (vk.recording!=V_SCENE || id<0 || id>=MESH_LIMIT || !host.mesh[id].count || !model || n!=16) return 0;
+    v_emit(id,model);
     return 1;
 }
 
 static int v_finish(int capture) {
-    if (vk.failed || !vk.recording || (capture && !vk.can_capture)) return 0;
+    if (vk.failed || vk.recording!=V_SCENE || (capture && !vk.can_capture)) return 0;
     vkCmdEndRenderPass(vk.cmd);
     VkImageMemoryBarrier barrier={ .sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, .oldLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -435,7 +480,7 @@ static int v_finish(int capture) {
     // Complete this submission before reusing mutable Blood uploads, the
     // shared depth attachment, the command buffer or presentation semaphores.
     VCHECK(vkQueueWaitIdle(vk.queue));
-    vk.recording=0;
+    vk.recording=V_IDLE;
     if (shown==VK_ERROR_OUT_OF_DATE_KHR || shown==VK_SUBOPTIMAL_KHR) vk.extent.width=0;
     else if (shown!=VK_SUCCESS) return 0;
     return 1;

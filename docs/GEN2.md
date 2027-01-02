@@ -22,6 +22,8 @@ R-051 adds an optional [directional shadow pass](SHADOWMAP.md) and clear coat. T
 
 R-053 offers [Vulkan 1.1](VULKAN.md) as a Linux export. A build-time Blood entry emits the selected PBR stages for SPIR-V compilation. The owner submits the same 40-byte vertices, frame, light packets and model matrices using an SDL swapchain or offscreen image.
 
+R-054 extends that Vulkan device with the [directional depth pass](SHADOWMAP.md). A sampled D32 target transitions between depth writes and fragment reads. The same 32 Blood words carry the light transform, filter and six coat materials on all three devices.
+
 R-050 adds [Squad](SQUAD.md) as an alternative network protocol with an authoritative 60 Hz simulation and 20 Hz snapshots. The socket adapter assigns seats. Blood bounds prediction and validates tags against thirteen stored samples. Duet and Squad share the fleet module. Each game selects exactly one networking device when building for multiplayer.
 
 R-049 adds [netplay](NETPLAY.md) and the [rendezvous registry](RENDEZVOUS.md). A NetDevice service supplies a connection role and at most one complete input or state frame per poll. A host runs authoritative game ticks in Blood. Guests accept valid snapshots and submit directions. The Linux room calls the same world.blood as the player host. The signaling registry stores no socket handles. Other games keep the existing host contract and the replay path bypasses networking.
