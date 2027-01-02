@@ -46,6 +46,7 @@ nav .icon { width: 18px; height: 18px }
   content: ""; position: absolute; inset: 0; pointer-events: none;
   border-radius: inherit; border: 1px solid #ffffff13;
 }
+#feature[data-id=valley] { background: linear-gradient(110deg,#301e27,#251d28 52%) }
 #feature[data-id=sund] { background: linear-gradient(110deg,#083643,#101920 55%) }
 #feature[data-id=patrol] { background: linear-gradient(110deg,#361325,#201323 55%) }
 #feature[data-id=probe] { background: linear-gradient(110deg,#112c3b,#23242a 55%) }

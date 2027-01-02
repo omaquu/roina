@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-046 · [Touch controls](docs/TOUCH.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-047 · [Procedural landscapes](docs/VALLEY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
 ## Next task: R-025 — deeper virtual mesh cuts
 
@@ -14,19 +14,27 @@ Extend the [paged model](docs/MESH-PAGES.md) beyond two levels. Start with a bou
 
 ## Verified
 
+Valley was built for Linux and offline HTML. The [corridor regression](tools/qa-blood-valley.mjs) matched the packaged native replay over 96 frames, including job counts, buffer bytes, uploads, draws and final progress. On the offline trip, seven sectors were replaced in each direction without a complete reload. Paddling upstream past zero and resetting worked. All 28 agent catalog tests passed.
+
 Blood 0.0.28 passed 29 Relay tests including the 256 touch masks with and without other devices. The Linux Relay and Sund self-tests passed. Offline mobile Chromium exercised two fingers, cancel, rotation, pause, view, blur, reset, resolution changes, held exit and restart on the exported games. The [automated test](tools/qa-blood-touch.mjs) drives Chromium contacts and checks the Blood metric.
 
 The alpha uses Blood 0.0.28. All 31 standalone exports built from source and rendered offline in Chromium. The gallery launched Sund Passage, changed language and filters and supported return from the game. New projects copied from Sund, Sand and Echo passed 22, 33 and 18 native Blood tests respectively. All three built both outputs, passed packaged Linux self-tests and rendered offline. The [worked agent tutorial](docs/AGENT-GAME.md) passed 29 tests. See [Actions](https://github.com/omaquu/roina/actions) for the checks on each published revision.
 
 ## Limitations
 
+Valley is a seeded river corridor with a six-sector geometry window and bounded coordinates. Its water shading and mirrored meshes belong to this example. The reusable module supplies cross sections and district selection. It does not simulate general drainage networks, branching roads or permanent world edits.
+
 Touch controls are part of new HTML builds. The original published alpha predates this input adapter. Touch emulation cannot verify real device performance, audio unlock policies or physical cutouts. Physical GPU performance, controller and device audio checks remain open. The browser build needs a device adapter. The optional GPU depth path accepts specific occluders and the world edit store is in memory. Keep authored scope and per-scene budgets explicit.
 
 ## Rollback
 
+Choose Frontier for the earlier free-roaming world. Omit landscape from the game manifest to leave the river module out. No migration of existing game data is needed.
+
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-047** adds the [Valley](docs/VALLEY.md) starter, seeded landscape call, desktop and browser replay comparison and playable gallery entry.
 
 - **R-046** adds a touch device strip, independent input bits and two mobile resolution presets. The first alpha shipped at [3255e31](https://github.com/omaquu/roina/commit/3255e31e51be0ebd2e5f89c5539671dd1cb25d48) via [#36](https://github.com/omaquu/roina/pull/36).
 

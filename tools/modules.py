@@ -399,6 +399,18 @@ MODULES = {
         "outputs": {"page_id": "Flat feedback ID", "x": "Tile column", "y": "Tile row",
                     "pages": "Total page count", "last_mip": "Root level", "bytes": "Padded RGBA8 bytes"},
     },
+    "landscape": {
+        "source": "native/modules/landscape/corridor.blood",
+        "description": "Sample a seeded river cross section, its neighbouring road and the enclosing district.",
+        "inputs": {
+            "seed": number(731, 0, 2**53-1, "Exact integer world seed", "integer"),
+            "sector": number(0, -10**9, 10**9, "Signed 32 m sector", "integer"),
+            "m": number(0, 0, 32, "Distance in metres from the start of this sector"),
+        },
+        "outputs": {"river_x_m": "Centre of river in metres", "half_width_m": "Half of river width in metres",
+                    "road_x_m": "Road centre in metres", "ridge_height_m": "Ridge height in metres",
+                    "district": "0 meadow, 1 hamlet, 2 bridge, 3 grove"},
+    },
     "partition": {
         "source": "native/modules/partition/cells.blood",
         "description": "Mark home, cross east at tick one and return. Radii must satisfy active <= load <= keep.",

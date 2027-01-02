@@ -53,6 +53,23 @@ class Projects(unittest.TestCase):
         sdk.main(["new", "second"])
         self.assertEqual(json.loads((self.samples / "second/game.json").read_text())["title"], "second")
 
+    def test_valley_seed_clones_the_manifest(self):
+        src = self.samples / "valley"
+        src.mkdir()
+        (src / "boat.blood").touch()
+        for module in ("world", "landscape"):
+            folder = self.root / "native/modules" / module
+            folder.mkdir()
+            (folder / "test.blood").touch()
+        original = dict(self.spec, modules=["world", "landscape"], world_seed=731)
+        (src / "game.json").write_text(json.dumps(original))
+        sdk.main(["new", "inlet", "--template", "valley", "--seed", str(2**64 - 1)])
+        self.assertEqual(sdk.manifest(self.samples / "inlet")["world_seed"], 2**64 - 1)
+        self.assertEqual(sdk.manifest(src), original)
+        with self.assertRaises(ValueError):
+            sdk.main(["new", "badseed", "--template", "valley", "--seed", "-1"])
+        self.assertFalse((self.samples / "badseed").exists())
+
     def test_frontier_seed_and_dependencies(self):
         src = self.samples / "frontier"
         src.mkdir()

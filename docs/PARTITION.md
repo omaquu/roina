@@ -13,7 +13,7 @@ Open `dist-web/frontier-partition.html` offline or use the package in `dist-nati
 
 ## Embed a layer
 
-Select `world` and `partition` in the game's module list. Keep one `partition.State {}` in the scene per independently managed layer. To try the example with another seed, run `./roina new valley --template frontier --seed 731` and add `"partition"` to the new manifest's modules. The Frontier template marks itself with `frontier_outposts` so SDK copies use the same Blood hooks from `native/samples/frontier/outposts/`. Other games use the module directly.
+Select `world` and `partition` in the game's module list. Keep one `partition.State {}` in the scene per independently managed layer. To try the example with another seed, run `./roina new outpost --template frontier --seed 731` and add `"partition"` to the new manifest's modules. The Frontier template marks itself with `frontier_outposts` so SDK copies use the same Blood hooks from `native/samples/frontier/outposts/`. Other games use the module directly.
 
 ```blood
 priv fn mark_center(mut layer:partition.State,seed:u64,k:world.Key,tick:u64) -> bool {

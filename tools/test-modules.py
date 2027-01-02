@@ -54,7 +54,7 @@ class HeadlessModules(unittest.TestCase):
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
-                             ("routes", "routes"), ("hiz", "pyramid"),
+                             ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
@@ -96,6 +96,18 @@ class HeadlessModules(unittest.TestCase):
             self.assertTrue((blood.ROOT / spec["source"]).is_file())
             defaults = [entry["default"] for entry in spec["inputs"].values()]
             self.assertEqual(defaults, modules.arguments(name, {}))
+
+    def test_landscape_seams_and_districts(self):
+        town = self.invoke("landscape", sector=0, m=32)
+        bridge = self.invoke("landscape", sector=1, m=0)
+        self.assertEqual(town.pop("district"), 1)
+        self.assertEqual(bridge.pop("district"), 2)
+        self.assertEqual(town, bridge)
+        other = self.invoke("landscape", seed=1, sector=-1, m=13.75)
+        self.assertGreater(other["road_x_m"], other["river_x_m"] + other["half_width_m"])
+        for bounds in ({"seed": 2**53}, {"sector": -1000000001}, {"m": 32.1}, {"m": -1}):
+            with self.assertRaises(ValueError):
+                modules.arguments("landscape", bounds)
 
     def test_no_game_or_host_sources(self):
         for name, source in [("sand", "sand"), ("ocean", "sampler"), ("audio", "mixer"),

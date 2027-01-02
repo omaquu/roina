@@ -16,7 +16,7 @@ import bloodlathe
 
 
 STARTERS = ("relay", "arcana", "spectrum", "kinetic", "silk", "crowd", "lantern",
-            "frontier", "patrol", "crossing", "terrace", "yieldway", "sund", "sand", "echo")
+            "frontier", "valley", "patrol", "crossing", "terrace", "yieldway", "sund", "sand", "echo")
 
 
 def examples(query):
@@ -98,8 +98,8 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
     config = manifest(template)
     walk = blood.model_bytes(template / config["walk_model"]) if "walk_model" in config else None
     if seed is not None:
-        if starter != "frontier" or not 0 <= seed < 2**64:
-            raise ValueError("--seed needs --template frontier and an unsigned 64-bit integer")
+        if starter not in ("frontier", "valley") or not 0 <= seed < 2**64:
+            raise ValueError("--seed needs --template frontier or valley and an unsigned 64-bit integer")
         config["world_seed"] = seed
     check_title(title)
     config["title"] = title
@@ -173,7 +173,7 @@ def main(argv):
     new.add_argument("--clip", help="animation to package (default: first)")
     source.add_argument("--model", type=Path, help="copy an OBJ and start a Prism viewer project")
     new.add_argument("--paged", action="store_true", help="use the streamed Quarry OBJ template")
-    new.add_argument("--seed", type=int, help="64-bit world seed for the frontier template")
+    new.add_argument("--seed", type=int, help="64-bit world seed for the frontier or valley template")
     new.add_argument("--title", help="HTML title (default: project name)")
     test = commands.add_parser("test", help="check, lint and run native Blood tests")
     run = commands.add_parser("run", help="build and launch the desktop game")

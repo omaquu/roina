@@ -1,0 +1,110 @@
+namespace roina
+
+// Faceted surfaces, colours are artist-selected display RGB. Both winding
+// orders are allowed. The shader orients the face normal towards the eye.
+priv fn corner(mut v:Vec<f32>,p:[f64;3],n:[f64;3],c:u32,kind:i32) {
+    for f in p { v.push(f.to_f32()) }
+    for f in n { v.push(f.to_f32()) }
+    v.push((c>>16).to_f32()/255.0)
+    v.push(((c>>8)&255).to_f32()/255.0)
+    v.push((c&255).to_f32()/255.0)
+    v.push(kind.to_f32())
+}
+
+priv fn tri(mut v:Vec<f32>,a:[f64;3],b:[f64;3],c:[f64;3],rgb:u32,kind:i32) {
+    let u = [b[0]-a[0],b[1]-a[1],b[2]-a[2]]
+    let w = [c[0]-a[0],c[1]-a[1],c[2]-a[2]]
+    let n = [u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]]
+    corner(mut v,a,n,rgb,kind)
+    corner(mut v,b,n,rgb,kind)
+    corner(mut v,c,n,rgb,kind)
+}
+
+priv fn quad(mut v:Vec<f32>,a:[f64;3],b:[f64;3],c:[f64;3],d:[f64;3],rgb:u32) {
+    tri(mut v,a,b,c,rgb,0)
+    tri(mut v,c,d,a,rgb,0)
+}
+
+priv fn block(mut v:Vec<f32>,x:f64,y:f64,z:f64,rx:f64,h:f64,rz:f64,c:u32) {
+    let a = [x-rx,y,z-rz]
+    let b = [x+rx,y,z-rz]
+    let d = [x-rx,y,z+rz]
+    let e = [x+rx,y,z+rz]
+    let t = y+h
+    let A = [x-rx,t,z-rz]
+    let B = [x+rx,t,z-rz]
+    let D = [x-rx,t,z+rz]
+    let E = [x+rx,t,z+rz]
+    quad(mut v,a,b,B,A,c)
+    quad(mut v,b,e,E,B,c)
+    quad(mut v,e,d,D,E,c)
+    quad(mut v,d,a,A,D,c)
+    quad(mut v,A,B,E,D,c)
+    quad(mut v,a,b,e,d,c)
+}
+
+priv const CIRCLE:[[f64;2];6] = [
+    [1.0,0.0],[0.5,0.8660254],[-0.5,0.8660254],[-1.0,0.0],[-0.5,-0.8660254],[0.5,-0.8660254]
+]
+
+priv fn tier(mut v:Vec<f32>,x:f64,y:f64,z:f64,r:f64,top:f64,h:f64,c:u32) {
+    for i in 0u64..6 {
+        let a = CIRCLE[i]
+        let b = CIRCLE[(i+1)%6]
+        let l = [x+a[0]*r,y,z+a[1]*r]
+        let k = [x+b[0]*r,y,z+b[1]*r]
+        let m = [x+b[0]*top,y+h,z+b[1]*top]
+        tri(mut v,l,k,m,c,0)
+        if top>0.0 { tri(mut v,l,m,[x+a[0]*top,y+h,z+a[1]*top],c,0) }
+    }
+}
+
+priv fn pine(mut v:Vec<f32>,x:f64,y:f64,z:f64,h:f64,leaf:u32) {
+    block(mut v,x,y,z,0.105,h*0.56,0.105,0x572d39)
+    tier(mut v,x,y+0.20*h,z,0.21*h,0.0,h*0.48,0x184044)
+    tier(mut v,x,y+0.41*h,z,0.16*h,0.0,h*0.44,leaf)
+    tier(mut v,x,y+0.59*h,z,0.122*h,0.0,h*0.41,leaf)
+}
+
+priv fn poplar(mut v:Vec<f32>,x:f64,z:f64,h:f64,c:u32) {
+    block(mut v,x,0.8,z,0.10,h*0.64,0.10,0x573543)
+    tier(mut v,x,0.8+h*0.22,z,h*0.031,h*0.157,h*0.29,c)
+    tier(mut v,x,0.8+h*0.51,z,h*0.157,h*0.067,h*0.38,c)
+    tier(mut v,x,0.8+h*0.89,z,h*0.067,0.0,h*0.11,c)
+}
+
+// White plaster, shutters, chimneys and barrel-tile roofs. A tiny belfry
+// marks the inland edge of a hamlet.
+priv fn cottage(mut v:Vec<f32>,x:f64,z:f64,wall:u32,roof:u32,tall:bool) {
+    let h = if tall { 5.65 } else { 2.85 }
+    let y = h+0.8
+    block(mut v,x,0.66,z,1.63,h+0.14,1.92,wall)
+    for k in [-1.0f64,1.0] {
+        let l = x+1.635*k
+        for offset in [-1.07f64,0.91] {
+            block(mut v,l,y-1.6,z+offset,0.035,0.90,0.32,0x502f3d)
+            block(mut v,l,y-1.51,z+offset,0.055,0.69,0.225,0xffc15c)
+        }
+        let edge = x+1.96*k
+        quad(mut v,[x,y+1.51,z-2.22],[x,y+1.51,z+2.22],[edge,y-0.18,z+2.22],[edge,y-0.18,z-2.22],roof)
+        let face = z+k*1.92
+        tri(mut v,[x-1.63,y,face],[x+1.63,y,face],[x,y+1.51,face],wall,0)
+    }
+    block(mut v,x,0.78,z+1.95,0.39,1.95,0.06,0x5c3234)
+    for side in [-1.0f64,1.0] {
+        block(mut v,x+side*1.05,1.95,z+1.93,0.29,0.91,0.05,0x4f3030)
+        block(mut v,x+side*1.05,2.04,z+1.96,0.19,0.72,0.05,0xffcd6e)
+    }
+    if tall {
+        block(mut v,x,y+0.74,z,0.81,2.8,0.81,0xd97542)
+        for side in [-1.0f64,1.0] {
+            block(mut v,x+0.81*side,y+1.83,z,0.03,1.22,0.39,0x41313d)
+            block(mut v,x,y+1.83,z+0.81*side,0.39,1.22,0.03,0x41313d)
+        }
+        tier(mut v,x,y+3.45,z,1.51,0.0,3.8,0x315160)
+        block(mut v,x,y+7.13,z,0.047,0.93,0.047,0x703732)
+    } else {
+        block(mut v,x+0.89,y+0.46,z-0.81,0.24,1.48,0.25,wall)
+        block(mut v,x+0.89,y+1.94,z-0.81,0.32,0.19,0.31,roof)
+    }
+}

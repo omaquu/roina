@@ -2,7 +2,7 @@
 
 [Gallery](https://omaquu.github.io/roina/) · [SDK](GAME-SDK.md) · [Agent tutorial](AGENT-GAME.md) · [Main builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The [catalog](../hub/catalog.json) lists 23 playable examples and eight alternate builds. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
+This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The initial release shipped 23 playable examples and eight alternate builds. See the [catalog](../hub/catalog.json) for the list in this checkout. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
 
 ## What to download
 

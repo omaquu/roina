@@ -1,0 +1,85 @@
+namespace roina
+
+// The simulation operates in exact millimetres. A single high water mark
+// prevents duplicate pickups after reversing, reset recreates the whole run.
+priv const LIMIT:i64 = 999999990
+priv const EMPTY:i64 = -1000000001
+
+@repr(C)
+pub struct Scene {
+    key:i64 = 0
+    mm:i32 = 0
+    side:i32 = 0
+    tick:u32 = 0
+    score:i32 = 0
+    collected:i64 = EMPTY
+    resident:[i64;6] = [EMPTY;6]
+    hud_id:i32 = -1
+    width:i32 = 0
+    height:i32 = 0
+    speed:i32 = 0
+}
+
+priv fn cross_section(seed:u64,key:i64,m:f64) -> [f64;4] {
+    landscape.profile(seed,key,m) ?? [0.0,6.0,9.0,12.0]
+}
+
+priv fn target_mm(key:i64) -> i32 {
+    (landscape.sample(WORLD_SEED,key,7)*6000.0).to_i32()-3000
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    s.tick = s.tick.wrapping_add(1)
+    s.side = std.num.max(-3550,std.num.min(3550,s.side+(keys[6]-keys[5])*85))
+    let step = (keys[3]-keys[4])*180
+    let m = s.mm+step
+    let key = s.key + (if m>=32000 { 1i64 } else if m<0 { -1 } else { 0 })
+    s.speed = 0
+    if key>= -LIMIT && key<=LIMIT {
+        s.key = key
+        s.mm = (m+32000)%32000
+        s.speed = step
+    }
+    let dx = s.side-target_mm(s.key)
+    let dz = s.mm-11500
+    if s.key>s.collected && dx*dx+dz*dz<=1250*1250 {
+        s.score += 1
+        s.collected = s.key
+    }
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    s.key.to_f64()*32.0+s.mm.to_f64()*0.001
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    keys[3] = 1
+    for _ in 0..1100 {
+        let dx = target_mm(s.key)-s.side
+        keys[5] = if dx< -43 { 1 } else { 0 }
+        keys[6] = if dx>43 { 1 } else { 0 }
+        game_tick(mut s,keys)
+    }
+    if s.key!=6 || s.mm!=6000 || s.score!=6 { return false }
+    keys[3] = 0
+    keys[4] = 1
+    for _ in 0..1101 { game_tick(mut s,keys) }
+    s.key== -1 && s.mm==31820 && s.score==6
+}
+
+test "all lanterns reachable and travel handles the negative boundary" {
+    assert game_test()
+    let s = Scene {key:LIMIT,mm:31990}
+    let keys:[i32;11] = [0;11]
+    keys[3] = 1
+    game_tick(mut s,keys)
+    assert s.key==LIMIT && s.mm==31990 && s.speed==0
+    s.key = -LIMIT
+    s.mm = 0
+    keys[3] = 0
+    keys[4] = 1
+    game_tick(mut s,keys)
+    assert s.key== -LIMIT && s.mm==0 && s.speed==0
+}
