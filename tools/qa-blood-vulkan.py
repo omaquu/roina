@@ -1,8 +1,9 @@
-"""Compare the packaged Linux Vulkan 1.1 and OpenGL exports of Relay, Lantern and Helio.
+"""Exercise packaged Vulkan 1.1 builds or compare Linux Vulkan and OpenGL.
 
-Run under Xvfb to check both presentation and offscreen rendering. Set
-ROINA_VK_HEADLESS=1 for just the offscreen path on a machine without X.
+Pass --smoke for standalone Vulkan packages on Windows or Linux. Run the
+Linux parity suite under Xvfb, or set ROINA_VK_HEADLESS=1 without X.
 """
+import argparse
 import ctypes as C
 import json
 import math
@@ -203,7 +204,39 @@ def shadow_masks(label, images):
     return first, moved
 
 
+def smoke():
+    # Exercise the distributed binaries and embedded shaders without a desktop
+    # or a GL context. This includes the colour and sampled depth attachments.
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy", ROINA_VK_HEADLESS="1")
+    for game in ("relay", "lantern", "squad", "helio"):
+        folder = DIST / (game + "-vulkan")
+        program = folder / ("Roina.exe" if os.name == "nt" else "Roina")
+        if os.name == "nt":
+            assert {f.name.lower() for f in folder.glob("*.dll")} == {"sdl2.dll"}, folder
+            assert (folder / "notices/SDL2-LICENSE.txt").is_file()
+        assert (folder / "LICENSE-Blood.txt").is_file()
+        rgb = capture(program, "--capture", "Vulkan 1.1", env)
+        print(f"{game}: Vulkan 1280x720 RGB, {len(set(rgb))} intensity levels")
+        if game == "helio":
+            with tempfile.TemporaryDirectory() as work:
+                trace = run(program, "--benchmark", env, work, "Vulkan 1.1")
+            rows = [json.loads(line) for line in trace.splitlines() if line.startswith("{")]
+            frames = [row for row in rows if row["type"] == "frame"]
+            lights = [row for row in rows if row["type"] == "sunmap"]
+            assert len(frames) == len(lights) == 96
+            assert all(row["draws"] == 20 for row in frames)
+            assert len({row["sun"] for row in lights}) == 90
+            assert rows[-1]["type"] == "result" and rows[-1]["ticks"] == 90
+            print("helio: 96 frames, 90 sun positions, 1,920 draws")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true", help="check the four packaged Vulkan games offscreen")
+    if parser.parse_args().smoke:
+        return smoke()
+    if os.name == "nt":
+        parser.error("Use --smoke on Windows")
     env = dict(os.environ)
     env.setdefault("SDL_AUDIODRIVER", "dummy")
     if not env.get("DISPLAY") and not env.get("WAYLAND_DISPLAY"):

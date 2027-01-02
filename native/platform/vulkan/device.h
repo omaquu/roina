@@ -1,4 +1,4 @@
-// One owning SDL thread, one frame in flight. Linux Vulkan 1.1 export.
+// One owning SDL thread, one frame in flight. Linux and Windows Vulkan 1.1.
 // Standard Blood mesh layout, Frame + Lighting UBOs and a model push constant.
 #include <vulkan/vulkan.h>
 #include "SDL_vulkan.h"

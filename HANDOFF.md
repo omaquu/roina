@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-054 · [Vulkan shadow maps](docs/SHADOWMAP.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-057 · [Windows x64 Vulkan](docs/VULKAN.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
 ## Next task: R-056 — bound vertex residency for streamed models
 
@@ -10,6 +10,8 @@
 - Preserve the existing 96-frame reference and test corrupt and late arrivals, reset and device loss. Report resident bytes and frame timings separately on real hardware. Keep player simulation independent of mesh residency.
 
 ## Verified
+
+The SDK Windows command and platform-specific Vulkan linker tests passed. The shared renderer passed offscreen captures for Relay, Lantern, Squad and Helio on Linux software Vulkan. The 96-frame Linux parity comparisons passed including the moving shadow mask. The Windows workflow checks the actual Windows packages with SwiftShader.
 
 The offscreen Helio depth pass passed Vulkan synchronization validation. The swapchain regression in [run 53298386142](https://github.com/omaquu/roina/actions/runs/53298386142) identified a missing dependency between acquire and the initial colour transition. The render pass now explicitly chains both at colour output. On Mesa, hard-shadow masks overlapped GL by more than 99.98% at both checked poses. The 96-frame draw counts matched for Relay, Lantern and Helio. The opt-in Vulkan build also includes Squad.
 
@@ -39,6 +41,8 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+Offscreen Windows captures use a software device. Verify presentation, window resize and the installed driver on physical Windows hardware. Indexed models still require the regular GL or WebGL builds.
+
 Vulkan shadow sampling requires sampled D32 support. One opaque directional map is available. The indexed virtual mesh path still uses GL and WebGL.
 
 Verify the version beneath the logo at phone widths. The version label identifies the current source SDK. Older standalone files embed their own adapters and require replacement.
@@ -65,6 +69,8 @@ Touch controls are part of new HTML builds. The original published alpha predate
 
 ## Rollback
 
+Rebuild with the native target to get the regular OpenGL package. Keep Vulkan and OpenGL build directories separate.
+
 Launch the regular native build for OpenGL or the HTML player for WebGL. Lantern uses the analytical lighting path without a shadow map.
 
 Use the previous gallery from the [release procedure](docs/RELEASE.md) as a reference. Roll back via a reviewed branch and retain the associated engine modules and user saves.
@@ -90,6 +96,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-057** Extend the optional Vulkan 1.1 export to Windows x64 and verify the four example packages in a dedicated Windows job. Baseline develop f9f412c.
 
 - **R-055** keeps the release badge visible at phone widths. The gallery QA compares its text with the packaged manifest and checks the navigation bounds.
 

@@ -31,6 +31,8 @@ Open **Actions → Roina Blood exports** at the desired code commit. The read-on
 | roina-html | Extract and open a single HTML file in a desktop browser with WebGL 2 and WebAssembly. Works offline. |
 | roina-windows-x64 | Extract the whole archive. Launch Roina.exe in a sample folder. Keep SDL2.dll and notices alongside it. Requires OpenGL 3.3 and the x64 Visual C++ runtime (VCRUNTIME140.dll). |
 | roina-linux-x64 | Extract the inner tar.gz to retain execute bits. Run ./Roina inside a sample folder. Requires x86-64 Linux, glibc compatible with the Ubuntu 24.04 build, SDL2 and OpenGL 3.3. |
+| roina-vulkan-windows-x64 | Extract a [Vulkan game](VULKAN.md) and its companion files together. Requires a Vulkan 1.1 driver. |
+| roina-vulkan-linux-x64 | Extract the inner tarball and launch the selected [Vulkan game](VULKAN.md). |
 | roina-profiles | Inspect the [profiler traces](PROFILER.md) and screenshots from Linux and offline Chromium. |
 
 For a benchmark press Escape in a running HTML and select **Run benchmark**. Use **Save trace** after completion. For desktop use `./Roina --benchmark > trace.jsonl`. See the [profiler guide](PROFILER.md) for interactive timing and the control replay.

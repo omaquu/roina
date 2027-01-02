@@ -4,7 +4,7 @@
 
 Create an editable Blood client in a source checkout. Each game selects its own modules. The same gameplay code builds to a desktop package and a standalone HTML file. Work in a feature branch, keep the game's source directory in version control and exclude generated packages.
 
-On Linux use `./roina build relay vulkan` for the optional [Vulkan device](VULKAN.md). The normal `both` target still builds OpenGL and HTML.
+On Windows use `.\roina.cmd build relay vulkan` and on Linux use `./roina build relay vulkan` for the optional [Vulkan device](VULKAN.md). The normal `both` target still builds OpenGL and HTML.
 
 ## Choose a starting point
 
