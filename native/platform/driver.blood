@@ -38,7 +38,8 @@ extern service Host {
     fn now() -> f64 = "roina_now"
     // At length 16: drawable width, height, quit, arrows up/down/left/right, Space,
     // two reserved zeros, pad connected, left stick X/Y (-32767..32767, up negative),
-    // standard button bits, then A..Z held and tapped bits (A = bit 0).
+    // standard button bits 0..15 plus touch actions 16..22 and exit at 23,
+    // then A..Z held and tapped bits (A = bit 0).
     // Legacy 10-word input folds W/S/A/D/P/R/C into slots 3..9.
     fn input(mut keys: [i32]) -> () = "roina_input"
     // Interleaved 48 kHz stereo. An empty slice flushes pending playback.

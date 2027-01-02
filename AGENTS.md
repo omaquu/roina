@@ -34,6 +34,8 @@ Roina is a Blood game engine. Read [the current handoff](HANDOFF.md) and [the ar
 
 ## Integrate and hand off
 
+For browser input changes check [multi-touch, keyboard and lifecycle behavior](docs/TOUCH.md) against the exported games.
+
 For parallel work assign disjoint files and agree on units, formats, ownership and tests. One integrator owns shared entry points, the build, handoff and PR. Parallelize isolated unit tests and serialize GPU measurements on a shared device. Include a read-only review of the integrated diff. Do not switch another contributor's active worktree.
 
 - Update [HANDOFF.md](HANDOFF.md) in the same push, including partial work. Preserve history, move completed items there and give one next task with acceptance checks, date, evidence, limitations and rollback. Update [GEN2.md](docs/GEN2.md) for contract changes. Use real prior revisions, test identifiers or a PR link.

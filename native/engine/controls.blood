@@ -23,11 +23,16 @@ pub fn rebind(mut map: Bindings, action: i32, letter: i32) -> bool {
 pub fn controls(map: Bindings, raw: [i32;16]) -> [i32;10] {
     let keys: [i32;10] = [0;10]
     for i in 0u64..3 { keys[i] = raw[i] }
+    // The device word carries pad bits 0..15 plus independent touch
+    // actions 16..22 and exit at 23. Touch always follows the logical
+    // action, even after changing a keyboard letter or unplugging a pad.
+    let touch = (raw[13] >> 16) & 255
+    if (touch & 128) != 0 { keys[2] = 1 }
     let letters = raw[14] | raw[15]
     let buttons: [i32;7] = [4097,8194,16384,32768,512,8,4]
     for i in 0u64..7 {
         let mask = 1i32 << map.letters[i]
-        if (letters & mask) != 0 || raw[i+3] != 0 ||
+        if (touch & (1i32 << i.to_i32())) != 0 || (letters & mask) != 0 || raw[i+3] != 0 ||
             (raw[10] != 0 && (raw[13] & buttons[i]) != 0) { keys[i+3] = 1 }
     }
     if raw[10] != 0 {
@@ -56,4 +61,21 @@ test "pad disconnect, dead zone, aliases and latched keys" {
     assert !rebind(mut b,-1,0) && !rebind(mut b,3,26)
     let d = controls(b,raw)
     assert d[3] == 0 && d[6] == 1
+}
+
+test "every touch combination preserves independent pad, arrow and remapped keys" {
+    let b = Bindings {}
+    assert rebind(mut b,0,8)
+    for mask in 0i32..256 {
+        let raw: [i32;16] = [0;16]
+        raw[13] = (mask << 16) | 2
+        let alone = controls(b,raw)
+        assert alone[2] == (mask >> 7)
+        for i in 0u64..7 { assert alone[3+i] == ((mask >> i.to_i32()) & 1) }
+        raw[10] = 1
+        raw[14] = 1 << 8
+        raw[6] = 1
+        let mixed = controls(b,raw)
+        assert mixed[3] == 1 && mixed[4] == 1 && mixed[6] == 1
+    }
 }

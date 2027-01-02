@@ -60,7 +60,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 | [echo](../native/samples/echo/game.json) · Echo Station | Use stereo headphones. Click the canvas to unlock browser audio. Press W to play or replay a sound. A/D select left, centre or right. S commits a guess. Five rounds. C switches between blind, direction and channel gain hints. |
 | [probe](../native/samples/probe/game.json) · Voxel Citadel | Orbit with A/D, move with W/S and change the travel axis and view with C. Explore the [streamed gardens](BLOOD-STREAMING.md) around the fixed landmark. |
 
-All accept arrow keys, C for view or help, P or Space for pause, R for reset and Escape to exit. With a standard gamepad use the D-pad or left stick. A/B also map to W/S, Start pauses, Y resets and X changes the view. Text hints show the default keyboard mapping.
+See [HTML touch controls](TOUCH.md) for phones and tablets. All accept arrow keys, C for view or help, P or Space for pause, R for reset and Escape to exit. With a standard gamepad use the D-pad or left stick. A/B also map to W/S, Start pauses, Y resets and X changes the view. Text hints show the default keyboard mapping.
 
 ## Call a module from an agent
 

@@ -6,7 +6,7 @@ Write your game in **Blood**. Select the modules in `game.json` and build the sa
 
 ## Try a module before you build
 
-The [Finnish and English gallery](https://omaquu.github.io/roina/) launches 23 playable examples and eight comparison builds. Each preview comes from the compiled game. Search for a module such as `ocean` or a topic such as `vesi`. Use a desktop keyboard to play. Open a source link below to see how a game uses the engine.
+The [Finnish and English gallery](https://omaquu.github.io/roina/) launches 23 playable examples and eight comparison builds. Each preview comes from the compiled game. Search for a module such as `ocean` or a topic such as `vesi`. Play with a keyboard or controller. HTML built from this checkout also has [touch controls](docs/TOUCH.md). Open a source link below to see how a game uses the engine.
 
 | Water and buoyancy | Deformable sand | Positional sound |
 | --- | --- | --- |

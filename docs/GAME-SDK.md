@@ -49,6 +49,8 @@ Run `new` once. It refuses to overwrite an existing project. Choose a lower-case
 
 The browser runs the compiled Blood game in WebAssembly. A device adapter binds the canvas, WebGL 2, audio and input. The desktop package uses SDL2 and OpenGL 3.3. Blood supplies GLSL for OpenGL and WebGL 2, and WGSL for [optional WebGPU cluster rendering](WEBGPU.md) in compatible mesh projects. The Python CLI only creates projects and invokes the toolchain.
 
+Touch input in HTML uses the same Blood actions as the desktop controls. Try [a two-thumb playtest](TOUCH.md) before publishing.
+
 ## Start with your own model
 
 Use `./roina new gallery --model model.obj` to create a Prism viewer project. The [import guide](MESH-ASSETS.md) covers supported faces, palette slots, the shared index buffer, cluster visibility and limits. Use `./roina test gallery` to validate the copied model.
