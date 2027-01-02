@@ -86,7 +86,15 @@ pub fn partition(data: [f32], limit: i32) -> Partition {
         limit < 1 || limit > 256 { return Partition {} }
     let n = data.len()/30
     let leaves = (n+limit.to_u64()-1)/limit.to_u64()
-    if leaves > 128 { return Partition {} }
+    partition_count(data,leaves)
+}
+
+// An imported hierarchy rounds up to whole sibling sets. Do not pad the
+// mesh with degenerate triangles or change the ordinary viewer's layout.
+priv fn partition_count(data: [f32], leaves: u64) -> Partition {
+    let n = data.len()/30
+    if n < leaves || leaves == 0 || leaves > 128 || n > 16384 ||
+        data.len()%30 != 0 || n > leaves*256 { return Partition {} }
     let centres = Vec.with_capacity<[f64;3]>(n)
     let out = Partition {
         order:Vec.with_capacity<i32>(n), ends:Vec.with_capacity<i32>(leaves),

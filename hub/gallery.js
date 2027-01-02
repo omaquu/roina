@@ -92,7 +92,8 @@ function card(game, versions, showOptions) {
   item.querySelector("p").textContent = game[lang];
   item.querySelector("summary span").textContent = labels[lang][versions.length ? "compare" : "controls"];
   const commands = item.querySelector(".commands");
-  commands.append(element("p", (lang === "fi" ? game.controlsFi : game.controlsEn) + " " + labels[lang].common));
+  const controls = lang === "fi" ? "controlsFi" : "controlsEn";
+  commands.append(element("p", game[controls] + " " + labels[lang].common));
   commands.append(element("h4", labels[lang].modules), element("p", game.modules.join(", ")));
   if (versions.length) {
     commands.append(element("h4", labels[lang].variants));
@@ -100,6 +101,10 @@ function card(game, versions, showOptions) {
       const a = element("a", variant.title + " ↗");
       a.href = "games/" + variant.id + ".html";
       commands.append(a, element("p", variant[lang]));
+      if (variant[controls] !== game[controls]) commands.append(element("p", variant[controls]));
+      if (variant.modules.join() !== game.modules.join()) {
+        commands.append(element("p", labels[lang].modules + " · " + variant.modules.join(", ")));
+      }
     }
   }
   item.querySelector("details").open = showOptions;

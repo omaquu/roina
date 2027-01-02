@@ -450,6 +450,22 @@
     ]
   },
   {
+    "id": "quarry-tree",
+    "category": "graphics",
+    "title": "Facets",
+    "fi": "Vertaa mallin kolmea tarkkuustasoa ja katso, miten puuttuva osa korvataan.",
+    "en": "Compare three detail levels and see how a parent replaces missing geometry.",
+    "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa automaattisen, karkean ja puuttuvan osan näkymien välillä.",
+    "controlsEn": "A/D orbits, W/S zooms and C cycles Auto, Root and Missing.",
+    "modules": [
+      "pbr",
+      "hud",
+      "clusterlod",
+      "meshtree"
+    ],
+    "parent": "quarry"
+  },
+  {
     "id": "quarry-hiz",
     "category": "graphics",
     "title": "Quarry Hi-Z",

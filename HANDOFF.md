@@ -1,10 +1,10 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-047 · [Procedural landscapes](docs/VALLEY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-025 · [Three-level OBJ models](docs/MESH-HIERARCHY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
-## Next task: R-025 — deeper virtual mesh cuts
+## Next task: R-025 — stream the three-level model to the device
 
-Extend the [paged model](docs/MESH-PAGES.md) beyond two levels. Start with a bounded parent/child hierarchy and persistent coarse fallback for a single imported asset. Keep the new [GPU and CPU depth comparisons](docs/GPU-HIZ.md) and make sure the active bounds include all descendant geometry.
+Use the [Facets hierarchy](docs/MESH-HIERARCHY.md) with a bounded GPU index cache and asynchronous delivery. Pin coarse pages, update finer ranges only on the owner thread and reject stale transfers. Keep the new [GPU and CPU depth comparisons](docs/GPU-HIZ.md) and make sure the active bounds include all descendant geometry.
 
 ## Acceptance
 
@@ -14,6 +14,8 @@ Extend the [paged model](docs/MESH-PAGES.md) beyond two levels. Start with a bou
 
 ## Verified
 
+Facets passed 23 Blood tests and Linux self-tests for the gallery entry and a new SDK project. Both exported to HTML. The [hierarchy suite](tools/test-blood-meshtree.py) verified up to 168 pages, 65 WASM residency scenarios, nested bounds and directed boundaries. All 96 packaged selections and 302,922 submitted WebGL indices matched. Withholding one leaf and restarting after losing the context passed.
+
 Valley was built for Linux and offline HTML. The [corridor regression](tools/qa-blood-valley.mjs) matched the packaged native replay over 96 frames, including job counts, buffer bytes, uploads, draws and final progress. On the offline trip, seven sectors were replaced in each direction without a complete reload. Paddling upstream past zero and resetting worked. All 28 agent catalog tests passed.
 
 Blood 0.0.28 passed 29 Relay tests including the 256 touch masks with and without other devices. The Linux Relay and Sund self-tests passed. Offline mobile Chromium exercised two fingers, cancel, rotation, pause, view, blur, reset, resolution changes, held exit and restart on the exported games. The [automated test](tools/qa-blood-touch.mjs) drives Chromium contacts and checks the Blood metric.
@@ -22,17 +24,23 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+Facets selects pages in Blood on the CPU and preloads all indices on the GPU. The viewer models one missing page. The agent probe validates actual partial CPU residency. GPU traversal, dynamic replacement and asynchronous hierarchy reads are open.
+
 Valley is a seeded river corridor with a six-sector geometry window and bounded coordinates. Its water shading and mirrored meshes belong to this example. The reusable module supplies cross sections and district selection. It does not simulate general drainage networks, branching roads or permanent world edits.
 
 Touch controls are part of new HTML builds. The original published alpha predates this input adapter. Touch emulation cannot verify real device performance, audio unlock policies or physical cutouts. Physical GPU performance, controller and device audio checks remain open. The browser build needs a device adapter. The optional GPU depth path accepts specific occluders and the world edit store is in memory. Keep authored scope and per-scene budgets explicit.
 
 ## Rollback
 
+Use Prism for the resident OBJ viewer or Quarry with `--paged` for streamed indices. They retain their original manifest fields and cook path.
+
 Choose Frontier for the earlier free-roaming world. Omit landscape from the game manifest to leave the river module out. No migration of existing game data is needed.
 
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-025** adds a three-level Blood importer, `meshtree` agent probe, `--hierarchy` SDK option and Facets comparison. See the [usage and verification guide](docs/MESH-HIERARCHY.md).
 
 - **R-047** adds the [Valley](docs/VALLEY.md) starter, seeded landscape call, desktop and browser replay comparison and playable gallery entry.
 

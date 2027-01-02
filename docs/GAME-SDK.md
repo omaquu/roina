@@ -57,6 +57,8 @@ Touch input in HTML uses the same Blood actions as the desktop controls. Try [a 
 
 Use `./roina new gallery --model model.obj` to create a Prism viewer project. The [import guide](MESH-ASSETS.md) covers supported faces, palette slots, the shared index buffer, cluster visibility and limits. Use `./roina test gallery` to validate the copied model.
 
+Try `./roina new gallery --model native/samples/quarry/quarry.obj --hierarchy` for the [Facets viewer](MESH-HIERARCHY.md). Use a static OBJ with 16–16,384 triangles. The viewer uploads three detail levels once and picks parts by camera error and availability. Choose this option or `--paged` for a given project.
+
 Add the --paged option for the [Quarry viewer](MESH-PAGES.md) with an automatically simplified mesh, streamed indices and optional GPU occlusion. Preserve model.rgeo in the native game folder.
 
 ## Find a working example

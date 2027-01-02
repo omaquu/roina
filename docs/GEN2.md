@@ -14,6 +14,8 @@ For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describ
 
 R-034 and R-035 add [offline effect discovery](EFFECTS.md), reusable pure Blood probes and shader functions, and the Arcana and Spectrum clients. All 54 initial GameDev-AI techniques have headless calls. Spectrum samples the fields into a bounded dynamic RGBA plane on GL 3.3 and WebGL 2. Games select packs through the manifest list returned by the search. Both exports retain the MIT notice for the original three adapted modules.
 
+R-025 introduces [three levels of model detail](MESH-HIERARCHY.md). The Blood importer keeps attribute seams and nested bounds. The meshtree module owns the decoded CPU pages. Roots stay pinned and a group refines only with all four children available. Facets uses a preloaded vertex and index bank. The scene owner submits the selected ranges on OpenGL and WebGL. The two-level Quarry cache remains independent.
+
 R-047 adds the [Valley](VALLEY.md) landscape module and example. Seed, signed sector and local metres determine a profile shared by river, roadside and ridgeline. Pure jobs build geometry for six fixed slots. The scene owner publishes completed meshes, and uses camera-relative coordinates. The [landscape probe](../native/api/landscape.blood) uses the same cross sections without a graphics context.
 
 R-042 adds [crowd avoidance](AVOIDANCE.md). The simulation owner submits a snapshot of nonoverlapping discs on explicit layers. Steering queries the spatial grid and resolves swept moves in stable ID order before committing positions. The game advances A* waypoints using the actual position. A culled character is still part of the avoidance step.

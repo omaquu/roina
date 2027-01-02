@@ -154,6 +154,39 @@ class Projects(unittest.TestCase):
         self.assertFalse((self.samples / "fire/play.blood").exists())
         self.assertEqual(sdk.manifest(self.samples / "fire")["title"], "fire")
 
+    def test_hierarchy_template_and_asset_contract(self):
+        module = self.root / "native/modules/meshtree"
+        viewer = module / "viewer"
+        viewer.mkdir(parents=True)
+        (module / "hierarchy.blood").touch()
+        (viewer / "facets.blood").touch()
+        spec = dict(self.spec, modules=["meshtree", "clusterlod", "pbr"])
+        (viewer / "game.json").write_text(json.dumps(spec))
+        source = self.root / "user file.OBJ"
+        source.write_bytes(b"v 0 0 0")
+        sdk.main(["new", "museum", "--hierarchy", "--model", str(source)])
+        game = self.samples / "museum"
+        source.unlink()
+        self.assertEqual((game / "model.obj").read_bytes(), b"v 0 0 0")
+        config = sdk.manifest(game)
+        self.assertEqual(config, dict(spec, title="museum", tree_model="model.obj", tree_limit=128))
+        for args in (["--hierarchy"], ["--model", str(source), "--paged", "--hierarchy"]):
+            with self.assertRaisesRegex(ValueError, "--hierarchy"):
+                sdk.main(["new", "blocked", *args])
+            self.assertFalse((self.samples / "blocked").exists())
+        with self.assertRaisesRegex(ValueError, "Reserved"):
+            sdk.main(["new", "quarry-tree"])
+        for bad in (None, "../door.obj", "file.glb", "/door.obj", 42):
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options(dict(config, tree_model=bad))
+        for bad in (True, 1.0, "64", 0, 257):
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options(dict(config, tree_limit=bad))
+        for group in ([], ["meshtree"], ["clusterlod"], spec["modules"] + ["meshasset"],
+                      spec["modules"] + ["vtlive"], spec["modules"] + ["clusterpages"]):
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options(dict(config, modules=group))
+
     def test_model_template(self):
         template = self.samples / "prism"
         template.mkdir()

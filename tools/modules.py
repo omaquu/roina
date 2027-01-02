@@ -367,6 +367,23 @@ MODULES = {
             "bytes": "Total index bytes to transfer for all missing groups",
         },
     },
+    "meshtree": {
+        "source": "native/modules/meshtree/hierarchy.blood",
+        "manifest": ["clusterlod", "meshtree"],
+        "description": "Cook Quarry and gather one three-tier imported mesh cut in model space.",
+        "inputs": {
+            "distance": number(4, 4, 10000, "Eye distance in bounding sphere radii"),
+            "height": number(1080, 1, 16384, "Viewport height in pixels", "integer"),
+            "tolerance_px": number(1, .001, 16384, "Refine above this screen error"),
+            "budget": number(1400, 850, 1400, "Maximum triangles including fallback", "integer"),
+            "received": number(20, 0, 20, "Load non-root pages through this ID", "integer"),
+            "missing": number(0, 0, 20, "Withhold one non-root page, 0 disables", "integer"),
+            "damaged": number(0, 0, 20, "Corrupt one delivered page, 0 disables", "integer"),
+        },
+        "outputs": {"roots": "Selected coarse roots", "branches": "Selected intermediate nodes",
+                    "leaves": "Selected source clusters", "triangles": "Emitted triangle count",
+                    "resident_bytes": "Decoded CPU index bytes", "digest": "FNV-1a of ordered index bytes"},
+    },
     "clusterlod": {
         "source": "native/modules/clusterlod/cut.blood",
         "description": "Probe one centred 16 m Atlas patch and its four visible 8 m children at 16:9.",
@@ -531,7 +548,12 @@ def stage(folder, name):
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):
             shutil.copyfile(blood.SRC / "modules" / src, folder / Path(src).name)
-    if name == "clusterlod":
+    if name == "meshtree":
+        import mesh_hierarchy
+        mesh = blood.model_bytes(blood.SRC / "samples/quarry/quarry.obj")
+        (folder / "imported.blood").write_bytes(mesh_hierarchy.cook(mesh))
+        shutil.copyfile(blood.SRC / "modules/clusterlod/cut.blood", folder / "cut.blood")
+    if name in ("clusterlod", "meshtree"):
         shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")
     if name == "clusterpages":
         shutil.copyfile(blood.SRC / "modules/clusterpages/indices.blood", folder / "indices.blood")
