@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-053 · [Linux Vulkan renderer](docs/VULKAN.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-055 · [0.2.0-alpha gallery](docs/RELEASE.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
 ## Next task: R-054 — bring mapped shadows to Vulkan
 
@@ -10,6 +10,8 @@
 - Compare GL and Vulkan captures and all 96 recording rows. Keep Relay, Lantern and the single-file web clients green.
 
 ## Verified
+
+The integrated gallery build passed offline and nested HTTP tests with 37 exports. The package checks now validate the complete gallery and the Vulkan subset separately.
 
 The offscreen Vulkan 1.1 runs of Relay and Lantern passed Khronos validation on Mesa. The GL comparisons matched all 96 frames of Blood decisions and host counters, totaling 1,629 and 480 draws respectively. Squad also passed a Vulkan self-test and capture. The hub test checks both the complete Linux list and the separate Vulkan artifact.
 
@@ -35,6 +37,8 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+The version label identifies the current source SDK. Older standalone files embed their own adapters and require replacement.
+
 The Linux Vulkan export is opt-in. It serializes frames and supports standard PBR triangles and analytical lighting. Physical devices, window resize stress and device removal still need testing.
 
 One directional map covers a local volume of opaque casters. There are no cascades or mapped shadows in the WebGPU path.
@@ -57,6 +61,8 @@ Touch controls are part of new HTML builds. The original published alpha predate
 
 ## Rollback
 
+Use the previous gallery from the [release procedure](docs/RELEASE.md) as a reference. Roll back via a reviewed branch and retain the associated engine modules and user saves.
+
 Rebuild with the normal native or both target. These binaries do not require Vulkan development tools or the Vulkan loader.
 
 Use lighting without shadowmap for the analytic path or use C in Helio to disable shadows.
@@ -78,6 +84,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-055** identifies the release in the gallery, versioned asset URLs, SDK, package metadata and [release guide](docs/RELEASE.md).
 
 - **R-053** adds a [native Vulkan 1.1 export](docs/VULKAN.md) alongside OpenGL and browser builds.
 

@@ -101,7 +101,11 @@ try {
     );
     const featured = await p.locator("#launch").getAttribute("href");
     await p.click("#next");
-    assert.notEqual(await p.locator("#launch").getAttribute("href"), featured);
+    assert.equal(featured, "games/city.html");
+    assert.equal(await p.locator("#launch").getAttribute("href"), "games/squad.html");
+    await p.click("#next");
+    assert.equal(await p.locator("#launch").getAttribute("href"), "games/helio.html");
+    await p.click("#prev");
     await p.click("#prev");
     assert.equal(await p.locator("#launch").getAttribute("href"), featured);
     await p.click("#language");

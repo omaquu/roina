@@ -1,8 +1,12 @@
-# Roina 0.1.0-alpha · release and distribution
+# Roina 0.2.0-alpha · release and distribution
 
 [Gallery](https://omaquu.github.io/roina/) · [SDK](GAME-SDK.md) · [Agent tutorial](AGENT-GAME.md) · [Main builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The initial release shipped 23 playable examples and eight alternate builds. See the [catalog](../hub/catalog.json) for the list in this checkout. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
+Version 0.2.0-alpha adds multiplayer, streamed model indices, persistent city junctions, directional shadows and an optional Linux Vulkan build. The gallery shows 28 playable examples and nine comparison builds. New SDK projects stay private to the checkout until they are added to the [catalog](../hub/catalog.json).
+
+## Confirm the version on a phone
+
+Look for **0.2.0-alpha** in the header and City, Squad and Helio in the first three featured positions. If you see the earlier version, reload the [versioned gallery](https://omaquu.github.io/roina/?v=0.2.0-alpha). The release query on the gallery assets changes with the SDK version. For offline play replace any old downloaded HTML with a new export. The version is independent of the pinned Blood compiler.
 
 ## What to download
 
