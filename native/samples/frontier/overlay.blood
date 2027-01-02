@@ -17,8 +17,16 @@ priv fn trail_hud(mut s:Scene,w:i32,h:i32,paused:i32) -> bool needs { Host } {
             hud.rect(19+i%3*8,19+i/3*8,6,6,if (s.floor_mask & bit)!=0 { 0x365364 } else if i==4 { gold } else { mint })
             bit *= 2
         }
-        hud.label(51,17,2,if paused!=0 { "PAUSED" } else { "WISP TRAIL" },ivory)
-        hud.label(51,36,1,if s.away!=0 { "FAR FRONTIER" } else { "HOME VALLEY" },mint)
+        hud.label(51,17,2,if paused!=0 { "PAUSED" } else if WORLD_PERSISTENT { "OUTPOSTS" } else { "WISP TRAIL" },ivory)
+        // The right-hand map can be hidden on phones or covered by profiling.
+        // Keep the storage status in the always-visible left panel.
+        let slot = s.camps.save_slot
+        if slot== -1 {
+            hud.label(51,36,1,"MEMORY ONLY",gold)
+        } else {
+            hud.label(51,36,1,if s.away!=0 { "FAR FRONTIER" } else { "HOME VALLEY" },mint)
+            if slot>=0 { hud.label(129,36,1,"SLOT $slot",gold) }
+        }
         let right = w/scale-135
         if right>187 {
             if h/scale>=150 { outpost_map(s,mut hud,right) }
@@ -34,7 +42,7 @@ priv fn trail_hud(mut s:Scene,w:i32,h:i32,paused:i32) -> bool needs { Host } {
             hud.key(x+76,y+4,"A+D","WARP")
             hud.key(x+141,y+4,"C","VIEW")
             hud.key(x+193,y+4,"P","PAUSE")
-            hud.key(x+256,y+4,"R","RESET")
+            hud.key(x+256,y+4,"R",if WORLD_PERSISTENT { "HOME" } else { "RESET" })
         }
         if Host.mesh(4,hud.vertices)!=1 { return false }
         s.camps.shown = s.camps.revision

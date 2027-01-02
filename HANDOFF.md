@@ -1,15 +1,17 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-056 · [Streamed vertex and index groups](docs/MESH-HIERARCHY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-058 · [Local world saves](docs/WORLD-SAVE.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
-## Next task: R-058 — save world changes and stable entities
+## Next task: R-059 — traverse the streamed Facets tree on the GPU
 
 ## Acceptance
 
-- Give a game independent save slots per project and seed. Preserve signed world coordinates, player position and simulation time.
-- Test native and HTML reload, corrupted input, replay isolation and a real partitioned world.
+- Add optional compute selection and indexed indirect draws for streamed groups on OpenGL 4.3 and WebGPU. Preserve the current CPU and WebGL path.
+- Compare device selections, submitted ranges and vertex attributes against both 96-frame references. Test partial uploads, eviction, loss, byte limits and root fallback before measuring hardware time.
 
 ## Verified
+
+The two Outposts exports produced identical 222-byte checkpoints after two simulation ticks and restored signed keys beyond 2^53. The 66 Blood tests and offline relaunch, replay, quota failure, malformed slots and independent slot checks passed. The native codec also ran under UBSan. At 320 CSS pixels the Outposts map is hidden. After the compact HUD fix the browser test distinguishes slot 15 from the memory-only warning using the rendered pixels. Two-finger travel, reopening slot 3 and returning home passed in an offline Chromium touch simulation. The [worldsave verification steps](docs/WORLD-SAVE.md#packet-format-and-tests) exercise desktop first and Chromium second.
 
 Linux GL and offline Chromium matched both original 96-frame selections from f9f412c. Readbacks compared the 40-byte attributes of 301,080 and 288,024 indexed vertices per device. The eight-root bank reserves 38,136 bytes across both buffers. Windows Vulkan run [53311894607](https://github.com/omaquu/roina/actions/runs/53311894607) passed the offscreen capture job.
 
@@ -43,6 +45,8 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+Version 1 allows 256 cell changes and 512 stable entities per snapshot. Use one writer per slot. Local data stays on the device. Cloud sync and format migration remain open. A forced shutdown may lose progress after the last checkpoint.
+
 The three-level selector runs on the CPU. Per-group vertices can duplicate attributes across slots. Small meshes may use more space than a flat bank. See the [measurements](docs/MESH-HIERARCHY.md).
 
 Offscreen Windows captures use a software device. Verify presentation, window resize and the installed driver on physical Windows hardware. Indexed models still require the regular GL or WebGL builds.
@@ -73,6 +77,8 @@ Touch controls are part of new HTML builds. The original published alpha predate
 
 ## Rollback
 
+Remove worldsave and world_slot from the manifest to keep only in-session partition changes. Keep local files intact. To roll back the example and SDK together, revert R-058 and rebuild the gallery from the [R-056 tree](https://github.com/omaquu/roina/tree/085cd98e09772df155ebaf2c5ea7c6707124ddc3).
+
 Use tree_cache_bytes equal to the root byte count for a coarse-only build. To revert the stream format, rebuild with the old viewer, cooker and adapters as a unit.
 
 Rebuild with the native target to get the regular OpenGL package. Keep Vulkan and OpenGL build directories separate.
@@ -102,6 +108,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-058** Implemented an optional Blood snapshot codec, owner-side storage and 16 local slots per seed and project. Outposts demonstrates saved cells and persistent pickups, restores the player and patrol clock, and protects the current slot on failure. The worldsave agent call checks recovery without touching real files. The game_save_status hook reports active slots and locked sessions, even after a reset. Based on [R-056](https://github.com/omaquu/roina/pull/53).
 
 - **R-056** Stream both geometry buffers and expose a configurable memory budget. Facets now demonstrates eight roots on OpenGL and WebGL.
 

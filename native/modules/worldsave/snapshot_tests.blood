@@ -1,0 +1,88 @@
+namespace worldsave
+
+test "restoring arbitrary game values does not round signed keys or alias stable NPCs" (seed:u64,tick:u64) {
+    let k = world.Key {x:(seed>>8).to_i64()-9007199254740993,z: -9007199254740995}
+    let pos = world.Position {key:k,x_mm:(tick%32000).to_i32(),z_mm:31999}
+    let s = Snapshot {tick,state:seed,player:pos}
+    assert put_cell(mut s,Cell {key:k,stamp:tick,value:seed})
+    assert put_entity(mut s,Entity {origin:k,id:seed,pos,stamp:tick,value:tick})
+    assert put_entity(mut s,Entity {id:seed,pos})
+    let other = world.Position {key:world.Key {x:EDGE,z: -EDGE}}
+    assert put_entity(mut s,Entity {id:seed,pos:other,value:8})
+    let slot = tick%16
+    let restored = Snapshot {}
+    let bytes = encode(s,"ocean",seed,slot)
+    assert decode(mut restored,"ocean",seed,slot,bytes)
+    assert restored.tick==tick && restored.state==seed && restored.player.key.x==k.x
+    assert cell(restored,0).value==seed && cell(restored,0).stamp==tick
+    assert restored.entities==2 && find_entity(restored,k,seed)==0
+    assert entity(restored,0).pos.z_mm==31999 && entity(restored,0).value==tick
+    assert entity(restored,1).pos.key.z== -EDGE && entity(restored,1).value==8
+    let again = encode(restored,"ocean",seed,slot)
+    assert bytes.len()==again.len()
+    for i in 0u64..bytes.len() { assert bytes[i]==again[i] }
+}
+
+test "wrong project, seed, slot, truncation or damage leaves the live state alone" {
+    let s = Snapshot {tick:35}
+    assert put_cell(mut s,Cell {stamp:35,value:25})
+    assert put_entity(mut s,Entity {value:4})
+    let b = encode(s,"roads",41,3)
+    let old = Snapshot {tick:19,state:7}
+    assert !decode(mut old,"lands",41,3,b)
+    assert !decode(mut old,"roads",42,3,b)
+    assert !decode(mut old,"roads",41,1,b)
+    for i in 0u64..b.len() {
+        assert !decode(mut old,"roads",41,3,b[..i])
+        b[i] ^= 128
+        assert !decode(mut old,"roads",41,3,b)
+        b[i] ^= 128
+    }
+    b.push(0)
+    assert !decode(mut old,"roads",41,3,b) && old.tick==19 && old.state==7 && old.cells==0
+}
+
+test "the checksum alone cannot admit duplicate IDs, future edits or invalid positions" {
+    let s = Snapshot {tick:3}
+    assert put_cell(mut s,Cell {})
+    assert put_cell(mut s,Cell {key:world.Key {x:1,z:0}})
+    assert put_entity(mut s,Entity {id:2})
+    assert put_entity(mut s,Entity {id:3})
+    let old = Snapshot {tick:9}
+    for fault in 0i32..9 {
+        let b = encode(s,"abcd",5,0)
+        if fault==0 { b[4] = 2 }
+        if fault==1 { b[41] = 255 }
+        if fault==2 { b[45] = 255 }
+        if fault==3 { b[55] = 255 }
+        if fault==4 { b[67] = 255 }
+        if fault==5 { b[76+16] = 4 }
+        if fault==6 { for i in 0u64..16 { b[108+i] = b[76+i] } }
+        if fault==7 { b[204+16] = 2 }
+        if fault==8 { b[204+24+19] = 255 }
+        let end = b.len()-4
+        let v = check(b[..end])
+        for i in 0u64..4 { b[end+i] = ((v>>(8*i.to_u32()))&255).to_u8() }
+        assert !decode(mut old,"abcd",5,0,b) && old.tick==9 && old.entities==0
+    }
+}
+
+test "full bounded journals keep existing rows and permit replacements" {
+    let s = Snapshot {}
+    let zero = world.Key {x:0,z:0}
+    let extra = world.Key {x: -1,z:0}
+    for i in 0i64..256 { assert put_cell(mut s,Cell {key:world.Key {x:i,z:0}}) }
+    for i in 0u64..512 { assert put_entity(mut s,Entity {id:i}) }
+    assert !put_cell(mut s,Cell {key:extra}) && !put_entity(mut s,Entity {id:512})
+    assert put_cell(mut s,Cell {key:zero,value:9}) && put_entity(mut s,Entity {id:0,value:17})
+    let name = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl"
+    let bytes = encode(s,name,std.u64.MAX,15)
+    assert bytes.len()==MAX_BYTES && decode(mut s,name,std.u64.MAX,15,bytes)
+    assert cell(s,0).value==9 && entity(s,0).value==17
+    assert !put_cell(mut s,Cell {stamp:1}) && !put_entity(mut s,Entity {stamp:1})
+    assert encode(s,name,5,16).len()==0
+    s.edits[1] = s.edits[0]
+    assert encode(s,name,5,0).len()==0
+    s.cells = std.u64.MAX
+    assert encode(s,name,5,0).len()==0 && !put_cell(mut s,Cell {})
+}

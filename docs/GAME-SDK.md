@@ -14,7 +14,7 @@ On Windows use `.\roina.cmd build relay vulkan` and on Linux use `./roina build 
 
 **[Yieldway · Night Exchange](AVOIDANCE.md)** · Try `./roina new mysquare --template yieldway` to combine local avoidance with A* waypoints. Test head-on traffic, crossings and floor separation with the `avoidance` call.
 
-**[Frontier · Outposts](PARTITION.md)** · Copy Frontier with `./roina new outpost --template frontier --seed 731` and add `partition` to its manifest modules to enable the outpost layer. The separate `frontier-partition` build demonstrates this configuration.
+**[Frontier · Outposts](PARTITION.md)** · Copy Frontier with `./roina new outpost --template frontier --seed 731` and add `partition` to its manifest modules to enable the outpost layer. Add `worldsave` for [persistent checkpoints](WORLD-SAVE.md). The separate `frontier-partition` build demonstrates both modules.
 
 **[Terrace · Sky Gardens](WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer.
 

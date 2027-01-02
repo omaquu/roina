@@ -416,10 +416,10 @@
     "id": "frontier-partition",
     "category": "world",
     "title": "Outposts",
-    "fi": "Palaa retkeltä ja tarkista, miten vartijat etenivät poissa ollessasi.",
-    "en": "Return from a trip to see where the outpost patrols moved while you were away.",
-    "controlsFi": "Liiku WASD-näppäimillä. A+D vie kauas, uusi painallus tuo takaisin. Seuraa oikean reunan ruudukkoa.",
-    "controlsEn": "Move with WASD. Press A+D to warp away, release and repeat to return. Watch the grid on the right.",
+    "fi": "Tutki vartioasemia. Kun palaat peliin, jatkat tallennetusta paikasta ja vartijat jatkavat kierrostaan.",
+    "en": "Explore outposts and return to your saved location. Patrols resume at the saved world time.",
+    "controlsFi": "Liiku WASD-näppäimillä. A+D vie kauas, uusi painallus tuo takaisin. R palaa kotiin. Pidä C pohjassa ja paina R aloittaaksesi alusta ja korvataksesi tallennuksen.",
+    "controlsEn": "Move with WASD. Press A+D to warp away, release and repeat to return. R returns home. Hold C and press R to start over and replace the save.",
     "modules": [
       "world",
       "spatial",
@@ -430,7 +430,8 @@
       "hud",
       "pbr",
       "lighting",
-      "partition"
+      "partition",
+      "worldsave"
     ]
   },
   {

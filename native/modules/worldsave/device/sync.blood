@@ -1,0 +1,67 @@
+namespace roina
+
+// Both adapters copy the raw option. Only canonical decimal 0..15 names
+// are valid. Invalid overrides must never fall back to the default slot.
+priv fn parse_slot(n:i32,b:[u8;2]) -> u64 {
+    if n== -1 { return WORLD_SLOT }
+    if n==1 && b[0]>=48 && b[0]<=57 { return b[0].to_u64()-48 }
+    if n==2 && b[0]==49 && b[1]>=48 && b[1]<=53 { return 10+(b[1].to_u64()-48) }
+    16
+}
+
+priv fn world_filename(slot:u64) -> str {
+    "roina-world-v1-${world_project()}-$WORLD_SEED-${slot}.bin"
+}
+
+priv fn world_reset_game(mut app:Runtime,view_held:bool) {
+    if app.world_status==0 {
+        app.scene = Scene {}
+    } else {
+        game_reset(mut app.scene,view_held)
+        game_save_status(mut app.scene,if app.world_status<0 { -1 } else { app.world_slot.to_i32() })
+        app.world_reset = true
+    }
+}
+
+// The owner opens one slot for the lifetime of a live runtime. Keep the
+// lockout outside Scene so resetting after a bad load cannot replace a save.
+priv fn world_begin(mut app:Runtime) needs { WorldStore } {
+    if app.profile.replay!=0 || app.world_status!=0 { return }
+    let option:[u8;2] = [0;2]
+    let n = WorldStore.slot(mut option)
+    let slot = parse_slot(n,option)
+    let incoming = worldsave.Snapshot {}
+    let status = if slot>15 { -1 } else { read_world(mut incoming,world_file(slot),slot) }
+    let candidate = Scene {}
+    if status<0 || (status==1 && !game_restore(mut candidate,incoming)) {
+        app.world_status = -1
+        game_save_status(mut app.scene,-1)
+        return
+    }
+    if status==1 { app.scene = move candidate }
+    app.world_slot = slot
+    app.world_status = 1
+    game_save_status(mut app.scene,slot.to_i32())
+}
+
+priv fn world_flush(mut app:Runtime,exit:bool) needs { WorldStore } {
+    if app.world_status==0 { return }
+    let reset = app.world_reset
+    app.world_reset = false
+    if app.world_status<0 { return }
+    let dirty = game_checkpoint(mut app.scene)
+    if !dirty && !reset && !(exit && app.ticks!=0) { return }
+    let outgoing = worldsave.Snapshot {}
+    if !game_pack(app.scene,mut outgoing) || !write_world(outgoing,world_file(app.world_slot),app.world_slot) {
+        app.world_status = -1
+        game_save_status(mut app.scene,-1)
+    }
+}
+
+test "slot selection distinguishes missing defaults from invalid overrides" {
+    assert parse_slot(-1,[0,0])==WORLD_SLOT && parse_slot(0,[0,0])==16
+    assert parse_slot(1,[48,0])==0 && parse_slot(1,[57,0])==9
+    assert parse_slot(2,[49,48])==10 && parse_slot(2,[49,53])==15
+    assert parse_slot(2,[49,54])==16 && parse_slot(2,[48,49])==16
+    assert parse_slot(1,[47,0])==16 && parse_slot(-2,[49,49])==16
+}

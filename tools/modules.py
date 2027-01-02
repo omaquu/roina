@@ -500,6 +500,23 @@ MODULES = {
         "outputs": {"page_id": "Flat feedback ID", "x": "Tile column", "y": "Tile row",
                     "pages": "Total page count", "last_mip": "Root level", "bytes": "Padded RGBA8 bytes"},
     },
+    "worldsave": {
+        "source": "native/modules/worldsave/snapshot.blood",
+        "manifest": ["world", "worldsave"],
+        "description": "Round-trip a cell and actor in memory. A rejected load preserves the active scene.",
+        "inputs": {
+            "seed": number(731, 0, 2**53-1, "World seed", "integer"),
+            "slot": number(0, 0, 15, "Save slot", "integer"),
+            "x": number(-7, 1-2**53, 2**53-1, "Signed 32 m cell X", "integer"),
+            "z": number(12, 1-2**53, 2**53-1, "Signed 32 m cell Z", "integer"),
+            "tick": number(120, 1, 2**53-1, "Simulation tick to restore", "integer"),
+            "fault": number(0, 0, 2, "0 normal, 1 damage a byte, 2 read as a different slot", "integer"),
+        },
+        "outputs": {"loaded": "1 on successful restore", "bytes": "Encoded snapshot length",
+                    "tick": "Active tick after the load attempt", "state": "17 on restore, 42 if unchanged",
+                    "edit": "Restored cell value or zero", "x": "Restored actor cell X or zero",
+                    "z": "Restored actor cell Z or zero"},
+    },
     "city": {
         "source": "native/modules/city/district.blood",
         "description": "Generate a seeded 32 m city junction and one corner lot without loading neighbours.",
@@ -641,7 +658,7 @@ def stage(folder, name):
         shutil.copyfile(blood.SRC / "modules/navmesh/navgraph.blood", folder / "navgraph.blood")
     if name == "avoidance":
         shutil.copyfile(blood.SRC / "modules/spatial/grid.blood", folder / "grid.blood")
-    if name in ("city", "partition"):
+    if name in ("city", "partition", "worldsave"):
         shutil.copyfile(blood.SRC / "modules/world/world_grid.blood", folder / "world_grid.blood")
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):

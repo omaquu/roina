@@ -6,6 +6,12 @@ pub struct Outposts {
     revision:u64 = 0
     shown:u64 = 0
     full:i32 = 0
+    save_slot:i32 = -2
+    checkpoint_tick:u64 = 0
+    checkpoint_cells:u64 = 0
+    checkpoint_wisps:i32 = 0
+    checkpoint_away:i32 = 0
+    was_moving:bool = false
     sentries:[world.Position;9] = [world.Position {key:world.Key {x:0,z:0}};9]
 }
 
@@ -23,6 +29,10 @@ priv fn sentry(c:partition.Cell) -> world.Position {
 priv fn outpost_tick(mut s:Scene) {
     if s.camps.cells.tick==18446744073709551615u64 { return }
     let now = s.camps.cells.tick+1
+    advance_patrols(mut s,now)
+}
+
+priv fn advance_patrols(mut s:Scene,now:u64) {
     let k = s.player.key
     // At the last playable cell one preload ring no longer fits.
     let edge = k.x==REGION_MAX || k.x== -REGION_MAX || k.z==REGION_MAX || k.z== -REGION_MAX

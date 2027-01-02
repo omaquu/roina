@@ -252,7 +252,17 @@ async function interactive(game) {
     assert.notDeepEqual(overhead.camera, frozen.camera);
     assert.deepEqual(overhead.outposts, frozen.outposts);
     assert.deepEqual(still.outposts, frozen.outposts);
+    if (home.outposts) {
+      const resumed = await step(1, "r");
+      assert.equal(resumed.outposts.lit, returned.outposts.lit);
+      assert.equal(resumed.actors.saved, returned.actors.saved);
+      assert.equal(resumed.outposts.tick, returned.outposts.tick);
+      await settle(await step());
+      await page.keyboard.down("c");
+      await step();
+    }
     const reset = await step(1, "r");
+    if (home.outposts) await page.keyboard.up("c");
     assert.equal(reset.tick, 0);
     assert.equal(reset.actors.saved, 0);
     if (home.outposts) assert.equal(reset.outposts.lit, 0);

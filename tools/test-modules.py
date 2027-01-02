@@ -57,7 +57,7 @@ class HeadlessModules(unittest.TestCase):
                              ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"), ("city", "district"),
                              ("shadowmap", "projection"), ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("rendezvous", "rooms"), ("netplay", "link"), ("squad", "session64"), ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
-                             ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
+                             ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"), ("worldsave", "snapshot"),
                              ("meshtree", "hierarchy"), ("meshbudget", "hierarchy"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
@@ -70,7 +70,7 @@ class HeadlessModules(unittest.TestCase):
                     files.add("navgraph.blood")
                     self.assertEqual((dest / "navgraph.blood").read_bytes(),
                                      (blood.SRC / "modules/navmesh/navgraph.blood").read_bytes())
-                if name in ("city", "partition"):
+                if name in ("city", "partition", "worldsave"):
                     files.add("world_grid.blood")
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
@@ -98,6 +98,19 @@ class HeadlessModules(unittest.TestCase):
             self.assertTrue((blood.ROOT / spec["source"]).is_file())
             defaults = [entry["default"] for entry in spec["inputs"].values()]
             self.assertEqual(defaults, modules.arguments(name, {}))
+
+    def test_worldsave_restore_and_atomic_rejection(self):
+        limit = 2**53-1
+        restored = self.invoke("worldsave", seed=limit, slot=15, tick=limit, x=-limit, z=limit)
+        size = restored.pop("bytes")
+        self.assertGreater(size, 0)
+        self.assertEqual(restored, dict(loaded=1, tick=limit, state=17, edit=123, x=-limit, z=limit))
+        for fault in (1, 2):
+            self.assertEqual(self.invoke("worldsave", slot=15, fault=fault),
+                             dict(loaded=0, bytes=size, tick=0, state=42, edit=0, x=0, z=0))
+        for bad in (dict(slot=16), dict(x=1.5), dict(seed=-1), dict(tick=0), dict(fault=3)):
+            with self.assertRaises(ValueError):
+                modules.arguments("worldsave", bad)
 
     def test_city_shared_roads(self):
         north = self.invoke("city", x=-7, z=-1, corner=2)

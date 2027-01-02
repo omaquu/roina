@@ -11,6 +11,8 @@ python3 tools/modules.py call partition '{"distance":9,"tick":300}'
 
 Open `dist-web/frontier-partition.html` offline or use the package in `dist-native/frontier-partition/`. The right panel shows active and dormant cells, and the total number lit. Unloaded cells are dark, sleeping cells blue, active cells mint and visited residents gold. The existing upper-left grid tracks terrain availability separately.
 
+The gallery build also selects [worldsave](WORLD-SAVE.md). Outposts restores the player, lit cells, patrol clock and collected wisps on relaunch. R returns home and keeps progress. To replace the active save, hold C before pressing R.
+
 ## Embed a layer
 
 Select `world` and `partition` in the game's module list. Keep one `partition.State {}` in the scene per independently managed layer. To try the example with another seed, run `./roina new outpost --template frontier --seed 731` and add `"partition"` to the new manifest's modules. The Frontier template marks itself with `frontier_outposts` so SDK copies use the same Blood hooks from `native/samples/frontier/outposts/`. Other games use the module directly.
@@ -42,7 +44,7 @@ The rule is `0 <= active <= load <= keep <= 4`. Default rings are 1, 2 and 3. A 
 - Use `last` as the absolute simulation tick and `elapsed` for catch-up. A retained cell resumes from its last active tick. An evicted cell reconstructs from the last recorded edit's `stamp` or tick zero. Choose closed-form motion or apply a bounded catch-up policy in the game. The sample evaluates all nine active patrols once per tick, independent of visibility or mesh completion.
 - A new center, policy or seed advances the layer revision. Pass the original revision and full key to `record` when accepting a result. Inactive cells and earlier window revisions are rejected even after returning to the same coordinates. A revision identifies the window, so jobs that need ordering within that window must still order their own writes.
 - `record` stores a 64-bit game value and the current tick. The fixed journal holds 256 unique edited cells per seed. Existing entries can be updated even when full. A new entry then returns false and leaves the layer intact. Frontier shows MAP FULL and continues simulating.
-- A seed change starts an empty journal. Invalid radii, out-of-range load windows and decreasing ticks within a seed fail without changing state. Call `partition.reset(mut layer)` to clear the layer without reusing revisions. Outstanding jobs must be discarded before replacing the entire state with a new instance. The pure Blood module performs no file I/O. Persistence across process restarts requires a separate save system.
+- A seed change starts an empty journal. Invalid radii, out-of-range load windows and decreasing ticks within a seed fail without changing state. Call `partition.reset(mut layer)` to clear the layer without reusing revisions. Outstanding jobs must be discarded before replacing the entire state with a new instance. The pure Blood module performs no file I/O. Add the optional [worldsave device](WORLD-SAVE.md) for persistence across restarts.
 - `resident` and `active` describe the current layer. `arrived`, `woke` and `evicted` count transitions during the latest step. The example's 3×3 terrain window, async worker jobs, GPU upload limits and wisp population retain their existing budgets. Enlarging the simulation ring alone does not allocate additional terrain meshes.
 
 ## Verification
