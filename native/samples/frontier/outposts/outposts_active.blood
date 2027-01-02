@@ -6,7 +6,7 @@ pub struct Outposts {
     revision:u64 = 0
     shown:u64 = 0
     full:i32 = 0
-    memory_only:bool = false
+    save_slot:i32 = -2
     checkpoint_tick:u64 = 0
     checkpoint_cells:u64 = 0
     checkpoint_wisps:i32 = 0
@@ -87,7 +87,7 @@ priv fn outpost_map(s:Scene,mut hud:Hud,x:i32) {
     let sleepy = s.camps.cells.resident-n
     hud.label(x+49,64,1,"$n ACTIVE",0x7affed)
     hud.label(x+49,77,1,"$sleepy ASLEEP",0x93c6dc)
-    hud.label(x+49,90,1,if s.camps.memory_only { "MEMORY ONLY" } else if s.camps.full!=0 { "MAP FULL" } else { "${s.camps.cells.saved} LIT" },0xffc767)
+    hud.label(x+49,90,1,if s.camps.full!=0 { "MAP FULL" } else { "${s.camps.cells.saved} LIT" },0xffc767)
 }
 
 priv fn outpost_trace(s:Scene) needs { Host } {

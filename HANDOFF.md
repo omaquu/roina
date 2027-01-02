@@ -11,7 +11,7 @@
 
 ## Verified
 
-The two Outposts exports produced identical 222-byte checkpoints after two simulation ticks and restored signed keys beyond 2^53. The 65 Blood tests and offline relaunch, replay, quota failure, malformed slots and independent slot checks passed. The native codec also ran under UBSan. The [worldsave verification steps](docs/WORLD-SAVE.md#packet-format-and-tests) exercise desktop first and Chromium second.
+The two Outposts exports produced identical 222-byte checkpoints after two simulation ticks and restored signed keys beyond 2^53. The 66 Blood tests and offline relaunch, replay, quota failure, malformed slots and independent slot checks passed. The native codec also ran under UBSan. At 320 CSS pixels the Outposts map is hidden. After the compact HUD fix the browser test distinguishes slot 15 from the memory-only warning using the rendered pixels. Two-finger travel, reopening slot 3 and returning home passed in an offline Chromium touch simulation. The [worldsave verification steps](docs/WORLD-SAVE.md#packet-format-and-tests) exercise desktop first and Chromium second.
 
 Linux GL and offline Chromium matched both original 96-frame selections from f9f412c. Readbacks compared the 40-byte attributes of 301,080 and 288,024 indexed vertices per device. The eight-root bank reserves 38,136 bytes across both buffers. Windows Vulkan run [53311894607](https://github.com/omaquu/roina/actions/runs/53311894607) passed the offscreen capture job.
 
@@ -109,7 +109,7 @@ Append `?touch=0` to an HTML export to opt out. A project can run its standalone
 
 ## History
 
-- **R-058** Implemented an optional Blood snapshot codec, owner-side storage and 16 local slots per seed and project. Outposts demonstrates saved cells and persistent pickups, restores the player and patrol clock, and protects the current slot on failure. The worldsave agent call checks recovery without touching real files. Based on [R-056](https://github.com/omaquu/roina/pull/53).
+- **R-058** Implemented an optional Blood snapshot codec, owner-side storage and 16 local slots per seed and project. Outposts demonstrates saved cells and persistent pickups, restores the player and patrol clock, and protects the current slot on failure. The worldsave agent call checks recovery without touching real files. The game_save_status hook reports active slots and locked sessions, even after a reset. Based on [R-056](https://github.com/omaquu/roina/pull/53).
 
 - **R-056** Stream both geometry buffers and expose a configurable memory budget. Facets now demonstrates eight roots on OpenGL and WebGL.
 

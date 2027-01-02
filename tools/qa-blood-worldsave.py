@@ -56,8 +56,17 @@ def exercise(folder):
     # All device-selected slots have distinct filenames and embedded IDs.
     second = save.with_name("roina-world-v1-frontier-partition-731-15.bin")
     env["ROINA_WORLD_SLOT"] = "15"
-    assert run(player) == home and not second.exists()
-    assert run(scripted) == far and run(player) == far
+    # The slot label changes only within the upper HUD. Check that the
+    # actual scene remains identical, then compare the entire second save.
+    def compare_slot(frame, reference):
+        body = 1280 * 600 * 3
+        assert frame[-body:] == reference[-body:]
+        assert frame[:-body] != reference[:-body]
+    compare_slot(run(player), home)
+    assert not second.exists()
+    second_far = run(scripted)
+    compare_slot(second_far, far)
+    assert run(player) == second_far
     assert struct.unpack_from("<I", second.read_bytes(), 16)[0] == 15
     second.write_bytes(packet)
     run(scripted)

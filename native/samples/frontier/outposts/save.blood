@@ -40,8 +40,8 @@ pub fn game_reset(mut s:Scene,view_held:bool) {
     }
 }
 
-pub fn game_save_error(mut s:Scene) {
-    s.camps.memory_only = true
+pub fn game_save_status(mut s:Scene,slot:i32) {
+    s.camps.save_slot = slot
     s.hud_key = -1
 }
 
@@ -144,4 +144,16 @@ test "Outposts resumes a far patrol and keeps the home pickup after a return" {
     assert !game_restore(mut after,save) && after.camps.cells.saved==2
     game_reset(mut after,true)
     assert after.camps.cells.tick==0 && after.field.saved==0
+}
+
+test "Outposts reports a protected slot on the compact HUD after a reset" {
+    let app = Runtime {world_status:1,world_slot:15}
+    world_reset_game(mut app,true)
+    assert app.scene.camps.save_slot==15 && app.world_reset
+    app.world_status = -1
+    world_reset_game(mut app,true)
+    assert app.scene.camps.save_slot== -1
+    app.world_status = 0
+    world_reset_game(mut app,false)
+    assert app.scene.camps.save_slot== -2
 }

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import sharp from "sharp";
 
 const game = pathToFileURL("dist-web/frontier-partition.html").href;
 const file = "roina-world-v1-frontier-partition-731-0.bin";
@@ -171,6 +172,29 @@ try {
   await open();
   assert.equal((await step()).fields.saved, 0);
   assert.equal((await step(1)).writes, 1);
+  // At 320 px the map is hidden. The left panel must still show the
+  // selected slot (gold at right) or the storage warning (gold at left).
+  await page.setViewportSize({ width: 320, height: 568 });
+  async function compactStatus(slot) {
+    await open("profile&touch=1&slot=" + slot);
+    await step();
+    await step(1);
+    const pixels = await page.screenshot({
+      clip: { x: 50, y: 34, width: 125, height: 12 },
+    });
+    const rgb = await sharp(pixels).removeAlpha().raw().toBuffer();
+    let left = 0;
+    let right = 0;
+    for (let i = 0; i < rgb.length; i += 3) {
+      if (rgb[i] > 225 && rgb[i + 1] > 150 && rgb[i + 2] < 145) {
+        if ((i / 3) % 125 < 75) left++;
+        else right++;
+      }
+    }
+    return [left > 30, right > 30];
+  }
+  assert.deepEqual(await compactStatus(15), [false, true]);
+  assert.deepEqual(await compactStatus(16), [true, false]);
   assert.deepEqual(errors, []);
   console.log(
     "World save matched Linux bytes. Browser reload restored far keys, patrols and pickups. Replays bypassed storage and failed slots stayed locked.",

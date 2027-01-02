@@ -10,7 +10,7 @@ A procedural game can regenerate the landscape from its seed and keep the player
 ROINA_WORLD_SLOT=3 dist-native/frontier-partition/Roina
 ```
 
-On Windows use `$env:ROINA_WORLD_SLOT = "3"` in PowerShell before starting the game. In a browser open the exported `dist-web/frontier-partition.html` with `?slot=3` appended to its URL. Omit the option for the project's default slot, normally zero.
+On Windows use `$env:ROINA_WORLD_SLOT = "3"` in PowerShell before starting the game. In a browser open the exported `dist-web/frontier-partition.html` with `?slot=3` appended to its URL. Omit the option for the project's default slot, normally zero. Check the slot number in the top left. **MEMORY ONLY** means changes will be lost on exit.
 
 1. Walk with WASD. The first visit lights a cell. Its sentry starts moving faster. Nearby wisps disappear when collected.
 2. Hold A and D together to jump far from home. Release them, move and stop. Quit and reopen the same slot. The player returns to the saved location. Patrols resume at the saved world tick. Time spent outside the game adds no ticks.
@@ -32,7 +32,7 @@ Implement five pure Blood hooks in the game namespace. The [owner](../native/mod
 | `game_checkpoint(mut s:Scene) -> bool` | Return true to save this frame. Consume only bookkeeping such as a dirty flag. |
 | `game_pack(s:Scene,mut save:worldsave.Snapshot) -> bool` | Fill an empty snapshot from the current scene. Set the tick before adding records. Return false on any insertion failure. |
 | `game_reset(mut s:Scene,view_held:bool)` | Apply the game's reset policy. The boolean indicates that the view action was down in both this frame and the previous one. A live reset requests a checkpoint. |
-| `game_save_error(mut s:Scene)` | Report the failure in the HUD. Preserve game state. Outposts shows MEMORY ONLY. |
+| `game_save_status(mut s:Scene,slot:i32)` | Display the live slot (0–15) or a storage failure (−1) without changing gameplay. Called on startup, reset and write failure. Outposts keeps the indicator visible in portrait mode. |
 
 A cell uses its exact signed key. An entity uses a permanent pair of spawn cell and ID. Assign a zero spawn cell to use globally unique IDs. An NPC can cross any number of cells without changing identity. Record a current position, a tick stamp and a game-defined 64-bit value such as a route index, remaining health or an inventory mask.
 
