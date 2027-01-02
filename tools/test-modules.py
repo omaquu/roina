@@ -56,7 +56,7 @@ class HeadlessModules(unittest.TestCase):
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
                              ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
-                             ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
+                             ("rendezvous", "rooms"), ("netplay", "link"), ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
                              ("meshtree", "hierarchy"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
@@ -262,6 +262,17 @@ class HeadlessModules(unittest.TestCase):
         local = self.invoke("spatial")
         self.assertEqual((local["hits"], local["tested"], local["nearest_id"]), (13, 64, 2079))
         self.assertEqual(self.invoke("spatial", radius=256)["hits"], 4096)
+
+    def test_one_time_room(self):
+        self.assertEqual(list(self.invoke("rendezvous").values()), [1, 1, 1, -1, -1])
+        self.assertEqual(self.invoke("rendezvous", join_delay=90)["joined"], -1)
+        self.assertEqual(self.invoke("rendezvous", sender=3)["answered"], -1)
+
+    def test_network_input_order_and_silence(self):
+        self.assertEqual(self.invoke("netplay", silent=11)["held"], 8)
+        self.assertEqual(self.invoke("netplay", silent=12)["held"], 0)
+        self.assertEqual(self.invoke("netplay", latest=2, sequence=1)["accepted"], 0)
+        self.assertEqual(self.invoke("netplay", latest=2147483647, sequence=1)["accepted"], 1)
 
     def test_finite_physics_queries(self):
         hit = self.invoke("queries")

@@ -69,6 +69,8 @@ Use `./roina new bay --template sund` for a sailing game, `--template sand` for 
 
 ## Start with physics
 
+For two players use `./roina new tandem --template duet` and `./roina build tandem both`. Follow [the network contract](NETPLAY.md) to edit the shared world rules and [build the matching Linux server](DUET-SERVER.md) with `python3 tools/duet-server.py --game tandem`. Offline play mirrors the controls. The network adapter is included only with netplay selected.
+
 Use `./roina new marble --template kinetic` for [rigid spheres and planes](SYMPLECT.md) with a [first-contact guide](QUERIES.md) or `./roina new locks --template silk` for [hair dynamics](STRANDS.md). Run `./roina test marble` and `./roina build marble both` to validate and export the first project. The samples keep their own state and call the modules directly.
 
 ## Start with visual effects

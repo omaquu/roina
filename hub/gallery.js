@@ -10,7 +10,7 @@ const labels = {
     controls: "Ohjaus", compare: "Ohjaus ja vertailut", variants: "Vertailuversiot", modules: "Moduulit",
     common: "P tauottaa ja R aloittaa alusta. Puhelimessa samat painikkeet löytyvät pelin alta.", top: "Takaisin ylös",
     about: "Kaikki testipelit on kirjoitettu Bloodilla. Pelaa kosketusnäytöllä, näppäimistöllä tai peliohjaimella.",
-    all: "Kaikki", physics: "Fysiikka", world: "Maailmat", npc: "Hahmot",
+    all: "Kaikki", physics: "Fysiikka", world: "Maailmat", npc: "Hahmot", network: "Verkkopelit",
     graphics: "Grafiikka", audio: "Ääni",
   },
   en: {
@@ -22,7 +22,7 @@ const labels = {
     controls: "Controls", compare: "Controls and comparisons", variants: "Comparisons", modules: "Modules",
     common: "P pauses and R restarts. On touchscreens use the buttons below the game.", top: "Back to top",
     about: "All demos are written in Blood. Play with touch, keyboard or gamepad.",
-    all: "All", physics: "Physics", world: "Worlds", npc: "Characters",
+    all: "All", physics: "Physics", world: "Worlds", npc: "Characters", network: "Multiplayer",
     graphics: "Graphics", audio: "Audio",
   },
 };
@@ -33,7 +33,7 @@ const games = catalog.filter((game) => !game.parent);
 const featured = ["valley", "arcana", "sund", "patrol", "probe"]
   .map((id) => games.find((game) => game.id === id)).filter(Boolean);
 if (!featured.length && games.length) featured.push(games[0]);
-const categories = ["all", "physics", "world", "npc", "graphics", "audio"]
+const categories = ["all", "physics", "world", "npc", "network", "graphics", "audio"]
   .filter((id) => id === "all" || games.some((g) => g.category === id));
 let lang = query.get("lang") === "en" ? "en" : "fi";
 let category = categories.includes(query.get("category")) ? query.get("category") : "all";
@@ -93,7 +93,7 @@ function card(game, versions, showOptions) {
   item.querySelector("summary span").textContent = labels[lang][versions.length ? "compare" : "controls"];
   const commands = item.querySelector(".commands");
   const controls = lang === "fi" ? "controlsFi" : "controlsEn";
-  commands.append(element("p", game[controls] + " " + labels[lang].common));
+  commands.append(element("p", game[controls] + (game.category === "network" ? "" : " " + labels[lang].common)));
   commands.append(element("h4", labels[lang].modules), element("p", game.modules.join(", ")));
   if (versions.length) {
     commands.append(element("h4", labels[lang].variants));

@@ -1,0 +1,18 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len() != 4 || output.len() != 4 { return 0 }
+    let top:[f64;4] = [2147483647.0,2147483647.0,15.0,60.0]
+    for i in 0u64..4 {
+        if !(args[i] >= 0.0 && args[i] <= top[i] && std.f64.floor(args[i]) == args[i]) { return 0 }
+    }
+    let h = netplay.Link {role:1,latest:args[0].to_i32()}
+    let ok = netplay.receive(mut h,netplay.input_packet(args[1].to_i32(),args[2].to_i32()))
+    for _ in 0i32..args[3].to_i32() { let _held = netplay.consume(mut h) }
+    output[0] = if ok { 1.0 } else { 0.0 }
+    output[1] = h.latest.to_f64()
+    output[2] = netplay.consume(mut h).to_f64()
+    output[3] = netplay.next(h.latest).to_f64()
+    4
+}

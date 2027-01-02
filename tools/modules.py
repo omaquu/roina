@@ -282,6 +282,32 @@ MODULES = {
         "outputs": {"visible": "Visible fraction", "irradiance": "Incident light",
                     "red": "Linear R", "green": "Linear G", "blue": "Linear B"},
     },
+    "rendezvous": {
+        "source": "native/modules/rendezvous/rooms.blood",
+        "description": "Check a one-time signaling exchange without opening sockets.",
+        "inputs": {
+            "code": number(12345678, 0, 99999999, "Host room code", "integer"),
+            "join_code": number(12345678, 0, 99999999, "Code entered by guest 2", "integer"),
+            "join_delay": number(2, 0, 3600, "Whole seconds before joining", "integer"),
+            "answer_delay": number(1, 0, 3600, "Whole seconds after joining", "integer"),
+            "sender": number(2, 1, 2147483647, "Sender of the answer", "integer"),
+        },
+        "outputs": {"created": "Host ID", "joined": "Matched host or negative error",
+                    "answered": "Destination of the answer or negative error",
+                    "replay": "Result on replay", "left": "Host close result"},
+    },
+    "netplay": {
+        "source": "native/modules/netplay/link.blood",
+        "description": "Deliver one held command to an authority and sample after silent ticks.",
+        "inputs": {
+            "latest": number(0, 0, 2147483647, "Last accepted sequence, zero for none", "integer"),
+            "sequence": number(1, 0, 2147483647, "Candidate sequence", "integer"),
+            "buttons": number(8, 0, 15, "W=1 S=2 A=4 D=8", "integer"),
+            "silent": number(0, 0, 60, "Ticks since delivery", "integer"),
+        },
+        "outputs": {"accepted": "1 on accepted input", "latest": "Last accepted sequence",
+                    "held": "Effective buttons on the next tick", "next": "Next valid sequence"},
+    },
     "queries": {
         "source": "native/modules/queries/cast.blood",
         "description": "First segment or swept-sphere hit against a sphere, box and floor. See docs/QUERIES.md.",

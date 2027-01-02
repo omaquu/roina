@@ -43,6 +43,20 @@
     ]
   },
   {
+    "id": "duet",
+    "category": "network",
+    "title": "Duet",
+    "fi": "Ohjaa kaksi alusta omille telakoilleen. Pelaa yksin, kaverin kanssa suoraan tai omalla palvelimella.",
+    "en": "Dock both ships at once. Play solo, with a friend over a direct connection or on a dedicated server.",
+    "controlsFi": "WASD ohjaa ja C vaihtaa näkymää. Yksin toinen alus seuraa peilikuvana. Avaa Multiplayer kahdelle pelaajalle. Verkossa P ja R ovat pois käytöstä.",
+    "controlsEn": "WASD steers, C changes view. Solo mirrors your moves. Open Multiplayer to connect. P and R are disabled online.",
+    "modules": [
+      "pbr",
+      "hud",
+      "netplay"
+    ]
+  },
+  {
     "id": "terrace",
     "category": "npc",
     "title": "Terrace",

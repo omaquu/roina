@@ -95,6 +95,8 @@ def source_set(name):
             if not extra:
                 raise SystemExit(f"Missing module {module}")
             files.extend(extra)
+    if "netplay" in config["modules"]:
+        files.append(SRC / "modules/netplay/device/network.blood")
     if "walkmesh" in config["modules"] and "navmesh" not in config["modules"]:
         files.append(SRC / "modules/navmesh/navgraph.blood")
     if "pbr" in config["modules"] and "lighting" not in config["modules"]:
@@ -228,6 +230,45 @@ def supports_webgpu(config):
     return {"meshasset", "pbr"} <= modules and not modules & {"vtlive", "clusterpages", "lighting"}
 
 
+def substitute(source, hooks):
+    for marker, value in hooks:
+        if source.count(marker) != 1:
+            raise SystemExit(f"Expected exactly one device hook for {marker}")
+        source = source.replace(marker, value)
+    return source
+
+
+def network_stage(folder, native):
+    runtime = folder / "runtime.blood"
+    runtime.write_text(substitute(runtime.read_text(encoding="utf-8"), [
+        ("provide { Host, std.tasks.PoolTasks } { draw_frame", "provide { Host, NetDevice, std.tasks.PoolTasks } { draw_frame"),
+        ("snapshot: i32) -> i32 needs { Host, std.tasks.Tasks }", "snapshot: i32) -> i32 needs { Host, NetDevice, std.tasks.Tasks }"),
+        ("// NETPLAY_READ", "if app.profile.replay == 0 { network_read(mut app,mut keys) }"),
+        ("// NETPLAY_WRITE", "if app.profile.replay == 0 && sample.steps > 0 { network_write(mut app.scene.link) }"),
+    ]), encoding="utf-8")
+    if native:
+        shutil.copyfile(HOST / "netplay.h", folder / "netplay.h")
+        host = folder / "host.c"
+        host.write_text("#define ROINA_NETWORK 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
+        manifest = folder / "package.blood"
+        spec = manifest.read_text(encoding="utf-8")
+        before, sep, windows = spec.partition("windows: Link")
+        if not sep:
+            raise SystemExit("Missing Windows linker settings")
+        windows = substitute(windows, [('libs: ["SDL2"]', 'libs: ["SDL2","ws2_32"]')])
+        manifest.write_text(before + sep + windows, encoding="utf-8")
+
+
+def network_html(page):
+    return substitute(page, [
+        ("// NETPLAY_DEVICE", (HOST / "netplay.js").read_text(encoding="utf-8")),
+        ("env: host.imports", "env: { ...host.imports, ...netDevice.imports }"),
+        ("// NETPLAY_CLOSE", "netDevice.close();"),
+        ("// NETPLAY_START", "if (!replay) netDevice.start();"),
+        ("// NETPLAY_INSPECT", "net: (i) => wasm.roina_net_inspect(state, i),"),
+    ])
+
+
 def stage(folder, name, target):
     config, files = source_set(name)
     try:
@@ -308,6 +349,8 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
+    if "netplay" in config["modules"]:
+        network_stage(folder, native)
     if native and model and supports_webgpu(config):
         shutil.copyfile(HOST / "mesh-compute.h", folder / "mesh-compute.h")
         host = folder / "host.c"
@@ -435,6 +478,8 @@ def build(name, target, test, pack=None):
             blood("build", "roina", "--emit", "cdylib", "--target", "wasm32-unknown",
                   "--release", "-o", str(wasm))
             page = (HOST / "index.html").read_text(encoding="utf-8")
+            if "netplay" in config["modules"]:
+                page = network_html(page)
             for key, path in notices.items():
                 notice = html.escape(path.read_text(encoding="utf-8"))
                 marker = "{{NOTICE}}</details>"
