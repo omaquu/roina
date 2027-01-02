@@ -7,6 +7,7 @@ pub struct Scene {
     width:i32 = 0
     height:i32 = 0
     hud_key:i32 = -1
+    hud_bytes:i32 = -1
     cache:meshtree.Cache = meshtree.Cache {}
 }
 
@@ -30,20 +31,23 @@ pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
     Host.mesh(0,sky_cube()) == 1 && upload_tree(8)
 }
 
-priv fn overlay(width:i32,height:i32,view:i32,paused:i32,count:i32) -> Vec<f32> {
+priv fn overlay(width:i32,height:i32,view:i32,paused:i32,count:i32,used:i32,total:i32) -> Vec<f32> {
     let scale = std.num.max(1,std.num.min(width/430,height/270))
     let hud = Hud {
         dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
         vertices:Vec.with_capacity<f32>(34000)
     }
     let mode = if view == 1 { "ROOT" } else if view == 2 { "MISSING" } else { "AUTO" }
-    hud.panel(10,10,134,40)
+    hud.panel(10,10,134,58)
     hud.label(18,16,2,if paused != 0 { "PAUSED" } else { "FACETS" },0xfff0cc)
     hud.label(18,36,1,"$count TRI",0x7affed)
     hud.label(88,36,1,mode,0xffc767)
+    hud.label(18,47,1,"GPU ${(used+1023)/1024}/${(total+1023)/1024} KIB",0xbad8e9)
+    hud.rect(18,59,118,3,0x32516b)
+    hud.rect(18,59,std.num.max(1,118*used/total),3,0x7affed)
     let x = (width/scale-251)/2
     let y = height/scale-30
-    if x > 0 && y > 70 {
+    if x > 0 && y > 76 {
         hud.panel(x,y,251,23)
         hud.key(x+8,y+4,"W/S","ZOOM")
         hud.key(x+69,y+4,"A/D","ORBIT")
@@ -79,9 +83,10 @@ pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut wo
     let triangles = stream_tree(mut s.cache,8,camera,height,view,work)
     if triangles < 0 { return false }
     let key = (view+3*paused)*20000+triangles
-    if key != s.hud_key || width != s.width || height != s.height {
-        if Host.mesh(1,overlay(width,height,view,paused,triangles)) != 1 { return false }
+    if key != s.hud_key || s.hud_bytes != s.cache.used || width != s.width || height != s.height {
+        if Host.mesh(1,overlay(width,height,view,paused,triangles,s.cache.used,s.cache.reserved)) != 1 { return false }
         s.hud_key = key
+        s.hud_bytes = s.cache.used
         s.width = width
         s.height = height
     }

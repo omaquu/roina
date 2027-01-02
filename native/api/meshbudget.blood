@@ -1,0 +1,18 @@
+namespace roina
+
+// Capacity planning for the 168-page Facets fixture. Uses the identical
+// cooked metadata and allocation policy as the game. No GPU is opened.
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=1 || output.len()!=6 { return 0 }
+    let b = args[0]
+    if !(b>=0.0 && b<=2147483647.0 && b==std.f64.floor(b)) { return 0 }
+    let x = meshtree.fit(tree_directory(),tree_details(),tree_vertex_count(),b.to_i32())
+    output[0] = tree_min_bytes().to_f64()
+    output[1] = x.roots.to_f64()
+    output[2] = if x.roots==0 { 0.0 } else { x.branches.to_f64() }
+    output[3] = if x.roots==0 { 0.0 } else { x.leaves.to_f64() }
+    output[4] = x.vertex_capacity.to_f64()
+    output[5] = x.capacity.to_f64()
+    6
+}

@@ -449,32 +449,41 @@ static void bind_attributes(void) {
     }
 }
 
-// Share a single immutable vertex buffer across meshes. 0xffff is reserved
+// Share a vertex bank across meshes. Its prefix is immutable. 0xffff is reserved
 // for fixed-index primitive restart in WebGL 2, also excluded on desktop.
-int32_t roina_vertex_bank(const float *data, size_t n, int32_t capacity) {
+static int create_vertex_bank(const float *data, size_t n, int32_t capacity, size_t vertices) {
 #ifdef ROINA_COMPUTE
     if (roina_gpu_enabled()) return 0;
 #endif
     if (capacity <= 0 || capacity > INT_MAX / 2 || capacity % 3) return 0;
-    if (!host.context || host.bank || !data || !n || n % 10 || n / 10 > UINT16_MAX) return 0;
+    if (!host.context || host.bank || !data || !n || n % 10 || n / 10 > vertices || vertices > UINT16_MAX) return 0;
     double start = host.profile.active ? roina_now() : 0;
     pGenVertexArrays(1, &host.shared_vao);
     pBindVertexArray(host.shared_vao);
     pGenBuffers(1, &host.bank);
     pBindBuffer(GL_ARRAY_BUFFER, host.bank);
-    pBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(n * sizeof(float)), data, GL_STATIC_DRAW);
+    if (n/10 < vertices) {
+        pBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vertices*40), NULL, GL_DYNAMIC_DRAW);
+        pBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(n*sizeof(float)), data);
+    } else {
+        pBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(n * sizeof(float)), data, GL_STATIC_DRAW);
+    }
     bind_attributes();
     pGenBuffers(1, &host.elements);
     pBindBuffer(GL_ELEMENT_ARRAY_BUFFER, host.elements);
     pBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(capacity * 2), NULL, GL_STATIC_DRAW);
     if (!gl_ok("vertex bank") || !host.bank || !host.elements || !host.shared_vao) return 0;
     host.capacity = (size_t)capacity;
-    host.vertices = n / 10;
+    host.vertices = vertices;
     if (host.profile.active) {
         host.profile.upload_seconds += roina_now() - start;
         host.profile.bytes += n * sizeof(float);
     }
     return 1;
+}
+
+int32_t roina_vertex_bank(const float *data, size_t n, int32_t capacity) {
+    return create_vertex_bank(data, n, capacity, n/10);
 }
 
 static int upload_indices(size_t start_index, const uint16_t *data, size_t n) {

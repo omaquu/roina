@@ -1,0 +1,64 @@
+namespace meshtree
+
+// Cap the sum of the two device allocations. Prefer reaching all three
+// levels, then covering more branches, then filling spare leaf slots.
+// No dynamic resizing. At the smallest budget the roots alone are valid.
+pub fn fit(pages:[Page],details:[Detail],pinned:u64,budget:i32) -> Layout {
+    let x = stream_layout(pages,details,pinned)
+    if x.roots == 0 || budget < 0 { return Layout {} }
+    if budget == 0 || x.capacity+x.vertex_capacity <= budget { return move x }
+    let base = x.pinned+x.vertex_pinned
+    if budget < base { return Layout {} }
+    let mid = x.offsets[1]+x.vertex_offsets[1]-base
+    let j = x.branches.to_u64()
+    let fine = x.offsets[j+1]+x.vertex_offsets[j+1]-x.offsets[j]-x.vertex_offsets[j]
+    let left = budget-base
+    let keep_leaf = left >= mid+fine
+    let branches = if left < mid { 0i32 }
+        else if x.branches == 2 && left >= 2*mid && (!keep_leaf || left >= 2*mid+fine) { 2 }
+        else { 1 }
+    let leaves = if branches == 0 { 0i32 } else { std.num.min(x.leaves,(left-branches*mid)/fine) }
+    if !x.limit(branches,leaves) { return Layout {} }
+    move x
+}
+
+test "geometry budgets preserve pinned coverage and complete groups" (seed:u64) {
+    let pages = [Page { triangles:1,digest:0,sphere:[0.0,0.0,-10.0,1.0],error_m:1.0 };168]
+    for i in 40u64..168 { pages[i].error_m = 0.0 }
+    let groups = [Detail {vertices:1,digest:0};40]
+    for i in 0u64..8 { groups[i].vertices = 3 }
+    let camera:[f64;10] = [0.0,0.0,0.0, 0.0,0.0,-1.0, 1.0,1.0, 0.1,1000.0]
+    let base = 8*6+40
+    assert fit(pages,groups,1,base-1).roots == 0
+    assert fit(pages,groups,1,base).branches == 0
+    assert fit(pages,groups,1,base+144).leaves == 0
+    assert fit(pages,groups,1,base+208).leaves == 1
+    assert fit(pages,groups,1,base+352).branches == 2
+    let cap = base+(seed.wrapping_mul(65537)%640).to_i32()
+    let x = fit(pages,groups,1,cap)
+    assert x.roots == 8 && x.capacity+x.vertex_capacity <= cap
+    let c = Cache {}
+    let t = c.target(x,pages,camera,720,1.0,16384,128,-1)
+    assert t.count == (x.branches+x.leaves).to_u64()
+    for _ in 0u64..t.count {
+        let p = c.request(t)
+        let slot = c.victim(x,t,p)
+        assert slot >= 0 && slot.to_u64()<t.count
+        c.owners[slot.to_u64()] = p
+        assert c.resident_bytes(x)+c.resident_vertex_bytes(x)<=cap
+    }
+    let ready = c.mask(x,t)
+    let cut = device_cut(pages,ready,camera,720,1.0,16384,128)
+    assert cut.valid && cut.roots*16 + cut.branches*4 + cut.leaves == 128
+}
+
+test "spend idle space on a second branch when even one leaf would be too costly" {
+    let pages = [Page { triangles:1,digest:0,sphere:[0.0,0.0,-10.0,1.0],error_m:1.0 };42]
+    let groups = [Detail {vertices:0,digest:0};10]
+    groups[2].vertices = 8
+    let base = 12+120
+    let wide = fit(pages,groups,3,base+48)
+    assert wide.branches == 2 && wide.leaves == 0
+    let deep = fit(pages,groups,3,base+24+344)
+    assert deep.branches == 1 && deep.leaves == 1
+}

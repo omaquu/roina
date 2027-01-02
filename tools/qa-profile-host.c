@@ -2,6 +2,7 @@
 // Run in a software GL 3.3 context with xvfb-run or SDL_VIDEODRIVER=offscreen.
 #define ROINA_GEO 1
 #include "../native/platform/host.c"
+#include "../native/platform/tree.h"
 #include <assert.h>
 
 static void open_scene(void) {
@@ -80,6 +81,51 @@ static void APIENTRY reject_read(GLuint query, GLenum field, GLuint64 *out) {
     assert(0 && "attempted a blocking read");
 }
 
+// Fail between the vertex and index writes of a real GL transfer. Only
+// descriptors in the partially replaced slot must be invalidated.
+static PFNGLBUFFERSUBDATAPROC real_upload;
+static void APIENTRY drop_indices(GLenum dest, GLintptr offset, GLsizeiptr size, const void *data) {
+    if (dest == GL_ELEMENT_ARRAY_BUFFER) pBindBuffer(GL_NONE, 0);
+    else real_upload(dest, offset, size, data);
+}
+
+static void check_tree_slots(void) {
+    open_scene();
+    float positions[60] = {0};
+    uint16_t pinned[] = {0,1,2};
+    int limits[] = {3,3,15,4,27,6};
+    int counts[] = {3,3,3,3};
+    uint16_t payload[] = {0,1,2,0,1,2,0,1,2,0,1,3};
+    assert(!roina_tree_bank(8,1,positions,30,limits,5));
+    assert(!roina_tree_bank(8,1,positions,40,limits,6));
+    assert(roina_tree_bank(8,1,positions,30,limits,6));
+    assert(!roina_tree_page(0,counts,4,payload,12,positions,10));
+    assert(roina_indexed(8,pinned,3));
+    assert(roina_tree_page(0,counts,4,payload,12,positions,10));
+    assert(!roina_tree_page(-1,counts,4,payload,12,positions,10));
+    assert(!roina_tree_page(2,counts,4,payload,12,positions,10));
+    assert(!roina_tree_page(1,counts,4,payload,12,positions,10));
+    assert(!roina_tree_page(0,counts,4,payload,12,positions,20));
+    assert(!roina_tree_page(0,counts,4,payload,12,NULL,0));
+    payload[11] = 5;
+    assert(!roina_tree_page(1,counts,4,payload,12,positions,10));
+    assert(roina_tree_page(1,counts,4,payload,12,positions,20));
+    assert(!roina_tree_page(1,counts,4,payload,12,positions,30));
+    payload[11] = 2;
+    assert(roina_tree_page(1,counts,4,payload,12,NULL,0));
+    real_upload = pBufferSubData;
+    pBufferSubData = drop_indices;
+    payload[11] = 4;
+    positions[0] = 2.0f;
+    assert(!roina_tree_page(1,counts,4,payload,12,positions,10));
+    pBufferSubData = real_upload;
+    for (int i=8;i<17;i++) assert(host.mesh[i].count == (i<13?3:0));
+    assert(roina_tree_page(1,counts,4,payload,12,positions,10));
+    tree_close();
+    roina_close();
+    puts("invalid slot and partial failure handling verified");
+}
+
 int main(void) {
     const float triangle[30] = { [0]=-1, [1]=-1, [10]=1, [11]=-1, [21]=1 };
     double out[11] = { [10]=1 };
@@ -139,5 +185,6 @@ int main(void) {
     roina_profile_end(NULL, 0);
     page_readback(triangle);
     roina_close();
+    check_tree_slots();
     return 0;
 }

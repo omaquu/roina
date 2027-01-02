@@ -2,6 +2,7 @@
 import argparse
 import base64
 from collections import Counter
+import hashlib
 import json
 import math
 import os
@@ -65,7 +66,7 @@ def inspect(data, roots):
         else:
             assert displacement == 0
         bounds.append(values)
-    return pages
+    return pages, vertices
 
 
 def wasm(folder, pages):
@@ -95,6 +96,35 @@ def wasm(folder, pages):
     probe(budget=1113)
 
 
+def indices(data):
+    return [v for v, in struct.iter_unpack("<H", data)]
+
+
+def reference_pack(pages, vertices):
+    # Rebuild the streamed layout independently from the old, fully resident
+    # cooker. Root bytes can be shared. No split can borrow another slot.
+    roots = len(pages) // 21
+    pinned = list(dict.fromkeys(indices(b"".join(pages[:roots]))))
+    prefix = {v: i for i, v in enumerate(pinned)}
+    groups = []
+    sizes = []
+    for first in range(roots, len(pages), 4):
+        ids = indices(b"".join(pages[first:first+4]))
+        private = list(dict.fromkeys(v for v in ids if v not in prefix))
+        local = {**prefix, **{v: len(prefix)+i for i, v in enumerate(private)}}
+        payload = b"".join(vertices[v*40:v*40+40] for v in private)
+        groups.append(struct.pack(f"<{len(ids)}H", *(local[v] for v in ids)) + payload)
+        sizes.append(len(payload))
+    return groups, sizes, len(pinned) * 40
+
+
+# 96-frame ordered logical cuts from the original index-only device at f9f412c.
+TAPES = {
+    96: "7d00adfd28e6cce7999d750ce06f30f3e73fb9ea9d4278ba6f37e0c7c02e4feb",
+    11: "e816db9a992c70b802016800e1b116271e653fc0b535c9e273b10e24df48e2f8",
+}
+
+
 def qa_host(src):
     # This temporary host is never packaged for a user. Capture the bytes
     # consumed by glMultiDrawElements, independent of the Blood ID trace.
@@ -106,13 +136,26 @@ def qa_host(src):
     if (getenv("ROINA_TREE_READBACK")) {
         PFNGLGETBUFFERSUBDATAPROC read = (PFNGLGETBUFFERSUBDATAPROC)SDL_GL_GetProcAddress("glGetBufferSubData");
         FILE *out = fopen("elements.bin", "ab");
-        if (!read || !out) abort();
+        PFNGLGETBUFFERPARAMETERIVPROC query = (PFNGLGETBUFFERPARAMETERIVPROC)SDL_GL_GetProcAddress("glGetBufferParameteriv");
+        if (!read || !query || !out) abort();
+        pBindBuffer(GL_ARRAY_BUFFER, host.bank);
+        GLint size = 0;
+        query(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &size);
+        if (size < 40 || size % 40 || size > 65536 * 40) abort();
+        uint8_t *bank = malloc((size_t)size);
+        if (!bank) abort();
+        read(GL_ARRAY_BUFFER, 0, size, bank);
+        if (!gl_ok("read vertices") || fwrite(&size, sizeof size, 1, out) != 1) abort();
         for (size_t j = 0; j < count; ++j) {
             uint16_t data[12288];
             if (sizes[j] < 3 || sizes[j] > 12288) abort();
             read(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)offsets[j], sizes[j]*2, data);
-            if (!gl_ok("read indices") || fwrite(data, 2, sizes[j], out) != (size_t)sizes[j]) abort();
+            if (!gl_ok("read indices")) abort();
+            for (GLsizei i = 0; i < sizes[j]; ++i) {
+                if (data[i] >= size/40 || fwrite(bank+40*data[i],40,1,out) != 1) abort();
+            }
         }
+        free(bank);
         fclose(out);
     }
 """
@@ -144,7 +187,7 @@ def live_native(program):
                 game.wait(timeout=2)
 
 
-def render(root, limit, pages):
+def render(root, limit, pages, vertices):
     roots = len(pages) // 21
     # Keep generated source and packages outside the creator's sample list.
     src = root / "native"
@@ -167,7 +210,11 @@ def render(root, limit, pages):
     program = root / "dist-native/facets/Roina"
     pack = program.with_name("model.rtree")
     payload = pack.read_bytes()
-    assert payload == b"".join(pages[roots:])
+    groups, sizes, pinned = reference_pack(pages, vertices)
+    assert payload == b"".join(groups)
+    capacity = pinned + min(2, roots)*max(sizes[:roots]) + 4*max(sizes[roots:])
+    if roots == 8:
+        assert capacity < len(vertices)
     subprocess.run([program, "--self-test"], check=True, cwd=program.parent)
     tape = root / "trace.jsonl"
     with tape.open("wb") as out:
@@ -175,7 +222,18 @@ def render(root, limit, pages):
                        env=dict(os.environ, ROINA_TREE_READBACK="1"))
     cuts = [row for row in map(json.loads, tape.read_text().splitlines()) if row["type"] == "meshtree"]
     actual = program.with_name("elements.bin").read_bytes()
-    assert actual == b"".join(pages[i] for row in cuts for i in row["ids"])
+    sequence = json.dumps([row["ids"] for row in cuts], separators=(",", ":")).encode()
+    assert len(cuts) == 96 and hashlib.sha256(sequence).hexdigest() == TAPES[limit]
+    pos = 0
+    for row in cuts:
+        assert row["vertex_capacity"] == capacity == struct.unpack_from("<i", actual, pos)[0]
+        pos += 4
+        for page in row["ids"]:
+            expected = b"".join(vertices[v*40:v*40+40] for v in indices(pages[page]))
+            assert actual[pos:pos+len(expected)] == expected
+            pos += len(expected)
+    assert pos == len(actual)
+    print("GL reference", roots, "roots", pinned, "pinned and", capacity, "reserved vertex bytes")
     if roots == 1:
         live_native(program)
         pack.write_bytes(payload[:-1])
@@ -187,20 +245,50 @@ def render(root, limit, pages):
         short = damaged()
         assert any(r["failed"] == 4 for r in short)
         assert all(r["resident"] <= 20184 - 2100 and max(r["ids"]) < 17 for r in short)
-        damaged_pack = bytearray(payload)
-        damaged_pack[6684] ^= 1
-        pack.write_bytes(damaged_pack)
-        corrupt = damaged()
-        assert any(r["failed"] == 1 for r in corrupt)
-        assert any(r["ids"] == [1, *range(9, 21)] for r in corrupt)
+        # Break the index data and private vertex data separately. The other
+        # three groups still refine while the damaged branch stays visible.
+        for offset in (len(groups[0]), len(groups[0])+len(groups[1])-1):
+            damaged_pack = bytearray(payload)
+            damaged_pack[offset] ^= 1
+            pack.write_bytes(damaged_pack)
+            corrupt = damaged()
+            assert any(r["failed"] == 1 for r in corrupt)
+            assert all(r["loaded"] != 1 for r in corrupt)
+            assert any(r["ids"] == [1, *range(9, 21)] for r in corrupt)
         pack.unlink()
         missing = damaged()
-        assert len(missing) == 96 and all(r["ids"] == [0] and r["resident"] == 5100 for r in missing)
+        assert len(missing) == 96 and all(r["ids"] == [0] and r["resident"] == 5100 and
+                                          r["vertex_resident"] == pinned for r in missing)
         pack.write_bytes(payload)
     expected = root / "pages.json"
-    expected.write_text(json.dumps([[v[0] for v in struct.iter_unpack("<H", p)] for p in pages]))
+    expected.write_text(json.dumps(dict(pages=list(map(indices, pages)), sizes=sizes, prefix=pinned,
+                                        vertices=base64.b64encode(vertices).decode())))
     subprocess.run(["node", str(Path(__file__).with_name("qa-blood-meshtree.mjs")),
                     root / "dist-web/facets.html", tape, expected], check=True)
+
+    if roots == 8:
+        # A caller may deliberately budget for the fallback only. Check
+        # rejection before compilation, then exercise the exact minimum.
+        minimum = pinned + sum(map(len, pages[:roots]))
+        with patch.object(blood, "ROOT", root), patch.object(blood, "SRC", src):
+            config["tree_cache_bytes"] = minimum - 1
+            spec.write_text(json.dumps(config))
+            try:
+                blood.build("facets", "native", False)
+            except SystemExit as exc:
+                assert f"cover the roots ({minimum} bytes)" in str(exc)
+            else:
+                raise AssertionError("Undersized bank accepted")
+            config["tree_cache_bytes"] = minimum
+            spec.write_text(json.dumps(config))
+            blood.build("facets", "native", False)
+        data = subprocess.check_output([program, "--benchmark"], cwd=program.parent)
+        coarse = [r for r in map(json.loads, data.splitlines()) if r["type"] == "meshtree"]
+        assert len(coarse) == 96
+        for row in coarse:
+            assert row["ids"] == list(range(roots)) and row["pending"] == row["failed"] == -1
+            assert row["capacity"] + row["vertex_capacity"] == minimum
+            assert row["uploaded"] == row["vertex_uploaded"] == 0
 
 
 def main():
@@ -210,7 +298,7 @@ def main():
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
         modules.stage(folder, "meshtree")
-        pages = inspect((folder / "imported.blood").read_bytes(), 1)
+        pages, vertices = inspect((folder / "imported.blood").read_bytes(), 1)
         assert [len(b"".join(block)) // 6 for block in (pages[:1], pages[1:5], pages[5:])] == [850, 1114, 1400]
 
         def run(*args):
@@ -225,14 +313,14 @@ def main():
             "--release", "-o", "module.wasm")
         wasm(folder, pages)
         if options.render:
-            render(folder, 96, pages)
+            render(folder, 96, pages, vertices)
 
     quarry = blood.model_bytes(blood.SRC / "samples/quarry/quarry.obj")
-    dense = inspect(mesh_hierarchy.cook(quarry, 11), 8)
+    dense, vertices = inspect(mesh_hierarchy.cook(quarry, 11), 8)
     assert sum(map(len, dense[40:])) == 1400 * 6
     if options.render:
         with tempfile.TemporaryDirectory() as name:
-            render(Path(name), 11, dense)
+            render(Path(name), 11, dense, vertices)
     print("Verified 65 WASM cuts, up to 168 pages, seam preservation and nested bounds.")
 
 

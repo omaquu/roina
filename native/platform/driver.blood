@@ -18,7 +18,8 @@ extern service Host {
     fn tree_cancel() -> () = "roina_tree_cancel"
     fn tree_submit(ticket:i32,offset:i32,size:i32,replay:i32) -> i32 = "roina_tree_submit"
     fn tree_poll(ticket:i32,mut bytes:[u8]) -> i32 = "roina_tree_poll"
-    fn tree_page(first:i32,offset:i32,counts:[i32],indices:[u16]) -> i32 = "roina_tree_page"
+    fn tree_bank(first:i32,roots:i32,vertices:[f32],limits:[i32]) -> i32 = "roina_tree_bank"
+    fn tree_page(slot:i32,counts:[i32],indices:[u16],vertices:[f32]) -> i32 = "roina_tree_page"
     fn draw_group(ids: [i32], model: [f32]) -> i32 = "roina_draw_group"
     // Optional desktop compute program. Zero means use GL 3.3 selection.
     fn compute(source: [u8]) -> i32 = "roina_compute"

@@ -1,0 +1,65 @@
+namespace meshcook
+
+// Pin every vertex referenced by the roots. A detail group can refer to
+// this prefix and to its own private vertices only. Remap in first-use
+// order and copy whole records to keep seams and signed-zero welding.
+priv fn local_bank(vertices:[u8],indices:[u8],mut ids:[i32],base:u64) -> Bank {
+    let output = Bank {}
+    for i in 0u64..indices.len()/2 {
+        let v = std.bytes.load_u16_le(indices,2*i).to_u64()
+        if ids[v] < 0 {
+            ids[v] = (base+output.vertices.len()/40).to_i32()
+            for b in vertices[40*v..40*v+40] { output.vertices.push(b) }
+        }
+        output.indices.push_u16_le(ids[v].to_u16())
+    }
+    // Reserve the first mapping for the lifetime of the cook. Never
+    // allow one refinement group to borrow from an evictable neighbour.
+    if base != 0 {
+        for i in 0u64..indices.len()/2 {
+            let v = std.bytes.load_u16_le(indices,2*i).to_u64()
+            if ids[v] >= base.to_i32() { ids[v] = -1 }
+        }
+    }
+    move output
+}
+
+// Each entry in the pack holds four local index lists followed by their
+// private 40-byte records. The executable supplies lengths and checksums.
+priv fn detail_tier(mut groups:str,mut payload:Vec<u8>,vertices:[u8],mut ids:[i32],
+                    base:u64,indices:[u8],ends:[i32]) -> Vec<u8> {
+    let remapped = Vec.with_capacity<u8>(indices.len())
+    let start = 0u64
+    for i in 0u64..ends.len()/4 {
+        let stop = 6*ends[4*i+3].to_u64()
+        let part = local_bank(vertices,indices[start..stop],mut ids,base)
+        groups.push("    meshtree.Detail { vertices:${part.vertices.len()/40},digest:${checksum(part.vertices)}u32 },\n")
+        for b in part.indices {
+            remapped.push(b)
+            payload.push(b)
+        }
+        for b in part.vertices { payload.push(b) }
+        start = stop
+    }
+    move remapped
+}
+
+test "a shared corner is pinned while each detail group owns its own full attribute records" {
+    let v:[u8;160] = [0;160]
+    v[119] = 7
+    v[79] = 8
+    let ids:[i32;4] = [-1;4]
+    let pinned = local_bank(v,[2,0,0,0,2,0],mut ids,0)
+    assert pinned.vertices.len() == 80 && pinned.vertices[39] == 7
+    assert ids[2] == 0 && ids[0] == 1
+    let part = local_bank(v,[3,0,2,0,1,0,3,0],mut ids,2)
+    assert part.vertices.len() == 80 && part.vertices[79] == 8
+    assert std.bytes.load_u16_le(part.indices,0) == 2
+    assert std.bytes.load_u16_le(part.indices,2) == 0
+    assert std.bytes.load_u16_le(part.indices,4) == 3
+    assert std.bytes.load_u16_le(part.indices,6) == 2
+    let other = local_bank(v,[1,0,2,0,0,0],mut ids,2)
+    assert other.vertices.len() == 40 && other.vertices[39] == 8
+    assert std.bytes.load_u16_le(other.indices,0) == 2
+    assert ids[1] == -1 && ids[3] == -1 && ids[2] == 0 && ids[0] == 1
+}

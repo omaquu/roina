@@ -1,25 +1,40 @@
 namespace meshtree
 
+@derive(Copy)
+pub struct Detail {
+    vertices:i32
+    digest:u32
+}
+
 // A slot holds all four children of a split. The two tiers have different
 // maximum sizes. Rank *whole* splits and keep the path to each chosen leaf.
+// Every size and address below is in bytes. starts and vertex_starts are
+// independent prefix sums into the interleaved file. offsets are GPU slots.
 pub struct Layout {
     roots:i32 = 0
     branches:i32 = 0
+    leaves:i32 = 4
     pinned:i32 = 0
-    reserve:i32 = 0
     capacity:i32 = 0
+    vertex_pinned:i32 = 0
+    vertex_capacity:i32 = 0
     starts:[i32;41] = [0;41]
-    offsets:[i32;6] = [0;6]
+    vertex_starts:[i32;41] = [0;41]
+    offsets:[i32;7] = [0;7]
+    vertex_offsets:[i32;7] = [0;7]
 }
 
-// Sizes and offsets are bytes. Only use with a directory validated by open().
-pub fn layout(pages:[Page]) -> Layout {
+// Only use with a directory validated by open().
+pub fn stream_layout(pages:[Page],details:[Detail],pinned:u64) -> Layout {
     let n = pages.len()
-    if n == 0 || n%21 != 0 || n > 168 { return Layout {} }
+    if n == 0 || n%21 != 0 || n > 168 || pinned == 0 || pinned > 49152 { return Layout {} }
     let r = n/21
-    let x = Layout { roots:r.to_i32(),branches:std.num.min(2,r.to_i32()) }
+    if details.len() != 5*r { return Layout {} }
+    let x = Layout { roots:r.to_i32(),branches:std.num.min(2,r.to_i32()),vertex_pinned:40*pinned.to_i32() }
     let mid = 0i32
     let fine = 0i32
+    let mid_vertices = 0i32
+    let fine_vertices = 0i32
     for i in 0u64..r {
         if pages[i].triangles < 1 || pages[i].triangles > 4096 { return Layout {} }
         x.pinned += 6*pages[i].triangles
@@ -31,16 +46,64 @@ pub fn layout(pages:[Page]) -> Layout {
             if pages[i].triangles < 1 || pages[i].triangles > limit { return Layout {} }
             size += 6*pages[i].triangles
         }
+        let count = details[p].vertices
+        if count < 0 || count > size/2 || pinned.to_i32()+count > 49152 { return Layout {} }
         x.starts[p+1] = x.starts[p]+size
-        if p < r { mid = std.num.max(mid,size) }
-        else { fine = std.num.max(fine,size) }
+        x.vertex_starts[p+1] = x.vertex_starts[p]+40*count
+        if p < r {
+            mid = std.num.max(mid,size)
+            mid_vertices = std.num.max(mid_vertices,count)
+        } else {
+            fine = std.num.max(fine,size)
+            fine_vertices = std.num.max(fine_vertices,count)
+        }
     }
-    for i in 0u64..x.branches.to_u64()+4 {
-        x.offsets[i] = x.reserve
-        x.reserve += if i < x.branches.to_u64() { mid } else { fine }
+    if x.starts[5*r] > 196608 { return Layout {} }
+    // Reserve 0xffff for WebGL restart. Even the worst permitted prefix,
+    // a 12,288-vertex branch and a 3,072-vertex leaf fit together.
+    let branches = x.branches
+    let leaves = x.leaves
+    while pinned.to_i32()+branches*mid_vertices+leaves*fine_vertices > 65535 {
+        if branches > 1 { branches -= 1 }
+        else if leaves > 1 { leaves -= 1 }
+        else { return Layout {} }
     }
-    x.capacity = x.pinned+x.reserve
+    x.offsets[0] = x.pinned
+    x.vertex_offsets[0] = x.vertex_pinned
+    let slots = (x.branches+x.leaves).to_u64()
+    for i in 0u64..slots {
+        let branch = i < x.branches.to_u64()
+        x.offsets[i+1] = x.offsets[i]+if branch { mid } else { fine }
+        x.vertex_offsets[i+1] = x.vertex_offsets[i]+40*(if branch { mid_vertices } else { fine_vertices })
+    }
+    if !x.limit(branches,leaves) { return Layout {} }
     move x
+}
+
+// A fixed budget may trim the layout before bank creation. Changing a
+// layout requires new device buffers and a fresh cache, as for a reset.
+pub fn Layout.limit(mut x:Layout,branches:i32,leaves:i32) -> bool {
+    if x.roots == 0 || branches < 0 || branches > x.branches || leaves < 0 || leaves > x.leaves ||
+        branches == 0 && leaves != 0 { return false }
+    let b = x.branches.to_u64()
+    let count = (branches+leaves).to_u64()
+    let target = branches.to_u64()
+    // Slide leaf boundaries over the discarded branches. Reading from
+    // higher offsets first is safe when both ranges overlap.
+    for i in 0u64..leaves.to_u64() {
+        let j = b+i
+        x.offsets[target+i+1] = x.offsets[target+i]+(x.offsets[j+1]-x.offsets[j])
+        x.vertex_offsets[target+i+1] = x.vertex_offsets[target+i]+(x.vertex_offsets[j+1]-x.vertex_offsets[j])
+    }
+    x.capacity = x.offsets[count]
+    x.vertex_capacity = x.vertex_offsets[count]
+    for i in count+1..7 {
+        x.offsets[i] = 0
+        x.vertex_offsets[i] = 0
+    }
+    x.branches = branches
+    x.leaves = leaves
+    true
 }
 
 pub fn Layout.bytes(x:Layout,p:i32) -> i32 {
@@ -48,7 +111,12 @@ pub fn Layout.bytes(x:Layout,p:i32) -> i32 {
     x.starts[p.to_u64()+1]-x.starts[p.to_u64()]
 }
 
-// Validate the entire transfer before selecting a victim or writing to GL.
+pub fn Layout.vertex_bytes(x:Layout,p:i32) -> i32 {
+    if p < 0 || p >= 5*x.roots { return 0 }
+    x.vertex_starts[p.to_u64()+1]-x.vertex_starts[p.to_u64()]
+}
+
+// Validate every index before writing to GL.
 pub fn decode_group(pages:[Page],vertices:u64,p:i32,bytes:[u8]) -> Vec<u16> {
     let r = pages.len()/21
     if r == 0 || r > 8 || r*21 != pages.len() || vertices == 0 || vertices > 49152 ||
@@ -67,8 +135,54 @@ pub fn decode_group(pages:[Page],vertices:u64,p:i32,bytes:[u8]) -> Vec<u16> {
     move indices
 }
 
+pub struct Transfer {
+    indices:Vec<u16> = []
+    vertices:Vec<f32> = []
+}
+
+pub fn vertex_words(bytes:[u8],expected:u32) -> Vec<f32> {
+    if bytes.len()%40 != 0 || bytes.len() > 40*49152 || checksum(bytes) != expected { return [] }
+    let words = Vec.with_capacity<f32>(bytes.len()/4)
+    for i in 0u64..bytes.len()/4 {
+        let f = std.f32.from_bits(std.bytes.load_u32_le(bytes,4*i))
+        if !std.f32.is_finite(f) { return [] }
+        words.push(f)
+    }
+    move words
+}
+
+// A packet may name only the pinned prefix and its own private range.
+// Rebase after validation so a stale or corrupt group can never read
+// from the unused tail of a slot or the contents of another slot.
+pub fn decode_detail(x:Layout,pages:[Page],details:[Detail],p:i32,slot:i32,bytes:[u8]) -> Transfer {
+    if p < 0 || p >= x.roots*5 || details.len() != x.roots.to_u64()*5 ||
+        slot < 0 || slot >= x.branches+x.leaves || (slot < x.branches) != (p < x.roots) ||
+        bytes.len() != (x.bytes(p)+x.vertex_bytes(p)).to_u64() { return Transfer {} }
+    let k = slot.to_u64()
+    let prefix = x.vertex_pinned/40
+    let start = x.vertex_offsets[k]/40
+    let group = details[p.to_u64()]
+    if x.bytes(p) > x.offsets[k+1]-x.offsets[k] || group.vertices != x.vertex_bytes(p)/40 ||
+        start < prefix || start+group.vertices > x.vertex_offsets[k+1]/40 ||
+        start+group.vertices > 65535 { return Transfer {} }
+    let split = x.bytes(p).to_u64()
+    let raw = bytes[split..]
+    if raw.is_empty() && group.digest != 2166136261 { return Transfer {} }
+    let vertices = vertex_words(raw,group.digest)
+    if 4*vertices.len() != raw.len() { return Transfer {} }
+    let indices = decode_group(pages,(prefix+group.vertices).to_u64(),p,bytes[..split])
+    if indices.is_empty() { return Transfer {} }
+    for i in 0u64..indices.len() {
+        let id = indices[i].to_i32()
+        if id >= prefix { indices[i] = (id-prefix+start).to_u16() }
+    }
+    Transfer { indices:move indices,vertices:move vertices }
+}
+
 @repr(C)
 pub struct Cache {
+    used:i32 = 0
+    reserved:i32 = 0
     owners:[i32;6] = [-1;6]
     age:[i32;6] = [0;6]
     bad:[bool;40] = [false;40]
@@ -97,7 +211,7 @@ priv fn choose(x:Layout,splits:[i32]) -> Target {
             if branches == x.branches { continue }
             branches += 1
         } else {
-            if leaves == 4 || !t.wants((p-x.roots)/4) { continue }
+            if leaves == x.leaves || !t.wants((p-x.roots)/4) { continue }
             leaves += 1
         }
         t.parents[t.count] = p
@@ -143,7 +257,7 @@ pub fn Cache.touch(mut c:Cache,t:Target) {
 pub fn Cache.victim(c:Cache,x:Layout,t:Target,p:i32) -> i32 {
     if !t.wants(p) || c.find(p) >= 0 { return -1 }
     let start = if p < x.roots { 0u64 } else { x.branches.to_u64() }
-    let end = if p < x.roots { x.branches.to_u64() } else { start+4 }
+    let end = if p < x.roots { x.branches.to_u64() } else { start+x.leaves.to_u64() }
     let pick = -1i32
     let oldest = -1i32
     for i in start..end {
@@ -159,6 +273,12 @@ pub fn Cache.victim(c:Cache,x:Layout,t:Target,p:i32) -> i32 {
 pub fn Cache.resident_bytes(c:Cache,x:Layout) -> i32 {
     let size = x.pinned
     for p in c.owners { size += x.bytes(p) }
+    size
+}
+
+pub fn Cache.resident_vertex_bytes(c:Cache,x:Layout) -> i32 {
+    let size = x.vertex_pinned
+    for p in c.owners { size += x.vertex_bytes(p) }
     size
 }
 
@@ -185,7 +305,7 @@ pub fn Cache.range(c:Cache,x:Layout,id:i32) -> i32 {
 test "equal-depth refinement pins the earliest roots and never strands an active leaf" {
     let pages = [Page { triangles:1,digest:0,sphere:[0.0,0.0,-10.0,1.0],error_m:1.0 };168]
     for i in 40u64..168 { pages[i].error_m = 0.0 }
-    let x = layout(pages)
+    let x = stream_layout(pages,[Detail { vertices:1,digest:0 };40],3)
     assert x.roots == 8 && x.capacity == 192 && x.bytes(39) == 24 && x.bytes(40) == 0
     let camera:[f64;10] = [0.0,0.0,0.0, 0.0,0.0,-1.0, 1.0,1.0, 0.1,1000.0]
     let c = Cache {}
@@ -231,7 +351,7 @@ test "a short, damaged or out-of-bank sibling cancels the entire transfer" {
 test "rotating six slots across eight roots preserves full coverage and unrelated ranges" (seed:u64) {
     let pages = [Page { triangles:1,digest:0,sphere:[0.0,0.0,-10.0,1.0],error_m:1.0 };168]
     for i in 40u64..168 { pages[i].error_m = 0.0 }
-    let x = layout(pages)
+    let x = stream_layout(pages,[Detail { vertices:1,digest:0 };40],3)
     let camera:[f64;10] = [0.0,0.0,0.0, 0.0,0.0,-1.0, 1.0,1.0, 0.1,1000.0]
     let c = Cache {}
     let bits = seed
@@ -257,6 +377,101 @@ test "rotating six slots across eight roots preserves full coverage and unrelate
                 let physical = c.range(x,id)
                 assert physical >= 0 && physical < 32 && !used[physical.to_u64()]
                 used[physical.to_u64()] = true
+            }
+        }
+    }
+}
+
+test "rebasing uses only the pinned prefix and this slot after checking both payloads" {
+    let packet:[u8;64] = [0;64]
+    for i in 0u64..4 {
+        packet[6*i+2] = 1
+        packet[6*i+4] = 2
+    }
+    let bytes = packet[..6]
+    let pages = [Page { triangles:1,digest:checksum(bytes),sphere:[0.0,0.0,0.0,1.0],error_m:0.0 };21]
+    let details = [Detail { vertices:1,digest:checksum(packet[24..]) };5]
+    let x = stream_layout(pages,details,2)
+    assert x.vertex_pinned == 80 && x.vertex_capacity == 280
+    assert x.capacity == 126 && x.vertex_bytes(0) == 40
+    let d = decode_detail(x,pages,details,3,4,packet)
+    assert d.vertices.len() == 10 && d.indices.len() == 12
+    for i in 0u64..4 {
+        assert d.indices[3*i] == 0 && d.indices[3*i+1] == 1 && d.indices[3*i+2] == 6
+    }
+    assert decode_detail(x,pages,details,3,0,packet).indices.is_empty()
+    assert decode_detail(x,pages,details,3,5,packet).indices.is_empty()
+    assert decode_detail(x,pages,details,3,4,packet[..63]).indices.is_empty()
+    packet[24] = 1
+    assert decode_detail(x,pages,details,3,4,packet).indices.is_empty()
+    packet[24] = 0
+    packet[26] = 128
+    packet[27] = 127
+    details[3].digest = checksum(packet[24..])
+    assert decode_detail(x,pages,details,3,4,packet).indices.is_empty()
+    packet[26] = 0
+    packet[27] = 0
+    details[3].digest = checksum(packet[24..])
+    packet[22] = 3
+    pages[16].digest = checksum(packet[18..24])
+    assert decode_detail(x,pages,details,3,4,packet).indices.is_empty()
+}
+
+test "all-root detail accepts an empty vertex payload without a device write" {
+    let indices:[u8;24] = [0;24]
+    let pages = [Page { triangles:1,digest:checksum(indices[..6]),sphere:[0.0,0.0,0.0,1.0],error_m:0.0 };21]
+    let details = [Detail { vertices:0,digest:2166136261 };5]
+    let x = stream_layout(pages,details,3)
+    let d = decode_detail(x,pages,details,0,0,indices)
+    assert d.vertices.is_empty() && d.indices.len() == 12 && x.vertex_pinned == x.vertex_capacity
+    details[0].digest = 0
+    assert decode_detail(x,pages,details,0,0,indices).indices.is_empty()
+    details[1].vertices = -1
+    assert stream_layout(pages,details,3).roots == 0
+    details[1].vertices = 13
+    assert stream_layout(pages,details,3).roots == 0
+}
+
+test "high-stride slots trim before u16 restart and budget reductions keep the fallback" {
+    let pages = [Page { triangles:256,digest:0,sphere:[0.0,0.0,-10.0,1.0],error_m:0.0 };84]
+    for i in 0u64..20 { pages[i].triangles = if i < 4 { 4096 } else { 1024 } }
+    let details = [Detail { vertices:3072,digest:0 };20]
+    details[0].vertices = 12288
+    let x = stream_layout(pages,details,36864)
+    assert x.roots == 4 && x.branches == 1 && x.leaves == 4
+    assert x.vertex_capacity/40 == 61440 && x.capacity == 147456
+    assert !x.limit(2,1) && !x.limit(-1,1) && !x.limit(0,1)
+    assert x.limit(1,2) && x.vertex_capacity/40 == 55296
+    assert x.limit(1,0) && x.vertex_capacity/40 == 49152
+    assert x.limit(0,0) && x.capacity == x.pinned && x.vertex_capacity == x.vertex_pinned
+    let t = choose(x,[0,1,2,3,4,5,6,7])
+    assert t.count == 0
+    assert stream_layout(pages,details,36865).roots == 0
+}
+
+test "independent slots stay in exact bounds for varied group sizes and budgets" (seed:u64) {
+    let pages = [Page { triangles:256,digest:0,sphere:[0.0,0.0,-10.0,1.0],error_m:0.0 };84]
+    for i in 0u64..20 { pages[i].triangles = if i < 4 { 4096 } else { 1024 } }
+    let details = [Detail { vertices:0,digest:0 };20]
+    let pinned = seed%49152+1
+    let state = seed
+    for i in 0u64..20 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1)
+        let limit = std.num.min(49152-pinned,if i < 4 { 12288u64 } else { 3072 })
+        details[i].vertices = ((state>>32)%(limit+1)).to_i32()
+    }
+    let x = stream_layout(pages,details,pinned)
+    assert x.roots == 4 && x.vertex_capacity <= 40*65535 && x.vertex_pinned == 40*pinned.to_i32()
+    let branches = (state%3).to_i32()
+    let leaves = if branches == 0 { 0i32 } else { ((state>>32)%5).to_i32() }
+    let _ = x.limit(branches,leaves)
+    for i in 0u64..(x.branches+x.leaves).to_u64() {
+        assert x.offsets[i] >= x.pinned && x.offsets[i+1] <= x.capacity
+        assert x.vertex_offsets[i] >= x.vertex_pinned && x.vertex_offsets[i+1] <= x.vertex_capacity
+        for p in 0i32..20 {
+            if (i < x.branches.to_u64()) == (p < x.roots) {
+                assert x.offsets[i+1]-x.offsets[i] >= x.bytes(p)
+                assert x.vertex_offsets[i+1]-x.vertex_offsets[i] >= x.vertex_bytes(p)
             }
         }
     }
