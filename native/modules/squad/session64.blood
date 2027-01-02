@@ -1,0 +1,112 @@
+namespace squad
+
+// Fixed little-endian wire records. A zero generation marks a vacant slot.
+// State = [version,tick,64 * (generation,x,z,score,acknowledged input)].
+pub const STATE:i32 = 0x524f5302
+pub const INPUT:i32 = 0x524f4902
+pub const LIMIT:i32 = 2000000000
+
+pub fn slot(id:i32) -> u64 { 2+5*id.to_u64() }
+
+pub fn steer(x:i32,z:i32,bits:i32) -> [i32;2] {
+    let a = ((bits>>3)&1)-((bits>>2)&1)
+    let b = ((bits>>1)&1)-(bits&1)
+    let speed = if a*b == 0 { 5i32 } else { 3 }
+    [std.num.max(0,std.num.min(1000,x+a*speed)),std.num.max(0,std.num.min(1000,z+b*speed))]
+}
+
+@repr(C)
+pub struct Client {
+    seat:i32 = -1
+    current:[i32;322] = [0;322]
+    previous:[i32;322] = [0;322]
+    elapsed:i32 = 0
+    predicted:[i32;2] = [0;2]
+    issued:i32 = 0
+    sent:i32 = 0
+    commands:[[i32;8];64] = [[0;8];64]
+}
+
+pub fn accept(mut c:Client,p:[i32;322]) -> bool {
+    if c.seat < 0 || c.seat >= 64 || p[0] != STATE || p[1] <= c.current[1] || p[1] > LIMIT { return false }
+    let me = slot(c.seat)
+    if p[me] <= 0 || p[me+4] > c.issued || p[me+4] < c.current[me+4] { return false }
+    for i in 0i32..64 {
+        let j = slot(i)
+        if p[j] < 0 || p[j] > LIMIT || p[j+1] < 0 || p[j+1] > 1000 || p[j+2] < 0 || p[j+2] > 1000 ||
+            p[j+3] < 0 || p[j+3] > 999999 || p[j+4] < 0 || p[j+4] > LIMIT { return false }
+    }
+    c.previous = c.current
+    c.current = p
+    c.elapsed = 0
+    // Reconcile exactly once. Beyond the ring horizon take the server position.
+    c.predicted = [p[me+1],p[me+2]]
+    if c.issued-p[me+4] <= 64 {
+        for seq in p[me+4]..c.issued {
+            let cmd = c.commands[((seq+1)&63).to_u64()]
+            c.predicted = steer(c.predicted[0],c.predicted[1],cmd[2])
+        }
+    }
+    true
+}
+
+pub fn shown(c:Client) -> i32 {
+    let gap = c.current[1]-c.previous[1]
+    if c.previous[1] == 0 || gap > 6 { return c.current[1] }
+    c.previous[1]+std.num.min(c.elapsed,gap)
+}
+
+pub fn position(c:Client,id:i32) -> [i32;2] {
+    if id < 0 || id >= 64 { return [0,0] }
+    if id == c.seat { return c.predicted }
+    let j = slot(id)
+    let gap = c.current[1]-c.previous[1]
+    let back = c.current[1]-shown(c)
+    let point:[i32;2] = [c.current[j+1],c.current[j+2]]
+    if gap > 0 && back > 0 && c.previous[j] == c.current[j] {
+        for i in 0u64..2 { point[i] += (c.previous[j+1+i]-point[i])*back/gap }
+    }
+    point
+}
+
+// A command changes movement for exactly one simulation tick. Only the server
+// may award a point. Capture the target generation to disallow recycled seats.
+pub fn predict(mut c:Client,bits:i32,target:i32) {
+    if c.current[1] == 0 || c.issued >= LIMIT { return }
+    let id = if target >= 0 && target < 64 && target != c.seat { target } else { -1 }
+    let generation = if id < 0 { 0i32 } else { c.current[slot(id)] }
+    c.issued += 1
+    c.commands[(c.issued&63).to_u64()] = [INPUT,c.issued,bits&15,shown(c),id,generation,0,0]
+    c.predicted = steer(c.predicted[0],c.predicted[1],bits)
+    c.elapsed = std.num.min(c.elapsed+1,7)
+}
+
+test "reconciliation replays only unacknowledged moves and cannot manufacture points" {
+    let c = Client {seat:0}
+    let p:[i32;322] = [0;322]
+    p[0] = STATE
+    p[1] = 3
+    p[2] = 1
+    p[7] = 2
+    assert accept(mut c,p)
+    for _ in 0..3 { predict(mut c,8,1) }
+    assert c.predicted[0] == 15 && c.current[5] == 0
+    p[1] = 6
+    p[3] = 3
+    p[6] = 1
+    p[8] = 15
+    assert accept(mut c,p)
+    assert c.predicted[0] == 13 && position(c,1)[0] == 0
+    predict(mut c,0,-1)
+    assert position(c,1)[0] == 5 && shown(c) == 4
+    assert !accept(mut c,p)
+    p[1] = 9
+    p[7] = 3
+    p[8] = 1001
+    assert !accept(mut c,p) && c.current[1] == 6
+    p[8] = 700
+    assert accept(mut c,p) && position(c,1)[0] == 700
+    for _ in 0..65 { predict(mut c,8,-1) }
+    p[1] = 90
+    assert accept(mut c,p) && c.predicted[0] == 3
+}

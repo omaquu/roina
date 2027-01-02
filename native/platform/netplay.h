@@ -1,5 +1,5 @@
 // Optional main-thread TCP transport. The server assigns a seat in one byte.
-// Subsequent frames contain eight little-endian i32 words owned by Blood.
+// Blood sends eight little-endian i32 words and declares its snapshot size.
 // Include before SDL or Windows headers so Winsock 2 is selected first.
 #ifndef ROINA_NETPLAY_H
 #define ROINA_NETPLAY_H
@@ -35,11 +35,17 @@ double roina_now(void);
 
 enum { NET_NEW, NET_OFFLINE, NET_CONNECTING, NET_GREETING, NET_READY };
 enum { NET_WORDS = 8, NET_BYTES = 4 * NET_WORDS };
+#ifdef ROINA_SQUAD
+enum { RX_WORDS = 322, LAST_ROLE = 66 };
+#else
+enum { RX_WORDS = NET_WORDS, LAST_ROLE = 4 };
+#endif
+enum { RX_BYTES = 4 * RX_WORDS };
 static struct {
     int phase, role, received, pending;
     NetSocket socket;
     double deadline;
-    uint8_t input[NET_BYTES * 64], output[NET_BYTES];
+    uint8_t input[RX_BYTES * 64], output[NET_BYTES];
 } net;
 
 static int net_waiting(void) {
@@ -170,7 +176,7 @@ int32_t roina_net_send(const int32_t *source, size_t n) {
 }
 
 int32_t roina_net_poll(int32_t *target, size_t n) {
-    if (!target || n != NET_WORDS) return 0;
+    if (!target || n != RX_WORDS) return 0;
     if (net.phase == NET_NEW) net_start();
     if (net.phase == NET_OFFLINE) return 0;
     if (net.phase != NET_READY && roina_now() >= net.deadline) return net_stop();
@@ -179,7 +185,7 @@ int32_t roina_net_poll(int32_t *target, size_t n) {
         uint8_t role = 0;
         int got = (int)recv(net.socket, (char *)&role, 1, 0);
         if (got < 0 && net_waiting()) return 0;
-        if (got != 1 || (role != 3 && role != 4)) return net_stop();
+        if (got != 1 || (role < 3 || role > LAST_ROLE)) return net_stop();
         net.role = role;
         net.phase = NET_READY;
     }
@@ -187,16 +193,16 @@ int32_t roina_net_poll(int32_t *target, size_t n) {
     if (net.phase != NET_READY) return 0;
 
     // One bounded receive per poll. Publish only the latest complete
-    // snapshot in this batch and retain up to 31 bytes for the next one.
+    // snapshot in this batch and retain a partial frame for the next one.
     int space = (int)sizeof net.input - net.received;
     int got = (int)recv(net.socket, (char *)net.input + net.received, (NetLength)space, 0);
     if (got < 0 && net_waiting()) return net.role;
     if (got <= 0) return net_stop();
     net.received += got;
-    int complete = net.received - net.received % NET_BYTES;
+    int complete = net.received - net.received % RX_BYTES;
     if (complete) {
-        const uint8_t *frame = net.input + complete - NET_BYTES;
-        for (int i = 0; i < NET_WORDS; ++i) {
+        const uint8_t *frame = net.input + complete - RX_BYTES;
+        for (int i = 0; i < RX_WORDS; ++i) {
             uint32_t word = 0;
             for (int j = 0; j < 4; ++j) word |= (uint32_t)frame[4*i+j] << (8*j);
             memcpy(target + i, &word, sizeof word);

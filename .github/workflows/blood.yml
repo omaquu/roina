@@ -56,7 +56,7 @@ jobs:
           retention-days: 14
 
   multiplayer:
-    name: Linux match server and two-player sessions
+    name: Linux match server, Duet and 64-player Squad
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
@@ -92,6 +92,7 @@ jobs:
           ./roina test copilot
           ./roina build duet both
           dist-native/duet/Roina --self-test
+          ./roina build squad both
           python tools/qa-blood-net-native.py
           python tools/duet-server.py --package dist-server/duet
       - name: Verify the packaged server and direct data channels
@@ -111,6 +112,19 @@ jobs:
           node tools/qa-blood-netplay.mjs --server
           node tools/qa-blood-netplay.mjs --loopback
           node tools/qa-blood-netplay.mjs --rooms --loopback
+      - name: Fill the Squad match and check two WebSocket players
+        run: |
+          source "$RUNNER_TEMP/net/bin/activate"
+          python dist-server/duet/server.py --players 64 > "$RUNNER_TEMP/squad.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; cat "$RUNNER_TEMP/squad.log"' EXIT
+          for i in {1..100}; do
+            grep -q '^Squad ready' "$RUNNER_TEMP/squad.log" && break
+            sleep 0.1
+          done
+          grep -q '^Squad ready' "$RUNNER_TEMP/squad.log"
+          xvfb-run -a python tools/qa-blood-squad.py
+          node tools/qa-blood-squad.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: roina-duet-server-linux-x64
@@ -183,7 +197,7 @@ jobs:
           python3 tools/qa-terrain.py
           BLOOD_THREADS=1 python3 tools/blood.py test sand
           BLOOD_THREADS=1 python3 tools/blood.py test probe
-          for game in sund duet probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz; do
+          for game in sund duet squad probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -233,7 +247,7 @@ jobs:
           xvfb-run -a python3 tools/qa-blood-gpu-hiz.py
           xvfb-run -a sh -c 'MESA_GL_VERSION_OVERRIDE=3.3 ROINA_GPU=1 dist-native/prism/Roina --benchmark > checks/fallback.jsonl'
           grep -q '"type":"asset"' checks/fallback.jsonl
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund duet probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund duet squad probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci

@@ -53,7 +53,23 @@
     "modules": [
       "pbr",
       "hud",
+      "fleet",
       "netplay"
+    ]
+  },
+  {
+    "id": "squad",
+    "category": "network",
+    "title": "Squad · Pulse Patrol",
+    "fi": "Lennä muiden alusten lähelle ja kerää osumia. Harjoittele yksin tai liity enintään 64 pelaajan palvelimelle.",
+    "en": "Close in on other ships to score pulse tags. Train solo or join a server for up to 64 players.",
+    "controlsFi": "Ohjaa nuolilla tai WASD:llä. C näyttää kantaman. Pulssi laukeaa automaattisesti. Liity omalle Squad-palvelimelle Multiplayer-valikosta. P ja R toimivat yksinpelissä.",
+    "controlsEn": "Steer with arrows or WASD. C changes the range guide. Pulses fire automatically. Join a Squad server from Multiplayer. P and R work offline.",
+    "modules": [
+      "pbr",
+      "hud",
+      "fleet",
+      "squad"
     ]
   },
   {

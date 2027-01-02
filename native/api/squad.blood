@@ -1,0 +1,23 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len() != 4 || output.len() != 3 { return 0 }
+    let top:[f64;4] = [1000.0,1000.0,15.0,64.0]
+    for i in 0u64..4 {
+        if !(args[i] >= 0.0 && args[i] <= top[i] && std.f64.floor(args[i]) == args[i]) { return 0 }
+    }
+    let c = squad.Client {seat:0}
+    let packet:[i32;322] = [0;322]
+    packet[0] = squad.STATE
+    packet[1] = 3
+    packet[2] = 1
+    packet[3] = args[0].to_i32()
+    packet[4] = args[1].to_i32()
+    if !squad.accept(mut c,packet) { return 0 }
+    for _ in 0i32..args[3].to_i32() { squad.predict(mut c,args[2].to_i32(),-1) }
+    output[0] = c.predicted[0].to_f64()
+    output[1] = c.predicted[1].to_f64()
+    output[2] = c.issued.to_f64()
+    3
+}

@@ -296,6 +296,17 @@ MODULES = {
                     "answered": "Destination of the answer or negative error",
                     "replay": "Result on replay", "left": "Host close result"},
     },
+    "squad": {
+        "source": "native/modules/squad/session64.blood",
+        "description": "Predict local motion after a server correction in the 64-seat Squad protocol.",
+        "inputs": {
+            "x": number(500, 0, 1000, "Server X", "integer"),
+            "z": number(500, 0, 1000, "Server Z", "integer"),
+            "buttons": number(8, 0, 15, "W=1 S=2 A=4 D=8", "integer"),
+            "ticks": number(3, 0, 64, "Unacknowledged ticks", "integer"),
+        },
+        "outputs": {"x": "Predicted X", "z": "Predicted Z", "issued": "Command sequence"},
+    },
     "netplay": {
         "source": "native/modules/netplay/link.blood",
         "description": "Deliver one held command to an authority and sample after silent ticks.",

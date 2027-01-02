@@ -96,7 +96,11 @@ def source_set(name):
                 raise SystemExit(f"Missing module {module}")
             files.extend(extra)
     if "netplay" in config["modules"]:
+        if "squad" in config["modules"]:
+            raise ValueError("Choose one network protocol")
         files.append(SRC / "modules/netplay/device/network.blood")
+    if "squad" in config["modules"]:
+        files.append(SRC / "modules/squad/device/network.blood")
     if "walkmesh" in config["modules"] and "navmesh" not in config["modules"]:
         files.append(SRC / "modules/navmesh/navgraph.blood")
     if "pbr" in config["modules"] and "lighting" not in config["modules"]:
@@ -238,7 +242,7 @@ def substitute(source, hooks):
     return source
 
 
-def network_stage(folder, native):
+def network_stage(folder, native, squad):
     runtime = folder / "runtime.blood"
     runtime.write_text(substitute(runtime.read_text(encoding="utf-8"), [
         ("provide { Host, std.tasks.PoolTasks } { draw_frame", "provide { Host, NetDevice, std.tasks.PoolTasks } { draw_frame"),
@@ -249,7 +253,8 @@ def network_stage(folder, native):
     if native:
         shutil.copyfile(HOST / "netplay.h", folder / "netplay.h")
         host = folder / "host.c"
-        host.write_text("#define ROINA_NETWORK 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
+        profile = "#define ROINA_SQUAD 1\n" if squad else ""
+        host.write_text(profile + "#define ROINA_NETWORK 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
         manifest = folder / "package.blood"
         spec = manifest.read_text(encoding="utf-8")
         before, sep, windows = spec.partition("windows: Link")
@@ -259,9 +264,10 @@ def network_stage(folder, native):
         manifest.write_text(before + sep + windows, encoding="utf-8")
 
 
-def network_html(page):
+def network_html(page, squad):
+    config = "const squadMode = " + ("true" if squad else "false") + ";\n"
     return substitute(page, [
-        ("// NETPLAY_DEVICE", (HOST / "netplay.js").read_text(encoding="utf-8")),
+        ("// NETPLAY_DEVICE", config + (HOST / "netplay.js").read_text(encoding="utf-8")),
         ("env: host.imports", "env: { ...host.imports, ...netDevice.imports }"),
         ("// NETPLAY_CLOSE", "netDevice.close();"),
         ("// NETPLAY_START", "if (!replay) netDevice.start();"),
@@ -349,8 +355,8 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
-    if "netplay" in config["modules"]:
-        network_stage(folder, native)
+    if {"netplay", "squad"}.intersection(config["modules"]):
+        network_stage(folder, native, "squad" in config["modules"])
     if native and model and supports_webgpu(config):
         shutil.copyfile(HOST / "mesh-compute.h", folder / "mesh-compute.h")
         host = folder / "host.c"
@@ -478,8 +484,8 @@ def build(name, target, test, pack=None):
             blood("build", "roina", "--emit", "cdylib", "--target", "wasm32-unknown",
                   "--release", "-o", str(wasm))
             page = (HOST / "index.html").read_text(encoding="utf-8")
-            if "netplay" in config["modules"]:
-                page = network_html(page)
+            if {"netplay", "squad"}.intersection(config["modules"]):
+                page = network_html(page, "squad" in config["modules"])
             for key, path in notices.items():
                 notice = html.escape(path.read_text(encoding="utf-8"))
                 marker = "{{NOTICE}}</details>"

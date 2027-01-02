@@ -2,6 +2,8 @@
 
 This example hosts one two-player match and a directory for up to 64 simultaneous WebRTC introductions. Choose the dedicated match when you want a separate machine to run the simulation. The same service can also exchange offers and answers for peers. Each peer match runs on its hosting player's browser. Room codes provide temporary invitations. They expire after 90 seconds.
 
+For up to 64 seats use [Squad](SQUAD.md) from the same package and run `python server.py --players 16`. Duet remains a separate two-player game.
+
 ## Start the prebuilt package
 
 Use a little-endian x86-64 Linux system compatible with the Ubuntu 24.04 runner and Python 3.10 or later. Download the **roina-duet-server-linux-x64** artifact from the same GitHub Actions run as the clients. Unzip it and enter the directory with server.py and the two shared libraries. On Ubuntu install python3-venv if the venv command is missing.
