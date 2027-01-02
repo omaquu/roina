@@ -269,18 +269,51 @@ class Projects(unittest.TestCase):
     def test_windows_packager_and_custom_game(self):
         sdk.main(["new", "custom"])
         with patch.object(sdk, "WINDOWS", True), patch.object(subprocess, "run") as run:
-            for target in ("windows", "native", "both"):
+            for target in ("windows", "native", "both", "vulkan"):
                 sdk.main(["build", "custom", target])
                 cmd = run.call_args.args[0]
                 self.assertEqual(cmd[0], "pwsh")
                 self.assertIn(self.root / "native/windows.ps1", cmd)
                 self.assertIn("custom", cmd)
-                self.assertEqual(cmd[-1], "both" if target == "both" else "native")
+                self.assertEqual(cmd[-1], "native" if target == "windows" else target)
             sdk.main(["test", "custom"])
             self.assertEqual(run.call_args.args[0][-2:], ["-Target", "test"])
             sdk.main(["run", "custom"])
             exe = self.root / "dist-native/custom/Roina.exe"
             run.assert_called_with([exe], cwd=exe.parent, check=True)
+
+    def test_vulkan_linker_keeps_platform_and_network_dependencies_separate(self):
+        import blood_vulkan
+        spec = (sdk.blood.HOST / "desktop.manifest").read_text()
+        linux = blood_vulkan.link_loader(spec, False)
+        self.assertIn('libs: ["SDL2","vulkan"]', linux.split("windows: Link")[0])
+        self.assertIn('libs: ["SDL2"]', linux.split("windows: Link")[1])
+        for network in (False, True):
+            before, win = spec.split("windows: Link")
+            if network:
+                win = win.replace('libs: ["SDL2"]', 'libs: ["SDL2","ws2_32"]')
+            linked = blood_vulkan.link_loader(before + "windows: Link" + win, True)
+            linux, win = linked.split("windows: Link")
+            self.assertEqual(linux, before)
+            self.assertIn('libs: ["SDL2","vulkan-1"', win)
+            self.assertEqual('"ws2_32"' in win, network)
+        with self.assertRaises(ValueError):
+            blood_vulkan.link_loader("unknown", True)
+
+    def test_windows_vulkan_stages_only_build_inputs(self):
+        import blood_vulkan
+        kit = self.root / "kit"
+        export = self.root / "source"
+        (export / "vendor/lib").mkdir(parents=True)
+        paths = ["include/vulkan/vulkan.h", "include/vk_video/test.h", "Lib/vulkan-1.lib",
+                 "Bin/glslang.exe", "Bin/vulkan-1.dll"]
+        for path in paths:
+            (kit / path).parent.mkdir(exist_ok=True, parents=True)
+            (kit / path).touch()
+        with patch.object(sys, "platform", "win32"), patch.dict(os.environ, VULKAN_SDK=str(kit)):
+            self.assertEqual(blood_vulkan.compiler(export), kit / "Bin/glslang.exe")
+        self.assertEqual(sorted(p.relative_to(export).as_posix() for p in export.rglob("*") if p.is_file()),
+                         ["vendor/include/vk_video/test.h", "vendor/include/vulkan/vulkan.h", "vendor/lib/vulkan-1.lib"])
 
     def test_failed_build_never_launches_old_binary(self):
         with patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "build")) as run:

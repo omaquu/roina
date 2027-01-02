@@ -1,4 +1,5 @@
-"""Opt-in Linux PBR export. Compile the selected Blood shader source to SPIR-V."""
+"""Opt-in desktop PBR export. Compile the selected Blood shader source to SPIR-V."""
+import os
 from pathlib import Path
 import re
 import shutil
@@ -42,7 +43,7 @@ def sun_shader(source):
 def depth_stages(folder):
     # The depth shaders are the two literal arguments supplied by Blood to
     # shadow_open. Fail the build on a changed contract instead of guessing.
-    source = (folder / "sunmap.blood").read_text()
+    source = (folder / "sunmap.blood").read_text(encoding="utf-8")
     found = re.findall(r'Host\.shadow_open\(edge,r#"(.*?)"#,r#"(.*?)"#\)', source, re.S)
     if len(found) != 1:
         raise ValueError("Missing or ambiguous directional depth shaders")
@@ -78,13 +79,48 @@ def shader(source, stage):
     return source
 
 
+def link_loader(source, windows):
+    # Edit one platform only. Squad has already added Winsock on Windows.
+    linux, marker, win = source.partition("windows: Link")
+    if not marker:
+        raise ValueError("Missing Windows linker settings")
+    if windows:
+        win = once(win, 'libs: ["SDL2"', 'libs: ["SDL2","vulkan-1"')
+    else:
+        linux = once(linux, 'libs: ["SDL2"]', 'libs: ["SDL2","vulkan"]')
+    return linux + marker + win
+
+
+def compiler(folder):
+    if sys.platform == "win32":
+        if not os.environ.get("VULKAN_SDK"):
+            raise SystemExit("Use roina.cmd build <game> vulkan to provision the Windows build tools")
+        sdk = Path(os.environ["VULKAN_SDK"])
+        vendor = folder / "vendor"
+        # Stage headers and the import library beside SDL in this temporary
+        # build only. A regular native package never acquires the dependency.
+        for name in ("vulkan", "vk_video"):
+            shutil.copytree(sdk / "include" / name, vendor / "include" / name,
+                            dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.hpp", "*.cppm"))
+        shutil.copyfile(sdk / "Lib/vulkan-1.lib", vendor / "lib/vulkan-1.lib")
+        for name in ("glslang.exe", "glslangValidator.exe"):
+            exe = sdk / "Bin" / name
+            if exe.is_file():
+                return exe
+        raise SystemExit("Windows glslang compiler missing from VULKAN_SDK/Bin")
+    if sys.platform == "linux":
+        exe = shutil.which("glslangValidator") or shutil.which("glslang")
+        if exe:
+            return exe
+    raise SystemExit("Use Windows x64 or Linux with libvulkan-dev, glslang-tools and the native tools")
+
+
 def stage(folder, modules):
-    if sys.platform != "linux" or not shutil.which("glslangValidator"):
-        raise SystemExit("Vulkan requires Linux, libvulkan-dev, glslang-tools and the regular native tools")
     shadows = "shadowmap" in modules
     unsupported = {"meshasset", "clusterpages", "vtlive", "meshtree", "meshpages"}
     if "pbr" not in modules or unsupported.intersection(modules):
         raise SystemExit("Vulkan currently supports standard PBR triangles, analytic lights and directional shadow maps")
+    glslang = compiler(folder)
     with tempfile.TemporaryDirectory(prefix="roina-spirv-") as directory:
         path = Path(directory)
         (path / "package.blood").write_text('Package {name:"roina",version:"0.1.0",toolchain:"0.0.28"}\n')
@@ -92,8 +128,9 @@ def stage(folder, modules):
         material = ["analytic.blood", sun] if "lighting" in modules else ["palette.blood"]
         for src in [folder / "pbr.blood", *(folder / file for file in material), PLATFORM / "export.blood"]:
             shutil.copyfile(src, path / src.name)
-        subprocess.run(["blood", "build", "roina.main", "-o", "export"], cwd=path, check=True)
-        pair = subprocess.check_output([path / "export"], cwd=path, text=True).split("\n// ROINA_STAGE\n")
+        export = path / ("export.exe" if sys.platform == "win32" else "export")
+        subprocess.run(["blood", "build", "roina.main", "-o", export], cwd=path, check=True)
+        pair = subprocess.check_output([export], cwd=path, encoding="utf-8").split("\n// ROINA_STAGE\n")
         if len(pair) != 2:
             raise ValueError("Missing PBR stage")
         stages = [(name, name, shader(body, name)) for name, body in zip(["vert", "frag"], pair)]
@@ -103,8 +140,8 @@ def stage(folder, modules):
         with (folder / "spirv.h").open("w") as header:
             for name, kind, body in stages:
                 src = path / (name + "." + kind)
-                src.write_text(body)
-                subprocess.run(["glslangValidator", "-V", src, "-o", "stage.spv"], cwd=path, check=True)
+                src.write_text(body, encoding="utf-8")
+                subprocess.run([glslang, "-V", src, "-o", "stage.spv"], cwd=path, check=True)
                 words = struct.iter_unpack("<I", (path / "stage.spv").read_bytes())
                 header.write(f"static const uint32_t {name}[] = {{\n")
                 for i, (word,) in enumerate(words):
@@ -112,6 +149,7 @@ def stage(folder, modules):
                 header.write("\n};\n")
     shutil.copyfile(PLATFORM / "device.h", folder / "device.h")
     host = folder / "host.c"
-    host.write_text("#define ROINA_VULKAN 1\n" + host.read_text())
+    host.write_text("#define ROINA_VULKAN 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
     manifest = folder / "package.blood"
-    manifest.write_text(manifest.read_text().replace('libs: ["SDL2"]', 'libs: ["SDL2","vulkan"]', 1))
+    spec = link_loader(manifest.read_text(encoding="utf-8"), sys.platform == "win32")
+    manifest.write_text(spec, encoding="utf-8")

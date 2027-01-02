@@ -55,6 +55,37 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  vulkan-windows:
+    name: Windows x64 Vulkan 1.1 and offscreen captures
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build and exercise the Windows Vulkan packages on SwiftShader
+        shell: pwsh
+        run: |
+          # A CI-only software device from the same headless shell version as
+          # Playwright. Keep the loader and driver outside the game artifact.
+          $archive = "$env:RUNNER_TEMP/shell.zip"
+          $url = 'https://storage.googleapis.com/chrome-for-testing-public/160.0.8195.19/win64/chrome-headless-shell-win64.zip'
+          Invoke-WebRequest -Uri $url -OutFile $archive -MaximumRetryCount 2 -RetryIntervalSec 3
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '4dec27f774b4f0dd935c81fcddd480ec8bba5f80acc3d57331164966d7dd9e25') {
+            throw 'Unexpected headless shell SHA-256'
+          }
+          [IO.Compression.ZipFile]::ExtractToDirectory($archive, "$env:RUNNER_TEMP/shell")
+          $driver = "$env:RUNNER_TEMP/shell/chrome-headless-shell-win64"
+          $env:PATH = "$driver;$env:PATH"
+          ./native/windows.ps1 -Game all -Target vulkan
+          python tools/qa-blood-vulkan.py --smoke --swiftshader "$driver/vk_swiftshader.dll"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-vulkan-windows-x64
+          path: dist-native/
+          if-no-files-found: error
+          retention-days: 14
+
   multiplayer:
     name: Linux match server, Duet and 64-player Squad
     runs-on: ubuntu-24.04

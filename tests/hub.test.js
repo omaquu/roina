@@ -7,8 +7,8 @@ const read = (path) => readFileSync(path, "utf8");
 const catalog = JSON.parse(read("hub/catalog.json"));
 
 test("hub maps every build to its real module list on both platforms", () => {
-  // Only the portable job builds the complete gallery. The optional
-  // Vulkan job has its own compile loop and separate Linux artifact.
+  // Only the portable job builds the complete gallery.
+  // Both Vulkan packages build the same smaller set of examples.
   const workflow = read(".github/workflows/blood.yml");
   const commands = workflow.split("\n  portable:\n")[1];
   const vk = workflow.split("\n  vulkan:\n")[1].split("\n  portable:\n")[0];
@@ -16,6 +16,15 @@ test("hub maps every build to its real module list on both platforms", () => {
   const shipped = vk.match(/tar -C dist-native -czf roina-vulkan-linux-x64.tar.gz (.+)/)[1];
   assert.ok(selected.every((id) => catalog.some((game) => game.id === id)));
   assert.deepEqual(shipped.split(" "), selected.map((id) => id + "-vulkan"));
+  const winVulkan = read("native/windows.ps1")
+    .match(/\$games = ('.*')/)[1]
+    .replaceAll("'", "")
+    .split(", ");
+  assert.deepEqual(winVulkan, selected);
+  const winJob = workflow.split("\n  vulkan-windows:\n")[1].split("\n  multiplayer:\n")[0];
+  assert.match(winJob, /windows.ps1 -Game all -Target vulkan/);
+  assert.match(winJob, /qa-blood-vulkan.py --smoke/);
+  assert.match(winJob, /name: roina-vulkan-windows-x64/);
   const targets = commands.match(/for game in (.+?); do/)[1].split(" ");
   const linux = commands
     .match(/tar -C dist-native -czf roina-linux-x64.tar.gz (.+)/)[1]

@@ -139,8 +139,8 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
 
 
 def export(name, target):
-    if target == "vulkan" and sys.platform != "linux":
-        raise ValueError("Vulkan builds require Linux")
+    if target == "vulkan" and not WINDOWS and sys.platform != "linux":
+        raise ValueError("Vulkan builds require Linux or Windows x64")
     if target == "windows" and not WINDOWS:
         raise ValueError("Build Windows packages on Windows x64 with PowerShell 7 and MSVC")
     if WINDOWS and target != "html":

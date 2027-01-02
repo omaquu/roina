@@ -20,6 +20,8 @@ R-052 adds [City](CITY.md). The simulation reconstructs roads from signed world 
 
 R-051 adds an optional [directional shadow pass](SHADOWMAP.md) and clear coat. The Blood game supplies a separate caster queue and light volume. The GL or WebGL owner renders triangle depth into the sampled map. Other lighting clients keep the analytical shader.
 
+R-057 extends the [Vulkan export](VULKAN.md) to Windows x64. Both desktops compile the same Blood material sources. The Windows build stages the Vulkan headers, compiler and loader import library in its temporary build directory. The opt-in package is separate from the standard OpenGL export.
+
 R-053 offers [Vulkan 1.1](VULKAN.md) as a Linux export. A build-time Blood entry emits the selected PBR stages for SPIR-V compilation. The owner submits the same 40-byte vertices, frame, light packets and model matrices using an SDL swapchain or offscreen image.
 
 R-054 extends that Vulkan device with the [directional depth pass](SHADOWMAP.md). A sampled D32 target transitions between depth writes and fragment reads. The same 32 Blood words carry the light transform, filter and six coat materials on all three devices.
