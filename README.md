@@ -73,7 +73,7 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 
 | Target | How it runs |
 | --- | --- |
-| Native | Compiled Blood with a small SDL2 and OpenGL 3.3 host. Optional OpenGL 4.3 compute for supported mesh builds. Select [Vulkan 1.1 on Linux](docs/VULKAN.md) for standard PBR triangles and analytical lighting. |
+| Native | Compiled Blood with a small SDL2 and OpenGL 3.3 host. Optional OpenGL 4.3 compute for supported mesh builds. Select [Vulkan 1.1 on Linux](docs/VULKAN.md) for standard PBR triangles, analytical lighting or Helio shadow maps. |
 | HTML | Blood compiled to WebAssembly, with a JavaScript adapter for browser devices, workers and WebGL 2. Selected mesh builds also support [WebGPU](docs/WEBGPU.md). The gallery has no game logic. |
 
 GPU mesh selection is experimental. Quarry streams index pages over resident vertices. Its multi-surface depth test uses up to eight supplied opaque rectangles. World partition keeps edits in memory. City stores its own junctions locally. Frame generation and Steamworks integration remain outside this release. See [release coverage and limitations](docs/RELEASE.md) for device testing, download retention and package requirements.

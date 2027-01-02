@@ -282,7 +282,7 @@ int32_t roina_draw_group(const int32_t *ids, size_t count, const float *model, s
     return 1;
 }
 
-#ifdef ROINA_SHADOW
+#if defined(ROINA_SHADOW) && !defined(ROINA_VULKAN)
 #include "shadow.h"
 #endif
 #ifdef ROINA_VT
@@ -360,7 +360,7 @@ void roina_close(void) {
 #endif
     if (host.audio) SDL_CloseAudioDevice(host.audio);
     if (host.pad) SDL_GameControllerClose(host.pad);
-#ifdef ROINA_SHADOW
+#if defined(ROINA_SHADOW) && !defined(ROINA_VULKAN)
     shadow_close();
 #endif
 #ifdef ROINA_VT

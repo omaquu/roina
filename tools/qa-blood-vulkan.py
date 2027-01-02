@@ -1,4 +1,4 @@
-"""Compare the packaged Linux Vulkan 1.1 and OpenGL exports of Relay and Lantern.
+"""Compare the packaged Linux Vulkan 1.1 and OpenGL exports of Relay, Lantern and Helio.
 
 Run under Xvfb to check both presentation and offscreen rendering. Set
 ROINA_VK_HEADLESS=1 for just the offscreen path on a machine without X.
@@ -51,15 +51,64 @@ def run(program, mode, env, folder, backend):
     return result.stdout
 
 
-def sample(game, backend, env):
-    program = DIST / (game if backend == "OpenGL" else game + "-vulkan") / "Roina"
+def capture(program, mode, backend, env):
     # A fresh directory rules out stale captures and preserves user screenshots.
     with tempfile.TemporaryDirectory() as folder:
-        run(program, "--capture", env, folder, backend)
+        run(program, mode, env, folder, backend)
         ppm = (Path(folder) / "roina.ppm").read_bytes()
-        header, dimensions, peak, rgb = ppm.split(b"\n", 3)
-        assert (header, dimensions, peak) == (b"P6", b"1280 720", b"255"), (game, backend, ppm[:32])
-        assert len(rgb) == 1280 * 720 * 3 and len(set(rgb)) >= 64, (game, backend, "blank or short image")
+    header, dimensions, peak, rgb = ppm.split(b"\n", 3)
+    assert (header, dimensions, peak) == (b"P6", b"1280 720", b"255"), (program, backend, ppm[:32])
+    assert len(rgb) == 1280 * 720 * 3 and len(set(rgb)) >= 64, (program, backend, "blank or short image")
+    return rgb
+
+
+# Test-only desktop entry. Keep the packaged game logic, renderer and shaders.
+# The first OFF draw must work with a pristine depth image. On the animated
+# path, reuse that image after drawing both an unshadowed and a shadowed pose.
+POSES = """namespace roina
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let arg = std.sys.Env.arg(0) ?? ""
+    let moved = arg == "moved-hard" || arg == "moved-off"
+    provide { Host } {
+        let game = Runtime {}
+        if launch(mut game,0,0.0) != 1 { return 1 }
+        if moved {
+            game.view = 2
+            if step(mut game,0.0,0) != 0 { stop(); return 1 }
+            game.view = 0
+            if step(mut game,0.2,0) != 0 { stop(); return 1 }
+        }
+        game.view = if arg == "hard" || arg == "moved-hard" { 1 } else { 2 }
+        let dt = if moved { 0.2 } else { 0.0 }
+        let status = step(mut game,dt,1)
+        stop()
+        if status != 0 || game.scene.tick != (if moved { 24 } else { 0 }) { 1 } else { 0 }
+    }
+}
+"""
+
+
+def poses(backend, env):
+    import blood
+    import blood_vulkan
+    with tempfile.TemporaryDirectory() as folder:
+        src = Path(folder)
+        spec = blood.stage(src, "helio", "native")
+        if backend == "Vulkan 1.1":
+            blood_vulkan.stage(src, spec["modules"])
+        (src / "desktop.blood").write_text(POSES)
+        program = src / "poses"
+        subprocess.run(["blood", "build", "roina.main", "--release", "-o", str(program)],
+                       cwd=src, check=True, timeout=180)
+        return {key: capture(program, key, backend, env)
+                for key in ("off", "hard", "moved-off", "moved-hard")}
+
+
+def sample(game, backend, env):
+    program = DIST / (game if backend == "OpenGL" else game + "-vulkan") / "Roina"
+    images = {"startup": capture(program, "--capture", backend, env)}
+    with tempfile.TemporaryDirectory() as folder:
         output = run(program, "--benchmark", env, folder, backend)
     rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
     startup, *pairs, summary, result = rows
@@ -73,6 +122,9 @@ def sample(game, backend, env):
         assert frame["type"] == "frame" and frame["frame"] == i and frame["draws"] > 0, frame
         if game == "relay":
             assert decision["type"] == "mesh" and decision["triangles"] > 0 and decision["draw_ids"], decision
+        elif game == "helio":
+            assert decision["type"] == "sunmap" and decision["casts"] == 8, decision
+            assert frame["draws"] == 20 and frame["upload_bytes"] >= 512, frame
         else:
             assert decision["type"] == "lighting" and frame["upload_bytes"] >= 512, frame
         # Compare actual host counters separately from the Blood draw plan.
@@ -82,7 +134,11 @@ def sample(game, backend, env):
         assert any(row[0]["loaded"] for row in tape)
     else:
         assert {row[0]["mode"] for row in tape} == {0, 1}
-    return rgb, startup["upload_bytes"], tape, result
+    if game == "helio":
+        assert len({row[0]["sun"] for row in tape}) == 90
+        assert len({row[0]["roll"] for row in tape}) > 8
+        images.update(poses(backend, env))
+    return images, startup["upload_bytes"], tape, result
 
 
 def compare(label, reference, candidate):
@@ -93,6 +149,20 @@ def compare(label, reference, candidate):
     for i, (expected, actual) in enumerate(zip(tape, observed), 1):
         assert expected == actual, (label, "frame", i, expected, actual)
 
+    assert old.keys() == new.keys()
+    for pose in old:
+        image_error(f"{label} {pose}", old[pose], new[pose])
+    if "hard" in old:
+        expected = shadow_masks(label + " reference", old)
+        actual = shadow_masks(label, new)
+        for pose, a, b in zip(("hard", "moved-hard"), expected, actual):
+            overlap = len(a & b) / len(a | b)
+            print(f"{label} {pose}: shadow mask overlap {overlap:.4%}")
+            assert overlap >= 0.96, (label, pose, "shadow mask overlap", overlap)
+    print(f"{label}: 96 frames, {sum(row[3] for row in tape)} draws, metric {result['metric']:.6g}")
+
+
+def image_error(label, old, new):
     # Allow small rounding differences and isolated boundary fragments.
     # Check both global error and the proportion of visibly different pixels.
     total = outliers = 0
@@ -104,9 +174,33 @@ def compare(label, reference, candidate):
         outliers += max(r, g, b) > 8
     mean = total / len(old)
     fraction = outliers / (len(old) // 3)
-    print(f"{label}: RGB mean error {mean:.5f}/255, pixels over 8 levels {fraction:.4%}, "
-          f"96 frames, {sum(row[3] for row in tape)} draws, metric {result['metric']:.6g}")
+    print(f"{label}: RGB mean error {mean:.5f}/255, pixels over 8 levels {fraction:.4%}")
     assert mean <= 1.0 and fraction <= 0.005, (label, "image mismatch", mean, fraction)
+
+
+def shadow_masks(label, images):
+    # Exclude HUD strips. The same pose with the sun pass disabled isolates
+    # shadowed fragments from changes in materials, animation and local light.
+    def darkened(a, b):
+        mask = set()
+        for i in range(110 * 1280 * 3, 630 * 1280 * 3, 3):
+            delta = a[i] - b[i] + a[i+1] - b[i+1] + a[i+2] - b[i+2]
+            if delta > 12:
+                mask.add(i // 3)
+            assert delta >= -12, (label, "shadow pass brightened a pixel", i // 3)
+        return mask
+
+    first = darkened(images["off"], images["hard"])
+    moved = darkened(images["moved-off"], images["moved-hard"])
+    soft = darkened(images["off"], images["startup"])
+    penumbra = first ^ soft
+    assert min(len(first), len(moved)) > 6000, (label, "missing shadows")
+    assert len(first ^ moved) > 4000, (label, "stale depth image")
+    assert 300 < len(penumbra) < len(first) // 2, (label, "filter change", len(penumbra))
+    for name, x, y, w, h in [("wing", 490, 392, 172, 90), ("vane", 406, 280, 160, 104)]:
+        assert sum(x <= i % 1280 < x+w and y <= i // 1280 < y+h for i in first) > 500, (label, name)
+    print(f"{label}: {len(first)} shadow pixels, {len(first ^ moved)} changed after 24 ticks")
+    return first, moved
 
 
 def main():
@@ -117,12 +211,15 @@ def main():
     only_headless = env.pop("ROINA_VK_HEADLESS", "") == "1" or env.get("SDL_VIDEODRIVER") in ("offscreen", "dummy")
     validate = validation_available()
     print("Vulkan validation:", LAYER if validate else "layer unavailable")
-    for game in ("relay", "lantern"):
+    for game in ("relay", "lantern", "helio"):
         reference = sample(game, "OpenGL", env)
         for headless in ([True] if only_headless else [False, True]):
             config = env.copy()
             if validate:
                 config["VK_INSTANCE_LAYERS"] = LAYER
+                # Check the barriers between depth writes and texture reads
+                # on validation layer versions supporting synchronization QA.
+                config.setdefault("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
             if headless:
                 config["ROINA_VK_HEADLESS"] = "1"
             label = game + (" headless" if headless else " swapchain")

@@ -162,15 +162,16 @@ jobs:
           export VK_DRIVER_FILES=$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)
           test -f "$VK_DRIVER_FILES"
           test -f /usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json
-          for game in relay lantern squad; do
+          for game in relay lantern squad helio; do
             ./roina build "$game" vulkan
             dist-native/"$game-vulkan"/Roina --self-test
             cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game-vulkan"/
           done
           ./roina build relay native
           ./roina build lantern native
+          ./roina build helio native
           xvfb-run -a python3 tools/qa-blood-vulkan.py
-          tar -C dist-native -czf roina-vulkan-linux-x64.tar.gz relay-vulkan lantern-vulkan squad-vulkan
+          tar -C dist-native -czf roina-vulkan-linux-x64.tar.gz relay-vulkan lantern-vulkan squad-vulkan helio-vulkan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: roina-vulkan-linux-x64

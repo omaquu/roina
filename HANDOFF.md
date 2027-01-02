@@ -1,15 +1,17 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-055 · [0.2.0-alpha gallery](docs/RELEASE.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-054 · [Vulkan shadow maps](docs/SHADOWMAP.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
-## Next task: R-054 — bring mapped shadows to Vulkan
+## Next task: R-056 — bound vertex residency for streamed models
 
 ## Acceptance
 
-- Reuse the Blood light matrix, filter decisions, material coat and animated caster queue from Helio. Check depth attachment writes before sampling.
-- Compare GL and Vulkan captures and all 96 recording rows. Keep Relay, Lantern and the single-file web clients green.
+- Extend the [Facets](docs/MESH-HIERARCHY.md) packet with local vertex ranges. Pin a complete fallback and publish a detail slot only after validating both vertex and index data.
+- Preserve the existing 96-frame reference and test corrupt and late arrivals, reset and device loss. Report resident bytes and frame timings separately on real hardware. Keep player simulation independent of mesh residency.
 
 ## Verified
+
+The offscreen Helio depth pass passed Vulkan synchronization validation. The swapchain regression in [run 53298386142](https://github.com/omaquu/roina/actions/runs/53298386142) identified a missing dependency between acquire and the initial colour transition. The render pass now explicitly chains both at colour output. On Mesa, hard-shadow masks overlapped GL by more than 99.98% at both checked poses. The 96-frame draw counts matched for Relay, Lantern and Helio. The opt-in Vulkan build also includes Squad.
 
 The integrated gallery build passed offline and nested HTTP tests with 37 exports. The package checks now validate the complete gallery and the Vulkan subset separately.
 
@@ -37,6 +39,8 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+Vulkan shadow sampling requires sampled D32 support. One opaque directional map is available. The indexed virtual mesh path still uses GL and WebGL.
+
 The version label identifies the current source SDK. Older standalone files embed their own adapters and require replacement.
 
 The Linux Vulkan export is opt-in. It serializes frames and supports standard PBR triangles and analytical lighting. Physical devices, window resize stress and device removal still need testing.
@@ -61,6 +65,8 @@ Touch controls are part of new HTML builds. The original published alpha predate
 
 ## Rollback
 
+Launch the regular native build for OpenGL or the HTML player for WebGL. Lantern uses the analytical lighting path without a shadow map.
+
 Use the previous gallery from the [release procedure](docs/RELEASE.md) as a reference. Roll back via a reviewed branch and retain the associated engine modules and user saves.
 
 Rebuild with the normal native or both target. These binaries do not require Vulkan development tools or the Vulkan loader.
@@ -84,6 +90,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-054** adds [mapped shadows](docs/SHADOWMAP.md) to the Linux [Vulkan export](docs/VULKAN.md). The 0.2.0-alpha hub includes 28 games and nine comparison builds.
 
 - **R-055** identifies the release in the gallery, versioned asset URLs, SDK, package metadata and [release guide](docs/RELEASE.md).
 

@@ -13,7 +13,7 @@ soft, hard and disabled sun shadows even while paused. R resets all pads.
 ```
 
 Open `dist-web/garden.html` offline or run the executable in
-`dist-native/garden/`. The renderer uses OpenGL 3.3 and WebGL 2.
+`dist-native/garden/`. These default exports use OpenGL 3.3 and WebGL 2.
 
 ## Connect a Blood game
 
@@ -57,11 +57,12 @@ sun uses a filtered map and local analytic shadow tests are off.
 
 ## Contract
 
-- One 24-bit depth texture per context, square edge 128–2048 pixels.
-  Unit 3 is reserved. The owner releases the texture, framebuffer and
-  depth program on close. A failed allocation, unsupported shader or
-  repeated open returns false. Stop setup on failure and restart the
-  device to change resolution or recover after context loss.
+- One depth texture per device, square edge 128–2048 pixels.
+  OpenGL and WebGL use 24-bit depth and reserve texture unit 3.
+  The owner releases the texture, framebuffer and depth program on close.
+  Allocation or shader failure and repeated opens return false. Stop
+  setup on failure and restart the device to change resolution or recover
+  after context loss.
 - `SunMap.center` is the world-space centre of a light-aligned cube.
   `extent` is its half-width in metres, 0.1–10,000. Centre coordinates
   and sun components must be finite and within ±10,000. The sun vector
@@ -96,6 +97,42 @@ sun uses a filtered map and local analytic shadow tests are off.
 To opt out, remove the map setup, layer calls and shadow submission, then
 drop `shadowmap`. The original analytic sun and point lights remain under
 `lighting`. Use [Lantern](LIGHTING.md) to compare that path.
+
+## Linux Vulkan 1.1 export
+
+Install the native Linux build tools, Vulkan headers, loader and
+`glslangValidator`. A Vulkan 1.1 graphics device with a sampleable
+`D32_SFLOAT` depth attachment is required for this variant.
+
+```sh
+./roina build helio vulkan
+dist-native/helio-vulkan/Roina --self-test
+dist-native/helio-vulkan/Roina
+```
+
+On a headless Linux machine with a Vulkan driver, capture a PPM image
+without opening a visible window.
+
+```sh
+mkdir -p checks/vulkan
+(cd checks/vulkan && SDL_VIDEODRIVER=offscreen ROINA_VK_HEADLESS=1 ../../dist-native/helio-vulkan/Roina --capture)
+```
+
+Use the same Blood API and the same scene. The
+[exporter](../tools/blood_vulkan.py) compiles the Blood shader sources to
+SPIR-V. Descriptor binding 2 carries one 128-byte packet containing the
+matrix, settings and six coat pairs. Binding 3 samples the depth image. The
+[Vulkan pass](../native/platform/vulkan/sun.h) maps the light projection
+to [0,1] depth. Its writer and reader use the same row order. Only
+the screen pass flips Y, including the HUD.
+
+Call `cast` once before `submit` even in disabled mode. Both passes
+share a command buffer. A depth write follows any previous shader reads
+and completes before sampling in the colour pass. Keep the submitted
+meshes intact until presentation. One 1024² map uses 4 MiB of depth
+texels before device alignment and stays allocated across window resizes.
+The Vulkan path accepts standard non-indexed triangle meshes. The default
+OpenGL and WebGL variants also accept indexed ranges.
 
 ## Agent probe and regression checks
 
