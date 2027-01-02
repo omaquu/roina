@@ -6,9 +6,11 @@ Create an editable Blood client in a source checkout. Each game selects its own 
 
 ## Choose a starting point
 
+**[Valley · Ember Run](VALLEY.md)** · Run `./roina new regatta --template valley --seed 731` to create a playable river journey. Sample a cross section independently with `python3 tools/modules.py call landscape '{"sector":1,"m":4}'`.
+
 **[Yieldway · Night Exchange](AVOIDANCE.md)** · Try `./roina new mysquare --template yieldway` to combine local avoidance with A* waypoints. Test head-on traffic, crossings and floor separation with the `avoidance` call.
 
-**[Frontier · Outposts](PARTITION.md)** · Copy Frontier with `./roina new valley --template frontier --seed 731` and add `partition` to its manifest modules to enable the outpost layer. The separate `frontier-partition` build demonstrates this configuration.
+**[Frontier · Outposts](PARTITION.md)** · Copy Frontier with `./roina new outpost --template frontier --seed 731` and add `partition` to its manifest modules to enable the outpost layer. The separate `frontier-partition` build demonstrates this configuration.
 
 **[Terrace · Sky Gardens](WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer.
 
@@ -49,9 +51,13 @@ Run `new` once. It refuses to overwrite an existing project. Choose a lower-case
 
 The browser runs the compiled Blood game in WebAssembly. A device adapter binds the canvas, WebGL 2, audio and input. The desktop package uses SDL2 and OpenGL 3.3. Blood supplies GLSL for OpenGL and WebGL 2, and WGSL for [optional WebGPU cluster rendering](WEBGPU.md) in compatible mesh projects. The Python CLI only creates projects and invokes the toolchain.
 
+Touch input in HTML uses the same Blood actions as the desktop controls. Try [a two-thumb playtest](TOUCH.md) before publishing.
+
 ## Start with your own model
 
 Use `./roina new gallery --model model.obj` to create a Prism viewer project. The [import guide](MESH-ASSETS.md) covers supported faces, palette slots, the shared index buffer, cluster visibility and limits. Use `./roina test gallery` to validate the copied model.
+
+Try `./roina new gallery --model native/samples/quarry/quarry.obj --hierarchy` for the [Facets viewer](MESH-HIERARCHY.md). Use a static OBJ with 16–16,384 triangles. The viewer uploads three detail levels once and picks parts by camera error and availability. Choose this option or `--paged` for a given project.
 
 Add the --paged option for the [Quarry viewer](MESH-PAGES.md) with an automatically simplified mesh, streamed indices and optional GPU occlusion. Preserve model.rgeo in the native game folder.
 
@@ -63,7 +69,7 @@ Use `./roina new bay --template sund` for a sailing game, `--template sand` for 
 
 ## Start with physics
 
-Use `./roina new marble --template kinetic` for [rigid spheres and planes](SYMPLECT.md) or `./roina new locks --template silk` for [hair dynamics](STRANDS.md). Run `./roina test marble` and `./roina build marble both` to validate and export the first project. The samples keep their own state and call the modules directly.
+Use `./roina new marble --template kinetic` for [rigid spheres and planes](SYMPLECT.md) with a [first-contact guide](QUERIES.md) or `./roina new locks --template silk` for [hair dynamics](STRANDS.md). Run `./roina test marble` and `./roina build marble both` to validate and export the first project. The samples keep their own state and call the modules directly.
 
 ## Start with visual effects
 

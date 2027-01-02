@@ -1,0 +1,96 @@
+namespace roina
+
+@repr(C)
+@derive(Copy)
+pub struct Scene {
+    orbit:i32 = 0
+    zoom:i32 = 0
+    width:i32 = 0
+    height:i32 = 0
+    hud_key:i32 = -1
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    s.orbit = (s.orbit+240+keys[6]-keys[5])%240
+    s.zoom = std.num.max(-36,std.num.min(32,s.zoom+keys[3]-keys[4]))
+}
+
+pub fn game_metric(s:Scene) -> f64 { (s.orbit*100+s.zoom).to_f64() }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let k:[i32;11] = [0;11]
+    k[3] = 1
+    k[5] = 1
+    for _ in 0..240 { game_tick(mut s,k) }
+    s.zoom == 32 && s.orbit == 0
+}
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    Host.mesh(0,sky_cube()) == 1 && upload_tree(8)
+}
+
+priv fn overlay(width:i32,height:i32,view:i32,paused:i32,count:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/430,height/270))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000)
+    }
+    let mode = if view == 1 { "ROOT" } else if view == 2 { "MISSING" } else { "AUTO" }
+    hud.panel(10,10,134,40)
+    hud.label(18,16,2,if paused != 0 { "PAUSED" } else { "FACETS" },0xfff0cc)
+    hud.label(18,36,1,"$count TRI",0x7affed)
+    hud.label(88,36,1,mode,0xffc767)
+    let x = (width/scale-251)/2
+    let y = height/scale-30
+    if x > 0 && y > 70 {
+        hud.panel(x,y,251,23)
+        hud.key(x+8,y+4,"W/S","ZOOM")
+        hud.key(x+69,y+4,"A/D","ORBIT")
+        hud.key(x+136,y+4,"C","MODE")
+        hud.key(x+191,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    let e = tree_extent()
+    let angle = s.orbit.to_f64()*6.283185307179586/240.0
+    let back = std.f64.max(0.0,-s.zoom.to_f64())
+    let distance = e[3]*(3.25-0.02*s.zoom.to_f64()+0.008*back*back)
+    let aspect = width.to_f64()/height.to_f64()
+    let camera:[f64;10] = [
+        e[0]+distance*std.f64.sin(angle),e[1]+0.12*distance,e[2]+distance*std.f64.cos(angle),
+        e[0],e[1],e[2],0.42/std.f64.min(1.0,aspect),aspect,0.1*e[3],64.0*e[3]
+    ]
+    let q = Queue {}
+    q.add(0,transform(camera[0],camera[1],camera[2],0.0,e[3]*24.0),e[3]*42.0)
+    let frame:[f32;48] = [0.0;48]
+    frame[20] = -0.63
+    frame[21] = 0.72
+    frame[22] = 0.41
+    frame[23] = 4.5
+    for i in 0i32..6 {
+        let surface = if i == 1 { Material { roughness:0.26,metallic:0.91 } }
+            else if i == 4 { Material { roughness:0.28,emission:1.75 } } else { Material {} }
+        if !set_material(mut frame,i,surface) { return false }
+    }
+    if !submit(q,camera,mut frame) { return false }
+    let pages = tree_directory()
+    let roots = pages.len()/21
+    let ready:[bool;168] = [true;168]
+    if view == 1 { for i in roots..pages.len() { ready[i] = false } }
+    if view == 2 { ready[5*roots] = false }
+    let tolerance = if view == 2 { 0.001f64 } else { 22.0 }
+    let cut = meshtree.device_cut(pages,ready[..pages.len()],camera,height,tolerance,16384,128)
+    if !submit_tree(8,cut,work.enabled) { return false }
+    let key = (view+3*paused)*20000+cut.triangles
+    if key != s.hud_key || width != s.width || height != s.height {
+        if Host.mesh(1,overlay(width,height,view,paused,cut.triangles)) != 1 { return false }
+        s.hud_key = key
+        s.width = width
+        s.height = height
+    }
+    Host.draw(1,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}

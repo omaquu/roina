@@ -1,0 +1,114 @@
+namespace roina
+
+// This probe uses Quarry's real index packets, bound to one pinned root,
+// four branches and sixteen fine clusters by the offline OBJ cooker.
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len() != 7 || output.len() != 6 { return 0 }
+    let low:[f64;7] = [4.0,1.0,0.001,850.0,0.0,0.0,0.0]
+    let high:[f64;7] = [10000.0,16384.0,16384.0,1400.0,20.0,20.0,20.0]
+    for i in 0u64..7 {
+        if !(args[i] >= low[i] && args[i] <= high[i]) { return 0 }
+        if i != 0 && i != 2 && args[i] != std.f64.floor(args[i]) { return 0 }
+    }
+    let asset = tree_open()
+    if asset.count() != 21 { return 0 }
+    for i in 1i32..1+args[4].to_i32() {
+        if i == args[5].to_i32() { continue }
+        let bytes = tree_packet(i)
+        let damaged = i == args[6].to_i32()
+        if damaged { bytes[0] = bytes[0] ^ 1 }
+        if asset.offer(i,bytes) == damaged { return 0 }
+    }
+    let e = tree_extent()
+    let camera:[f64;10] = [e[0],e[1],e[2]+args[0]*e[3],e[0],e[1],e[2],
+        0.43,16.0/9.0,0.01*e[3],11000.0*e[3]]
+    let cut = asset.draw(camera,args[1].to_i32(),args[2],args[3].to_i32(),16)
+    if !cut.valid || cut.roots*16+cut.branches*4+cut.leaves != 16 { return 0 }
+    let hash = 2166136261u32
+    for v in cut.indices {
+        hash = (hash ^ (v.to_u32() & 255)).wrapping_mul(16777619)
+        hash = (hash ^ (v.to_u32() >> 8)).wrapping_mul(16777619)
+    }
+    output[0] = cut.roots.to_f64()
+    output[1] = cut.branches.to_f64()
+    output[2] = cut.leaves.to_f64()
+    output[3] = (cut.indices.len()/3).to_f64()
+    output[4] = asset.resident_bytes().to_f64()
+    output[5] = hash.to_f64()
+    6
+}
+
+priv fn test_view(distance:f64) -> [f64;10] {
+    let e = tree_extent()
+    [e[0],e[1],e[2]+distance*e[3],e[0],e[1],e[2],0.43,16.0/9.0,0.01*e[3],11000.0*e[3]]
+}
+
+test "Quarry descends one complete sibling set at a time and recovers after eviction" {
+    let a = tree_open()
+    let near = test_view(4.0)
+    let far = test_view(10000.0)
+    assert a.count() == 21 && a.resident_bytes() == 5100
+    assert a.requests(far,1080,1.0,1400,16).is_empty()
+    assert a.requests(near,1080,1.0,1400,16).len() == 20
+    assert !a.draw(near,1080,1.0,849,16).valid
+    for i in 1i32..21 {
+        let q = a.requests(near,1080,1.0,1400,16)
+        let id = q[0]
+        assert q.len() == (21-i).to_u64()
+        let bytes = tree_packet(id)
+        assert a.offer(id,bytes) && a.resident(id)
+        let result = a.draw(near,1080,1.0,1400,16)
+        assert result.valid
+        assert result.roots*16 + result.branches*4 + result.leaves == 16
+        if i < 4 { assert result.roots == 1 }
+        else { assert result.leaves == 4*((i-4)/4).to_u64() }
+    }
+    assert a.resident_bytes() == 20184 && !a.evict(0)
+    assert a.requests(near,1080,1.0,1400,16).is_empty()
+    let all = a.draw(near,1080,1.0,1400,16)
+    assert all.indices.len() == 4200 && all.leaves == 16
+    assert a.draw(far,1080,1.0,1400,16).roots == 1
+    assert a.draw(near,1080,1.0,1400,4).branches == 4
+    assert a.draw(near,1080,1.0,1113,16).roots == 1
+    let broken = tree_packet(5)
+    broken[1] = broken[1] ^ 16
+    assert !a.offer(5,broken) && !a.offer(5,tree_packet(6))
+    assert a.draw(near,1080,1.0,1400,16).indices == all.indices
+    assert a.evict(5) && !a.offer(5,broken)
+    assert a.draw(near,1080,1.0,1400,16).branches == 1
+    assert a.resident_bytes() == 19662 && a.requests(near,1080,1.0,1400,16)[0] == 5
+    assert a.evict(4) && !a.evict(4) && a.resident(20)
+    assert a.draw(near,1080,1.0,1400,16).roots == 1
+    assert a.offer(4,tree_packet(4)) && a.offer(5,tree_packet(5))
+    assert a.draw(near,1080,1.0,1400,16).indices == all.indices
+}
+
+test "arbitrary arrivals and budgets gather ordered disjoint full leaf coverage" (seed:u64) {
+    let a = tree_open()
+    let bits = seed.wrapping_mul(6364136223846793005).wrapping_add(1)
+    for i in 1i32..21 {
+        if i <= 4 && seed%4 != 0 || (bits >> i.to_u32()) & 1 == 1 {
+            assert a.offer(i,tree_packet(i))
+        }
+    }
+    let budget = 850+(bits%551).to_i32()
+    let draws = 1+((bits >> 32)%16).to_i32()
+    let d = a.draw(test_view(4.0),1080,1.0,budget,draws)
+    assert d.valid && d.indices.len() <= 3*budget.to_u64()
+    assert d.ids.len() <= draws.to_u64()
+    let next = 0i32
+    let offset = 0u64
+    for id in d.ids {
+        assert a.resident(id)
+        let origin = if id == 0 { 0i32 } else if id < 5 { (id-1)*4 } else { id-5 }
+        assert next == origin
+        next += if id == 0 { 16 } else if id < 5 { 4 } else { 1 }
+        let bytes = tree_packet(id)
+        for i in 0u64..bytes.len()/2 {
+            assert d.indices[offset] == std.bytes.load_u16_le(bytes,2*i)
+            offset += 1
+        }
+    }
+    assert next == 16 && offset == d.indices.len()
+}

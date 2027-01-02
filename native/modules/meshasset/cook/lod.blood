@@ -15,15 +15,15 @@ priv struct Site { x:u32, y:u32, z:u32 }
 
 // Lock by position as well as by full vertex ID. Hard shading edges,
 // split colours and material seams must survive either neighbour's cut.
-priv fn constraints(bank: Bank, ends: [i32]) -> Vec<bool> {
-    let n = bank.vertices.len()/40
+priv fn constraints(vertices: [u8], indices: [u8], ends: [i32]) -> Vec<bool> {
+    let n = vertices.len()/40
     let locked = Vec.filled<bool>(n,false)
     let first = Map.new<Site,u64>()
     for i in 0u64..n {
         let v = Site {
-            x:std.bytes.load_u32_le(bank.vertices,i*40),
-            y:std.bytes.load_u32_le(bank.vertices,i*40+4),
-            z:std.bytes.load_u32_le(bank.vertices,i*40+8)
+            x:std.bytes.load_u32_le(vertices,i*40),
+            y:std.bytes.load_u32_le(vertices,i*40+4),
+            z:std.bytes.load_u32_le(vertices,i*40+8)
         }
         if first.lookup(v) is .Some(other) {
             locked[other] = true
@@ -35,7 +35,7 @@ priv fn constraints(bank: Bank, ends: [i32]) -> Vec<bool> {
     for j in 0u64..ends.len() {
         let end = ends[j].to_u64()*3
         for k in start..end {
-            let id = std.bytes.load_u16_le(bank.indices,2*k).to_u64()
+            let id = std.bytes.load_u16_le(indices,2*k).to_u64()
             if owner[id] >= 0 && owner[id] != j.to_i32() { locked[id] = true }
             owner[id] = j.to_i32()
         }
@@ -187,12 +187,16 @@ priv fn reduce_leaf(points:[[f64;3]],bytes:[u8],mut locked:[bool],mut result:Cut
 }
 
 priv fn coarse(bank: Bank, ends: [i32]) -> Cut {
-    let locked = constraints(bank,ends)
+    coarsen(bank.vertices,bank.indices,ends)
+}
+
+priv fn coarsen(vertices: [u8], indices: [u8], ends: [i32]) -> Cut {
+    let locked = constraints(vertices,indices,ends)
     let points = Vec.with_capacity<[f64;3]>(locked.len())
     for i in 0u64..locked.len() {
         let p:[f64;3] = [0.0;3]
         for j in 0u64..3 {
-            p[j] = std.f32.from_bits(std.bytes.load_u32_le(bank.vertices,i*40+4*j)).to_f64()
+            p[j] = std.f32.from_bits(std.bytes.load_u32_le(vertices,i*40+4*j)).to_f64()
         }
         points.push(p)
     }
@@ -200,7 +204,7 @@ priv fn coarse(bank: Bank, ends: [i32]) -> Cut {
     let start = 0u64
     for end in ends {
         let stop = 6*end.to_u64()
-        reduce_leaf(points,bank.indices.view_of()[start..stop],mut locked,mut result)
+        reduce_leaf(points,indices[start..stop],mut locked,mut result)
         start = stop
     }
     move result

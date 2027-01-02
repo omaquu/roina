@@ -2,11 +2,11 @@
 
 **0.1.0-alpha** · [Play the engine demos](https://omaquu.github.io/roina/) · [Build a game](docs/GAME-SDK.md) · [Guide for agents](docs/AGENT-GAME.md) · [Download builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This first alpha includes 15 editable starters, 48 selectable modules and 82 headless calls for tools and agents.
+Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This checkout includes 16 editable starters, 51 selectable modules and 85 headless calls for tools and agents.
 
 ## Try a module before you build
 
-The [Finnish and English gallery](https://omaquu.github.io/roina/) launches 23 playable examples and eight comparison builds. Each preview comes from the compiled game. Search for a module such as `ocean` or a topic such as `vesi`. Use a desktop keyboard to play. Open a source link below to see how a game uses the engine.
+The [Finnish and English gallery](https://omaquu.github.io/roina/) follows main. This checkout builds 24 playable examples and nine comparison builds. Each preview comes from the compiled game. Search for a module such as `ocean` or a topic such as `vesi`. Play with a keyboard or controller. HTML built from this checkout also has [touch controls](docs/TOUCH.md). Open a source link below to see how a game uses the engine.
 
 | Water and buoyancy | Deformable sand | Positional sound |
 | --- | --- | --- |
@@ -33,11 +33,12 @@ Edit the copy in `native/samples/regatta/`. Start with a small rule such as a bo
 | Area | Capability and example |
 | --- | --- |
 | Simulation and jobs | Fixed 60 Hz simulation, action mapping, CPU jobs, serial fallback, worker ownership and [recorded frame profiling](docs/PROFILER.md). [Dispatch](docs/DISPATCH.md) compares local and parallel work. |
+| Procedural landscapes | [Valley](docs/VALLEY.md) builds a river, roads, villages and groves from a shared seed. Use `./roina new myriver --template valley --seed 731` for a new canoe game. |
 | Worlds | [Frontier](docs/FRONTIER.md) generates terrain from a seed with bounded residency. [World partition](docs/PARTITION.md) separates active, preloaded and retained cells. Patrols can resume from elapsed ticks after eviction. |
 | NPCs | [Spatial queries](docs/SPATIAL.md), [NavMesh and A*](docs/NAVIGATION.md), [3D walkable faces](docs/WALKMESH.md), [local avoidance](docs/AVOIDANCE.md) and [simulation LOD](docs/SIMLOD.md). Hidden actors in [Patrol](docs/PATROL.md) keep moving when their draws are culled. |
-| Physics | Ocean sampling, sand deformation, [rigid bodies and contacts](docs/SYMPLECT.md), [hair strands](docs/STRANDS.md) and [spring motion](docs/WOBBLE.md). |
+| Physics | Ocean sampling, sand deformation, [rigid bodies and contacts](docs/SYMPLECT.md), [raycasts, overlaps and swept spheres](docs/QUERIES.md), [hair strands](docs/STRANDS.md) and [spring motion](docs/WOBBLE.md). |
 | Materials and lighting | [PBR materials](docs/GAME-SDK.md#pbr-materials), [moving lights and analytic shadows](docs/LIGHTING.md), [streaming virtual textures and UDIM](docs/BLOOD-SVT.md) with tile feedback and fallback. |
-| Geometry and visibility | [Hierarchical terrain](docs/ATLAS.md), [mesh simplification](docs/LOD-COOK.md), [paged indices](docs/MESH-PAGES.md), frustum tests, [CPU depth culling](docs/HIZ.md) and optional [GPU depth and indirect draws](docs/MULTI-HIZ.md). |
+| Geometry and visibility | [Hierarchical terrain](docs/ATLAS.md), [mesh simplification](docs/LOD-COOK.md), [paged indices](docs/MESH-PAGES.md), [three-level OBJ models](docs/MESH-HIERARCHY.md), frustum tests, [CPU depth culling](docs/HIZ.md) and optional [GPU depth and indirect draws](docs/MULTI-HIZ.md). |
 | Art and animation | [OBJ import](docs/MESH-ASSETS.md), [Bloodlathe skinned GLB workflow](docs/LATHE-AGENT.md) and [searchable effects](docs/EFFECTS.md) for materials, combat, magic and environments. |
 | Audio | Generated stereo sound, gain, panning and a shared [Blood mixer and host contract](docs/BLOOD.md) on both targets. |
 

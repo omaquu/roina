@@ -1,10 +1,10 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-045 · 0.1.0-alpha** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-048 · [Finite collision queries](docs/QUERIES.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
-## Next task: R-025 — deeper virtual mesh cuts
+## Next task: R-025 — stream the three-level model to the device
 
-Extend the [paged model](docs/MESH-PAGES.md) beyond two levels. Start with a bounded parent/child hierarchy and persistent coarse fallback for a single imported asset. Keep the new [GPU and CPU depth comparisons](docs/GPU-HIZ.md) and make sure the active bounds include all descendant geometry.
+Use the [Facets hierarchy](docs/MESH-HIERARCHY.md) with a bounded GPU index cache and asynchronous delivery. Pin coarse pages, update finer ranges only on the owner thread and reject stale transfers. Keep the new [GPU and CPU depth comparisons](docs/GPU-HIZ.md) and make sure the active bounds include all descendant geometry.
 
 ## Acceptance
 
@@ -14,17 +14,45 @@ Extend the [paged model](docs/MESH-PAGES.md) beyond two levels. Start with a bou
 
 ## Verified
 
+Kinetic passed 38 Blood tests with the touch and physics modules selected. The [query tests](native/modules/queries/cast_tests.blood) compare 1,024 seeded box sweeps with independent bisection in guarded and UBSan runs. Regression cases cover decimal-radius contacts at both endpoints. The packaged Linux self-test and 96-frame offline Chromium replay passed.
+
+Facets passed 23 Blood tests and Linux self-tests for the gallery entry and a new SDK project. Both exported to HTML. The [hierarchy suite](tools/test-blood-meshtree.py) verified up to 168 pages, 65 WASM residency scenarios, nested bounds and directed boundaries. All 96 packaged selections and 302,922 submitted WebGL indices matched. Withholding one leaf and restarting after losing the context passed.
+
+Valley was built for Linux and offline HTML. The [corridor regression](tools/qa-blood-valley.mjs) matched the packaged native replay over 96 frames, including job counts, buffer bytes, uploads, draws and final progress. On the offline trip, seven sectors were replaced in each direction without a complete reload. Paddling upstream past zero and resetting worked. All 28 agent catalog tests passed.
+
+Blood 0.0.28 passed 29 Relay tests including the 256 touch masks with and without other devices. The Linux Relay and Sund self-tests passed. Offline mobile Chromium exercised two fingers, cancel, rotation, pause, view, blur, reset, resolution changes, held exit and restart on the exported games. The [automated test](tools/qa-blood-touch.mjs) drives Chromium contacts and checks the Blood metric.
+
 The alpha uses Blood 0.0.28. All 31 standalone exports built from source and rendered offline in Chromium. The gallery launched Sund Passage, changed language and filters and supported return from the game. New projects copied from Sund, Sand and Echo passed 22, 33 and 18 native Blood tests respectively. All three built both outputs, passed packaged Linux self-tests and rendered offline. The [worked agent tutorial](docs/AGENT-GAME.md) passed 29 tests. See [Actions](https://github.com/omaquu/roina/actions) for the checks on each published revision.
 
 ## Limitations
 
-Use a keyboard for the games. Mobile gallery layout tests cover navigation. Physical GPU performance, controller and device audio checks remain open. The browser build needs a device adapter. The optional GPU depth path accepts specific occluders and the world edit store is in memory. Keep authored scope and per-scene budgets explicit.
+Collision queries scan a supplied snapshot once. Use the spatial index to narrow large sets before casting. The 0.6-second Kinetic preview assumes constant motion and frozen obstacles. It excludes later impacts and acceleration.
+
+Facets selects pages in Blood on the CPU and preloads all indices on the GPU. The viewer models one missing page. The agent probe validates actual partial CPU residency. GPU traversal, dynamic replacement and asynchronous hierarchy reads are open.
+
+Valley is a seeded river corridor with a six-sector geometry window and bounded coordinates. Its water shading and mirrored meshes belong to this example. The reusable module supplies cross sections and district selection. It does not simulate general drainage networks, branching roads or permanent world edits.
+
+Touch controls are part of new HTML builds. The original published alpha predates this input adapter. Touch emulation cannot verify real device performance, audio unlock policies or physical cutouts. Physical GPU performance, controller and device audio checks remain open. The browser build needs a device adapter. The optional GPU depth path accepts specific occluders and the world edit store is in memory. Keep authored scope and per-scene budgets explicit.
 
 ## Rollback
 
-A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
+A game can omit the queries module if it makes no casts. To revert the Kinetic integration restore its manifest and three source files together with its catalog entry from [the preceding revision](https://github.com/omaquu/roina/commit/68f714c73f62000a7ec623240c6cd64e2be74dd5).
+
+Use Prism for the resident OBJ viewer or Quarry with `--paged` for streamed indices. They retain their original manifest fields and cook path.
+
+Choose Frontier for the earlier free-roaming world. Omit landscape from the game manifest to leave the river module out. No migration of existing game data is needed.
+
+Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-048** adds [raycasts and swept sphere queries](docs/QUERIES.md), collision masks, an agent probe and the first-contact marker in Kinetic.
+
+- **R-025** adds a three-level Blood importer, `meshtree` agent probe, `--hierarchy` SDK option and Facets comparison. See the [usage and verification guide](docs/MESH-HIERARCHY.md).
+
+- **R-047** adds the [Valley](docs/VALLEY.md) starter, seeded landscape call, desktop and browser replay comparison and playable gallery entry.
+
+- **R-046** adds a touch device strip, independent input bits and two mobile resolution presets. The first alpha shipped at [3255e31](https://github.com/omaquu/roina/commit/3255e31e51be0ebd2e5f89c5539671dd1cb25d48) via [#36](https://github.com/omaquu/roina/pull/36).
 
 - **R-045** replaced the former gallery with compiled Blood clients, introduced searchable SDK examples and three new starter templates, and kept portable Blood modules and their ABI tests. [Earlier handoff and original lab history](https://github.com/omaquu/roina/blob/048c0b82af4dd9609f0b84a7a84786e8e5258c32/HANDOFF.md) include R-001 through R-012. The notes below record decisions and test results at the time of each change.
 - [R-041 · 3D walkmesh](https://github.com/omaquu/roina/pull/31) landed in develop at 048c0b8 after [GPU Hi-Z](https://github.com/omaquu/roina/pull/29) and [navigation](https://github.com/omaquu/roina/pull/30).

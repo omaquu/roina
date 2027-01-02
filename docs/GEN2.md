@@ -14,6 +14,12 @@ For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describ
 
 R-034 and R-035 add [offline effect discovery](EFFECTS.md), reusable pure Blood probes and shader functions, and the Arcana and Spectrum clients. All 54 initial GameDev-AI techniques have headless calls. Spectrum samples the fields into a bounded dynamic RGBA plane on GL 3.3 and WebGL 2. Games select packs through the manifest list returned by the search. Both exports retain the MIT notice for the original three adapted modules.
 
+R-048 adds [finite rays, swept spheres and overlap tests](QUERIES.md) for a borrowed snapshot of spheres, solid planes and axis-aligned boxes. Pass local metres, stable IDs and collision layers. Check validity before using the nearest contact. Kinetic reads live positions during presentation to show a guide. Contact resolution and scoring stay on the simulation tick.
+
+R-025 introduces [three levels of model detail](MESH-HIERARCHY.md). The Blood importer keeps attribute seams and nested bounds. The meshtree module owns the decoded CPU pages. Roots stay pinned and a group refines only with all four children available. Facets uses a preloaded vertex and index bank. The scene owner submits the selected ranges on OpenGL and WebGL. The two-level Quarry cache remains independent.
+
+R-047 adds the [Valley](VALLEY.md) landscape module and example. Seed, signed sector and local metres determine a profile shared by river, roadside and ridgeline. Pure jobs build geometry for six fixed slots. The scene owner publishes completed meshes, and uses camera-relative coordinates. The [landscape probe](../native/api/landscape.blood) uses the same cross sections without a graphics context.
+
 R-042 adds [crowd avoidance](AVOIDANCE.md). The simulation owner submits a snapshot of nonoverlapping discs on explicit layers. Steering queries the spatial grid and resolves swept moves in stable ID order before committing positions. The game advances A* waypoints using the actual position. A culled character is still part of the avoidance step.
 
 R-043 adds [simulation layers](PARTITION.md) with one center, independent activation, preload and retention radii and a write-through session journal. The window revision and exact cell key qualify edits. A wake reports elapsed ticks, allowing patrols to seek to an absolute time after long absences. Loaded simulation cells do not expand terrain, job or GPU budgets.
@@ -72,3 +78,7 @@ The bilingual [gallery](../hub/) is a static launcher. Its [catalog](../hub/cata
 The [builder](../tools/hub-build.mjs) compiles each selected client, copies the exact standalone HTML, writes SHA-256 digests and captures the running exports in Chromium. A local preview can reuse freshly compiled files with `npm run build:exports`. Release builds compile from source. Relative paths and the embedded catalog support local files and a project subpath. No game loads the launcher. Node and Playwright are build dependencies only.
 
 The former Three.js application lives in [history](https://github.com/omaquu/roina/tree/048c0b82af4dd9609f0b84a7a84786e8e5258c32). The six portable [Blood packages](../engine/) retain their checked WASM snapshots, hashes and native tests. JavaScript reference implementations under [tests/abi](../tests/abi/) are test fixtures and stay out of distribution. See [release and recovery](RELEASE.md).
+
+## R-046 · Touch input
+
+The 16-word host snapshot packs touch actions into word 13 above the 16 gamepad bits. Zero is the unchanged desktop path. The browser owns physical contacts and its drawing-buffer dimensions. Blood combines the sources before fixed ticks and edge detection. See the [touch contract and device checks](TOUCH.md).

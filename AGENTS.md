@@ -26,13 +26,18 @@ Roina is a Blood game engine. Read [the current handoff](HANDOFF.md) and [the ar
 | --- | --- |
 | Navigation and simulation | [Crossing](docs/NAVIGATION.md), [simulation LOD](docs/SIMLOD.md), [Terrace](docs/WALKMESH.md) and [Patrol](docs/PATROL.md). Compare routes, arrivals and culled actors. |
 | Crowd steering | [Yieldway](docs/AVOIDANCE.md). Check swept pairs, stable IDs and separate floors. |
+| Procedural scenery | [Valley](docs/VALLEY.md). Compare native and offline HTML frames, test signed trips longer than the six-sector window and reset after evicting the first sector. |
 | Streaming and world cells | [Frontier recordings](docs/FRONTIER-QA.md), [partition](docs/PARTITION.md) and [Probe](docs/BLOOD-STREAMING.md). Preserve exact keys, stale-result rejection and bounded residency. |
 | Parallel jobs, spatial queries and light | [Dispatch](docs/DISPATCH.md), [Crowd](docs/SPATIAL.md) and [Lantern](docs/LIGHTING.md). Compare both input tapes before changing dispatch. |
 | Terrain and virtual textures | [Atlas](docs/ATLAS.md) and [SVT](docs/BLOOD-SVT.md). Compare streamed, preloaded and flat builds, then all Ridge Pass controls. |
+| Three-level OBJ models | [Facets](docs/MESH-HIERARCHY.md). Run `xvfb-run -a python3 tools/test-blood-meshtree.py --render` for directed seams, packet validation, exact GPU indices and restart. |
 | Imported meshes and GPU visibility | [Prism](docs/WEBGPU.md), [Quarry](docs/MESH-PAGES.md) and [multi-panel depth](docs/MULTI-HIZ.md). Run `python3 tools/qa-blood-gpu-hiz.py` before `node tools/qa-blood-gpu-hiz.mjs`. Verify device indices independently of CPU rows. |
+| Collision queries | [Raycasts and swept spheres](docs/QUERIES.md). Test masks, starting overlaps, grazing edges and endpoint contacts. Compare Kinetic against the native replay and check that predictions cannot score. |
 | Rigid bodies and hair | [Kinetic](docs/SYMPLECT.md) and [Silk](docs/STRANDS.md). Run `node tools/qa-blood-dynamics.mjs` after recording both packaged benchmarks. |
 
 ## Integrate and hand off
+
+For browser input changes check [multi-touch, keyboard and lifecycle behavior](docs/TOUCH.md) against the exported games.
 
 For parallel work assign disjoint files and agree on units, formats, ownership and tests. One integrator owns shared entry points, the build, handoff and PR. Parallelize isolated unit tests and serialize GPU measurements on a shared device. Include a read-only review of the integrated diff. Do not switch another contributor's active worktree.
 

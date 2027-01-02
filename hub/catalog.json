@@ -13,6 +13,21 @@
     ]
   },
   {
+    "id": "valley",
+    "category": "world",
+    "title": "Ember Run",
+    "fi": "Kerää lyhtyjä joella. Siemenluku määrää kylien, metsien ja siltojen paikat.",
+    "en": "Collect lanterns on a winding river. Each seed places its own villages, groves and bridges.",
+    "controlsFi": "W/S liikuttaa kanoottia, A/D ohjaa ja C vaihtaa kameraa.",
+    "controlsEn": "W/S moves the canoe, A/D steers and C changes the view.",
+    "modules": [
+      "world",
+      "landscape",
+      "jobs",
+      "hud"
+    ]
+  },
+  {
     "id": "sand",
     "category": "physics",
     "title": "Sand Hopper",
@@ -101,14 +116,15 @@
     "id": "kinetic",
     "category": "physics",
     "title": "Kinetic",
-    "fi": "Kimmota pallo kuuteen kohteeseen ja kokeile törmäysfysiikkaa.",
-    "en": "Bounce a ball into six targets to test rigid-body collisions.",
+    "fi": "Osu kuuteen kohteeseen. Valkoinen rengas ennustaa pallon seuraavan osuman.",
+    "en": "Hit six targets. The white ring predicts where the marble will make contact.",
     "controlsFi": "WASD ohjaa palloa, C vaihtaa kameraa.",
     "controlsEn": "WASD steers the ball, C switches cameras.",
     "modules": [
       "pbr",
       "hud",
-      "symplect"
+      "symplect",
+      "queries"
     ]
   },
   {
@@ -433,6 +449,22 @@
       "meshasset",
       "meshpages"
     ]
+  },
+  {
+    "id": "quarry-tree",
+    "category": "graphics",
+    "title": "Facets",
+    "fi": "Vertaa mallin kolmea tarkkuustasoa ja katso, miten puuttuva osa korvataan.",
+    "en": "Compare three detail levels and see how a parent replaces missing geometry.",
+    "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa automaattisen, karkean ja puuttuvan osan näkymien välillä.",
+    "controlsEn": "A/D orbits, W/S zooms and C cycles Auto, Root and Missing.",
+    "modules": [
+      "pbr",
+      "hud",
+      "clusterlod",
+      "meshtree"
+    ],
+    "parent": "quarry"
   },
   {
     "id": "quarry-hiz",

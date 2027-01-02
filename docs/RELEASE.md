@@ -2,13 +2,13 @@
 
 [Gallery](https://omaquu.github.io/roina/) · [SDK](GAME-SDK.md) · [Agent tutorial](AGENT-GAME.md) · [Main builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The [catalog](../hub/catalog.json) lists 23 playable examples and eight alternate builds. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
+This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The initial release shipped 23 playable examples and eight alternate builds. See the [catalog](../hub/catalog.json) for the list in this checkout. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
 
 ## What to download
 
 | Need | Use |
 | --- | --- |
-| Play in a browser | Open the gallery, select a demo, read the controls and launch it. Browser Back returns to the list. Use a keyboard. WebAssembly and WebGL 2 are required. |
+| Play in a browser | Open the gallery, select a demo, read the controls and launch it. Browser Back returns to the list. For touch devices check the [HTML input guide](TOUCH.md) and build revision. WebAssembly and WebGL 2 are required. |
 | Play offline | Download `roina-html` from a successful main export run. Each HTML file works on its own. Optional WebGPU depends on browser and adapter support. |
 | Play on desktop | Download `roina-linux-x64` or `roina-windows-x64`. Extract the complete package, including the inner Linux tarball, and launch the selected game's executable. See [runtime requirements](BLOOD.md#get-the-builds). |
 | Create a game | Use a source checkout, [install the tools](BLOOD.md#build-from-source) and follow [the tutorial](AGENT-GAME.md). Keep your game source and manifest in version control. |

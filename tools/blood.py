@@ -39,7 +39,7 @@ QUARRY_HIZ = ("quarry-hiz", "quarry-hiz-control", *QUARRY_MANY)
 
 
 def sample_name(name):
-    if name in QUARRY_HIZ:
+    if name in QUARRY_HIZ or name == "quarry-tree":
         return "quarry"
     if name == "crossing-full":
         return "crossing"
@@ -57,6 +57,11 @@ def source_set(name):
         raise SystemExit("Invalid sample name")
     sample = SRC / "samples" / sample_name(name)
     config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
+    if name == "quarry-tree":
+        quarry = config
+        sample = SRC / "modules/meshtree/viewer"
+        config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
+        config.update(tree_model=quarry["model"], tree_limit=quarry["cluster_triangles"])
     if name == "frontier-partition":
         config["title"] = "Frontier · Outposts"
         config["modules"].append("partition")
@@ -122,6 +127,17 @@ def source_set(name):
 
 def model_options(config):
     selected = set(config["modules"])
+    if "meshtree" in selected and "clusterlod" not in selected:
+        raise ValueError("meshtree needs clusterlod")
+    if "tree_model" in config or "tree_limit" in config:
+        name = config.get("tree_model")
+        limit = config.get("tree_limit", 128)
+        if "meshtree" not in selected or selected & {"meshasset", "clusterpages", "vtlive"}:
+            raise ValueError("tree_model needs meshtree and an exclusive vertex bank")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+\.obj", name, re.ASCII | re.I):
+            raise ValueError("tree_model must be an OBJ filename in the game folder")
+        if type(limit) is not int or not 1 <= limit <= 256:
+            raise ValueError("tree_limit must be an integer from 1 to 256")
     if "walk_model" in config:
         level = config["walk_model"]
         if "walkmesh" not in selected or not isinstance(level, str) or not re.fullmatch(
@@ -216,6 +232,11 @@ def stage(folder, name, target):
     config, files = source_set(name)
     try:
         model = model_options(config)
+        if "tree_model" in config:
+            import mesh_hierarchy
+            obj = SRC / "samples" / sample_name(name) / config["tree_model"]
+            data = mesh_hierarchy.cook(model_bytes(obj), config.get("tree_limit", 128))
+            (folder / "imported.blood").write_bytes(data)
         if "walk_model" in config:
             obj = SRC / "samples" / sample_name(name) / config["walk_model"]
             (folder / "walk-model.blood").write_bytes(cook_walk_model(model_bytes(obj)))

@@ -39,15 +39,18 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 
 ## Test clients
 
+[Valley](VALLEY.md) streams six river sectors. Run `python3 tools/modules.py call landscape '{"seed":731,"sector":-1,"m":32}'` to measure the seam with sector zero. The game accepts a full unsigned 64-bit seed. The JSON call accepts exactly representable integers through 2⁵³−1.
+
 | Sample | What to exercise |
 |---|---|
 | [yieldway](AVOIDANCE.md) · Night Exchange | Watch 20 couriers cross. Hold S at dispatch to reroute gold, C changes the camera. |
 | [frontier-partition](PARTITION.md) · Outposts | Track patrols on the right-hand grid. Press A+D to travel far, release and repeat to return. |
 | [quarry-many](MULTI-HIZ.md) · Multiple occluders | Compare three opaque panels against quarry-many-control. Press C to disable culling, then hide the panels. |
-| [kinetic](SYMPLECT.md) · Star Circuit | Steer with W/A/S/D, hit six targets, press C to switch cameras. |
+| [kinetic](SYMPLECT.md) · Star Circuit | Steer with W/A/S/D and hit six targets. The [white ring](QUERIES.md) predicts the first contact. Press C to switch cameras. |
 | [silk](STRANDS.md) · The Moon Weaver | Adjust wind W/S, orbit A/D and change hairstyle with C. |
 | [spectrum](EFFECTS.md) · Effect gallery | A/D selects one of 58 effects. Use W/S to try the nine water styles in slot 56. |
 | [arcana](EFFECTS.md) · The Meridian Key | C selects dissolve, rim or portal. W/S adjusts strength and A/D turns the sword. Search with `./roina effects --ready`. |
+| [quarry-tree](MESH-HIERARCHY.md) · Facets | Compare three levels of the same model with C. Switch between automatic refinement, coarse geometry and a withheld leaf. |
 | [quarry-hiz](GPU-HIZ.md) · Device depth | Try `?webgpu` or `ROINA_GPU=1`. Compare against `quarry-hiz-control` on the same device. |
 | [quarry](MESH-PAGES.md) · Azure reliquary | Orbit A/D and zoom W/S. C compares occlusion, reference rendering and an open view. Keep model.rgeo with the native executable. |
 | [prism](MESH-ASSETS.md) · Meridian | Orbit with A/D and zoom with W/S. C compares camera culling, full submission and an elevated view of an imported model. In HTML press Esc to try [WebGPU](WEBGPU.md). |
@@ -60,7 +63,7 @@ Each desktop folder is a possible depot input. Choose the executable inside that
 | [echo](../native/samples/echo/game.json) · Echo Station | Use stereo headphones. Click the canvas to unlock browser audio. Press W to play or replay a sound. A/D select left, centre or right. S commits a guess. Five rounds. C switches between blind, direction and channel gain hints. |
 | [probe](../native/samples/probe/game.json) · Voxel Citadel | Orbit with A/D, move with W/S and change the travel axis and view with C. Explore the [streamed gardens](BLOOD-STREAMING.md) around the fixed landmark. |
 
-All accept arrow keys, C for view or help, P or Space for pause, R for reset and Escape to exit. With a standard gamepad use the D-pad or left stick. A/B also map to W/S, Start pauses, Y resets and X changes the view. Text hints show the default keyboard mapping.
+See [HTML touch controls](TOUCH.md) for phones and tablets. All accept arrow keys, C for view or help, P or Space for pause, R for reset and Escape to exit. With a standard gamepad use the D-pad or left stick. A/B also map to W/S, Start pauses, Y resets and X changes the view. Text hints show the default keyboard mapping.
 
 ## Call a module from an agent
 
@@ -76,6 +79,7 @@ python3 tools/modules.py call spatial '{"x":0,"z":0,"radius":4}'
 python3 tools/modules.py call lighting '{"blocker_x":3}'
 python3 tools/modules.py call bloodlathe '{"time":0.5}'
 python3 tools/modules.py call symplect '{}'
+python3 tools/modules.py call queries '{"mask":2,"radius_mm":0}'
 python3 tools/modules.py call strands '{"wetness":0.6,"wind":3}'
 python3 tools/modules.py call fireworks '{"seconds":0.9}'
 python3 tools/modules.py call occlusion '{"patch":118,"eye_y":1.9}'
@@ -92,7 +96,7 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 python3 tools/modules.py call audio '{"kind":0,"gain":0.5,"pan":-1}'
 ```
 
-The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the 82 headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
+The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the 85 headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
 
 The clusterpages probe uses a bit for each of the 32 sibling groups. A mask can contain up to 16 groups. The example starts with groups 0 and 1 resident and requests groups 1, 2 and 3. It retains group 1 and schedules 2 and 3 in one upload frame (24,576 bytes). Priority chooses the first group to consider, wrapping after 31. The estimate excludes read latency.
 

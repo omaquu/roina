@@ -282,6 +282,27 @@ MODULES = {
         "outputs": {"visible": "Visible fraction", "irradiance": "Incident light",
                     "red": "Linear R", "green": "Linear G", "blue": "Linear B"},
     },
+    "queries": {
+        "source": "native/modules/queries/cast.blood",
+        "description": "First segment or swept-sphere hit against a sphere, box and floor. See docs/QUERIES.md.",
+        "inputs": {
+            "x0": number(-4, -1e8, 1e8, "Start X in metres"),
+            "y0": number(1, -1e8, 1e8, "Start Y in metres"),
+            "z0": number(0, -1e8, 1e8, "Start Z in metres"),
+            "x1": number(6, -1e8, 1e8, "End X in metres"),
+            "y1": number(1, -1e8, 1e8, "End Y in metres"),
+            "z1": number(0, -1e8, 1e8, "End Z in metres"),
+            "radius_mm": number(250, 0, 1000000, "Swept radius in mm, zero for a ray", "integer"),
+            "mask": number(7, 0, 7, "Layer bits, sphere 1, box 2, floor 4", "integer"),
+        },
+        "outputs": {
+            "id": "Sphere 10, box 20, floor 30 or -1 on miss",
+            "fraction": "Earliest fraction in [0,1]", "distance": "Centre travel in metres",
+            "x": "Centre X (m)", "y": "Centre Y (m)", "z": "Centre Z (m)",
+            "px": "Surface X (m)", "py": "Surface Y (m)", "pz": "Surface Z (m)",
+            "nx": "Outward normal X", "ny": "Outward normal Y", "nz": "Outward normal Z",
+        },
+    },
     "symplect": {
         "source": "native/modules/symplect/rigid.blood",
         "description": "Follow a 1 kg solid sphere of radius 0.25 m over a horizontal plane.",
@@ -367,6 +388,23 @@ MODULES = {
             "bytes": "Total index bytes to transfer for all missing groups",
         },
     },
+    "meshtree": {
+        "source": "native/modules/meshtree/hierarchy.blood",
+        "manifest": ["clusterlod", "meshtree"],
+        "description": "Cook Quarry and gather one three-tier imported mesh cut in model space.",
+        "inputs": {
+            "distance": number(4, 4, 10000, "Eye distance in bounding sphere radii"),
+            "height": number(1080, 1, 16384, "Viewport height in pixels", "integer"),
+            "tolerance_px": number(1, .001, 16384, "Refine above this screen error"),
+            "budget": number(1400, 850, 1400, "Maximum triangles including fallback", "integer"),
+            "received": number(20, 0, 20, "Load non-root pages through this ID", "integer"),
+            "missing": number(0, 0, 20, "Withhold one non-root page, 0 disables", "integer"),
+            "damaged": number(0, 0, 20, "Corrupt one delivered page, 0 disables", "integer"),
+        },
+        "outputs": {"roots": "Selected coarse roots", "branches": "Selected intermediate nodes",
+                    "leaves": "Selected source clusters", "triangles": "Emitted triangle count",
+                    "resident_bytes": "Decoded CPU index bytes", "digest": "FNV-1a of ordered index bytes"},
+    },
     "clusterlod": {
         "source": "native/modules/clusterlod/cut.blood",
         "description": "Probe one centred 16 m Atlas patch and its four visible 8 m children at 16:9.",
@@ -398,6 +436,18 @@ MODULES = {
         },
         "outputs": {"page_id": "Flat feedback ID", "x": "Tile column", "y": "Tile row",
                     "pages": "Total page count", "last_mip": "Root level", "bytes": "Padded RGBA8 bytes"},
+    },
+    "landscape": {
+        "source": "native/modules/landscape/corridor.blood",
+        "description": "Sample a seeded river cross section, its neighbouring road and the enclosing district.",
+        "inputs": {
+            "seed": number(731, 0, 2**53-1, "Exact integer world seed", "integer"),
+            "sector": number(0, -10**9, 10**9, "Signed 32 m sector", "integer"),
+            "m": number(0, 0, 32, "Distance in metres from the start of this sector"),
+        },
+        "outputs": {"river_x_m": "Centre of river in metres", "half_width_m": "Half of river width in metres",
+                    "road_x_m": "Road centre in metres", "ridge_height_m": "Ridge height in metres",
+                    "district": "0 meadow, 1 hamlet, 2 bridge, 3 grove"},
     },
     "partition": {
         "source": "native/modules/partition/cells.blood",
@@ -519,7 +569,12 @@ def stage(folder, name):
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):
             shutil.copyfile(blood.SRC / "modules" / src, folder / Path(src).name)
-    if name == "clusterlod":
+    if name == "meshtree":
+        import mesh_hierarchy
+        mesh = blood.model_bytes(blood.SRC / "samples/quarry/quarry.obj")
+        (folder / "imported.blood").write_bytes(mesh_hierarchy.cook(mesh))
+        shutil.copyfile(blood.SRC / "modules/clusterlod/cut.blood", folder / "cut.blood")
+    if name in ("clusterlod", "meshtree"):
         shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")
     if name == "clusterpages":
         shutil.copyfile(blood.SRC / "modules/clusterpages/indices.blood", folder / "indices.blood")

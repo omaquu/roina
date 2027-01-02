@@ -54,11 +54,11 @@ class HeadlessModules(unittest.TestCase):
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
-                             ("routes", "routes"), ("hiz", "pyramid"),
+                             ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
-                             ("symplect", "rigid"), ("strands", "strands"),
+                             ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
-                             ("clusterlod", "cut"),
+                             ("meshtree", "hierarchy"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
@@ -74,7 +74,9 @@ class HeadlessModules(unittest.TestCase):
                     files.add("world_grid.blood")
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
-                if name == "clusterlod":
+                if name == "meshtree":
+                    files.update({"imported.blood", "cut.blood"})
+                if name in ("clusterlod", "meshtree"):
                     files.add("frame.blood")
                     self.assertEqual((dest / "frame.blood").read_bytes(),
                                      (blood.SRC / "engine/frame.blood").read_bytes())
@@ -96,6 +98,23 @@ class HeadlessModules(unittest.TestCase):
             self.assertTrue((blood.ROOT / spec["source"]).is_file())
             defaults = [entry["default"] for entry in spec["inputs"].values()]
             self.assertEqual(defaults, modules.arguments(name, {}))
+
+    def test_landscape_seams_and_districts(self):
+        town = self.invoke("landscape", sector=0, m=32)
+        bridge = self.invoke("landscape", sector=1, m=0)
+        self.assertEqual(town.pop("district"), 1)
+        self.assertEqual(bridge.pop("district"), 2)
+        self.assertEqual(town, bridge)
+        other = self.invoke("landscape", seed=1, sector=-1, m=13.75)
+        self.assertGreater(other["road_x_m"], other["river_x_m"] + other["half_width_m"])
+        for bounds in ({"seed": 2**53}, {"sector": -1000000001}, {"m": 32.1}, {"m": -1}):
+            with self.assertRaises(ValueError):
+                modules.arguments("landscape", bounds)
+
+    def test_meshtree_sibling_fallback(self):
+        result = self.invoke("meshtree", damaged=5)
+        self.assertEqual((result["roots"], result["branches"], result["leaves"]), (0, 1, 12))
+        self.assertEqual(result["triangles"], 1336)
 
     def test_no_game_or_host_sources(self):
         for name, source in [("sand", "sand"), ("ocean", "sampler"), ("audio", "mixer"),
@@ -243,6 +262,20 @@ class HeadlessModules(unittest.TestCase):
         local = self.invoke("spatial")
         self.assertEqual((local["hits"], local["tested"], local["nearest_id"]), (13, 64, 2079))
         self.assertEqual(self.invoke("spatial", radius=256)["hits"], 4096)
+
+    def test_finite_physics_queries(self):
+        hit = self.invoke("queries")
+        self.assertEqual((hit["id"], hit["distance"], hit["x"], hit["px"], hit["nx"]),
+                         (10, 2.75, -1.25, -1, -1))
+        box = self.invoke("queries", mask=2, radius_mm=0)
+        self.assertEqual((box["id"], box["distance"], box["fraction"]), (20, 6, 0.6))
+        plane = self.invoke("queries", mask=4, x1=-4, y1=-3)
+        self.assertEqual((plane["id"], plane["y"], plane["py"], plane["ny"]), (30, 0.25, 0, 1))
+        miss = self.invoke("queries", mask=2, y0=2.2, y1=2.2, z0=1.2, z1=1.2)
+        self.assertEqual(miss["id"], -1)
+        for kwargs in ({"mask": 8}, {"radius_mm": -1}, {"mask": 0.5}, {"x1": math.inf}):
+            with self.assertRaises(ValueError):
+                modules.arguments("queries", kwargs)
 
     def test_sphere_and_strand_calls(self):
         start = self.invoke("symplect", steps=0)

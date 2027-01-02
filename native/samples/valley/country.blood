@@ -1,0 +1,207 @@
+namespace roina
+
+// Each strip owns its interior details. Endpoints are sampled at the
+// identical cross section as the next strip and never depend on draw order.
+priv fn bank(seed:u64,key:i64,m:f64,sign:f64) -> [[f64;3];10] {
+    let p = cross_section(seed,key,m)
+    let e = p[0]+p[1]*sign
+    let r = if sign>0.0 { p[2] } else { e-6.0 }
+    let h = p[3]
+    [
+        [e,0.0,-m],[e+0.75*sign,0.38,-m],[e+1.5*sign,0.82,-m],
+        [r-sign,0.82,-m],[r+sign,0.82,-m],[e+13.0*sign,0.82,-m],
+        [e+18.0*sign,1.8,-m],[e+27.0*sign,3.8+h*0.09,-m],
+        [e+42.0*sign,h*0.65,-m],[e+66.0*sign,h,-m]
+    ]
+}
+
+priv fn arch(mut v:Vec<f32>,x:f64,w:f64) {
+    // A single open span with contrasting sandstone voussoirs.
+    for j in 0i32..20 {
+        let a = j.to_f64()*0.10-1.0
+        let b = (j+1).to_f64()*0.10-1.0
+        let u = x+w*a
+        let t = x+w*b
+        let h = 0.60+4.0*std.f64.sqrt(std.f64.max(0.0,1.0-a*a))
+        let k = 0.60+4.0*std.f64.sqrt(std.f64.max(0.0,1.0-b*b))
+        for sign in [-1.0f64,1.0] {
+            let z = -16.0+1.6*sign
+            quad(mut v,[u,h,z],[t,k,z],[t,k+0.43,z],[u,h+0.43,z],
+                if j%2==0 { 0xf8c386 } else { 0xd69563 })
+            quad(mut v,[u,h+0.43,z],[t,k+0.43,z],[t,5.25,z],[u,5.25,z],0x985e50)
+        }
+        quad(mut v,[u,h,-17.6],[u,h,-14.4],[t,k,-14.4],[t,k,-17.6],0x422239)
+    }
+    block(mut v,x,5.25,-16.0,w+1.0,0.24,1.84,0xebad67)
+    for sign in [-1.0f64,1.0] {
+        let edge = x+(w+1.0)*sign
+        block(mut v,x+(w+0.94)*sign,0.0,-16.0,1.04,5.25,1.64,0xa8684c)
+        for rim in [-1.0f64,1.0] {
+            let z = -16.0+1.61*rim
+            quad(mut v,[edge,5.5,z],[edge+sign*11.0,0.8,z],[edge+sign*11.0,0.72,z],[edge,0.72,z],0xb16949)
+            block(mut v,edge,5.49,z,0.24,1.08,0.24,0x6a3640)
+            block(mut v,edge,6.57,z,0.32,0.47,0.32,0xffc963)
+        }
+        quad(mut v,[edge,5.49,-17.61],[edge,5.49,-14.39],[edge+11.0*sign,0.8,-14.39],[edge+11.0*sign,0.8,-17.61],0xefad66)
+        let z = -16.0+sign*1.63
+        block(mut v,x,5.49,z,w+1.0,0.52,0.15,0x904e3a)
+        block(mut v,x,6.01,z,w+1.0,0.12,0.21,0xfcbb72)
+    }
+}
+
+// A small opaque patch in the flat floodplain supplies contact and the
+// long westward shadow. Keep its extremities well clear of the water.
+priv fn shade_patch(mut v:Vec<f32>,x:f64,z:f64,r:f64,length:f64) {
+    for k in 0u64..6 {
+        let a = CIRCLE[k]
+        let b = CIRCLE[(k+1)%6]
+        let dx = x-0.64*length
+        let dz = z+0.22*length
+        tri(mut v,[x,0.844,z],[dx+a[0]*length,0.844,dz+a[1]*r-a[0]*0.4*length],
+            [dx+b[0]*length,0.844,dz+b[1]*r-b[0]*0.4*length],0x526047,0)
+    }
+}
+
+// Irregular clusters of river lilies and flowering grasses on either side.
+priv fn margin(mut v:Vec<f32>,key:i64,i:u64,x:f64,m:f64,side:f64) {
+    let count = if side>0.0 { 1800u64 } else { 2100u64 }
+    let ch = count+i*12
+    if landscape.sample(WORLD_SEED,key,ch)>0.42 {
+        for j in 0u64..3 {
+            let tx = x-side*(0.62+0.67*landscape.sample(WORLD_SEED,key,ch+1+j))
+            let tz = 0.19-m+0.47*j.to_f64()
+            let r = 0.13+0.125*landscape.sample(WORLD_SEED,key,ch+6+j)
+            for k in 0u64..5 {
+                let a = CIRCLE[k]
+                let b = CIRCLE[k+1]
+                tri(mut v,[tx,0.018,tz],[tx+r*a[0],0.019,tz+r*a[1]],[tx+r*b[0],0.019,tz+r*b[1]],0x93af45,0)
+            }
+            if j==1 { tier(mut v,tx,0.02,tz,0.049,0.103,0.087,0xffcbcc) }
+        }
+    }
+    for j in 0u64..4 {
+        let px = x+side*(1.71+0.29*landscape.sample(WORLD_SEED,key,1104+i*4+j))
+        let z = -m+0.37*j.to_f64()
+        let h = 0.14+0.49*landscape.sample(WORLD_SEED,key,1040+i*4+j)
+        for k in -2i32..3 {
+            let top = px+k.to_f64()*0.16
+            let y = 0.88+h/(1.0+0.17*k.to_f64()*k.to_f64())
+            tri(mut v,[px-0.086,0.8,z],[px+0.07,0.8,z-0.10],[top,y,z],if k<=0 {0x30714a} else {0x86a33b},0)
+        }
+        if j==0 {
+            tri(mut v,[px,0.82,z],[px+0.036,0.82,z],[px+0.01,h+1.06,z],0x543b24,0)
+            let y = h+1.07
+            let c = if i%2==0 {0xe53226u32} else {0xff8310}
+            quad(mut v,[px-0.09,y,z],[px,y-0.11,z],[px+0.09,y,z],[px,y+0.13,z],c)
+        }
+    }
+}
+
+priv fn timber(mut v:Vec<f32>,key:i64,side:f64,kind:i32) {
+    let at = if side>0.0 { 100u64 } else { 400u64 }
+    for i in 0u64..26 {
+        let j = at+i*4
+        let m = 0.5+31.0*landscape.sample(WORLD_SEED,key,j)
+        let p = cross_section(WORLD_SEED,key,m)
+        let k = 18.0+9.0*landscape.sample(WORLD_SEED,key,j+1)
+        let x = p[0]+(p[1]+k)*side
+        let h = 2.8+6.5*landscape.sample(WORLD_SEED,key,j+2)
+        let y = 0.93+(k-18.0)*0.34
+        let shade = if i%2==0 { 0x22716a } else { 0x175654 }
+        pine(mut v,x,y,-m,h,shade)
+    }
+    if kind==2 {
+        // Keep the approaches to the arch clear.
+        for i in 0..3 {
+            let m = 2.0+2.6*i.to_f64()
+            let p = cross_section(WORLD_SEED,key,m)
+            poplar(mut v,p[0]+(p[1]+7.0)*side,-m,5.25-0.44*i.to_f64(),0xec7d26)
+        }
+        return
+    }
+    if kind==1 && side<0.0 {
+        for j in 0i32..4 {
+            let m = j.to_f64()*7.8+4.9
+            let p = cross_section(WORLD_SEED,key,m)
+            let x = p[0]-p[1]-5.5-2.0*landscape.sample(WORLD_SEED,key,500+j.to_u64())
+            shade_patch(mut v,x,-m,2.4,2.85)
+            shade_patch(mut v,x+3.1,-m-1.5,0.79,1.58)
+            cottage(mut v,x,-m,if j%2==0 { 0xffd697 } else { 0xff9d65 },
+                if j%2==0 { 0xcb462c } else { 0x6e2b45 },j==2)
+            poplar(mut v,x+3.1,-m-1.5,4.0+j.to_f64()*0.39,0xf19527)
+        }
+        return
+    }
+    for i in 0u64..9 {
+        let m = 1.4+3.4*i.to_f64()
+        let p = cross_section(WORLD_SEED,key,m)
+        let h = 2.8+5.9*landscape.sample(WORLD_SEED,key,at+i+162)
+        let x = p[0]+(p[1]+8.3+3.2*landscape.sample(WORLD_SEED,key,at+i+191))*side
+        if kind!=0 || i%3!=2 { shade_patch(mut v,x,-m,0.21*h,0.36*h) }
+        if kind==3 || i%3==0 {
+            pine(mut v,x,0.78,-m,h,0x33816c)
+        } else if kind==1 || i%3==1 {
+            poplar(mut v,x,-m,h,if i%3==1 { 0xe15222 } else { 0xffaa21 })
+        }
+    }
+}
+
+pub fn country(key:i64) -> Vec<f32> {
+    let v = Vec.with_capacity<f32>(130000)
+    let kind = landscape.district(WORLD_SEED,key)
+    for side in [-1.0f64,1.0] {
+        let crop = if kind==3 { 0x63893a } else if side<0.0 { 0xc3ac47 } else { 0xcc8d21 }
+        let terrain:[u32;9] = [0x6f5051,0xd99450,0x82ad51,if side>0.0 { 0xd3965d } else { 0x9dab37 },
+            crop,0x92a440,0x5c9542,0x356e57,0x2a5456]
+        let prev = bank(WORLD_SEED,key,0.0,side)
+        for i in 1u64..17 {
+            let m = i.to_f64()*2.0
+            let row = bank(WORLD_SEED,key,m,side)
+            for k in 0u64..9 {
+                quad(mut v,prev[k],prev[k+1],row[k+1],row[k],terrain[k])
+            }
+            // Worn stones and reeds mark the shallows.
+            let x = row[0][0]
+            let f = landscape.sample(WORLD_SEED,key,910+i)
+            tier(mut v,x+side*0.14,0.0,-m+0.54,0.26+f*0.32,0.11,0.22+f*0.38,0x97706a)
+            margin(mut v,key,i,x,m,side)
+            if side>0.0 && kind!=2 {
+                let a = prev[3][0]-0.2
+                let b = row[3][0]-0.2
+                shade_patch(mut v,b,-m,0.107,0.5)
+                block(mut v,b,0.81,-m,0.056,0.83,0.062,0x7d4237)
+                quad(mut v,[a,1.38,2.0-m],[b,1.38,-m],[b,1.49,-m],[a,1.49,2.0-m],0xb37748)
+            }
+            prev = row
+        }
+        timber(mut v,key,side,kind)
+    }
+    if kind==2 {
+        let p = cross_section(WORLD_SEED,key,16.0)
+        arch(mut v,p[0],p[1]+0.3)
+    }
+    move v
+}
+
+test "all four districts fit in a bounded slot" {
+    for k in 0i64..4 {
+        let v = country(k)
+        assert v.len()>0 && v.len()%30==0 && v.len()<=180000
+        for word in v { assert std.f32.is_finite(word) }
+    }
+}
+
+test "each crossing replaces one slot and both banks join at all ten vertices" {
+    for k in -10i64..10 {
+        let mask = 0i32
+        for i in -1i64..5 { mask |= 1i32 << slot(k+i).to_i32() }
+        assert mask==63 && slot(k-1)==slot(k+5)
+        for side in [-1.0f64,1.0] {
+            let a = bank(WORLD_SEED,k,32.0,side)
+            let b = bank(WORLD_SEED,k+1,0.0,side)
+            for i in 0u64..10 {
+                assert a[i][0]==b[i][0] && a[i][1]==b[i][1] && a[i][2]+32.0==b[i][2]
+            }
+        }
+    }
+}

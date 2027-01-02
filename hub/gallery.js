@@ -8,8 +8,8 @@ const labels = {
     empty: "Näillä hakuehdoilla ei löytynyt pelejä.", results: "Pelejä haun jälkeen",
     previous: "Edellinen nosto", next: "Seuraava nosto", feature: "Esittelyssä",
     controls: "Ohjaus", compare: "Ohjaus ja vertailut", variants: "Vertailuversiot", modules: "Moduulit",
-    common: "P tauottaa ja R aloittaa alusta.", top: "Takaisin ylös",
-    about: "Kaikki testipelit on kirjoitettu Bloodilla. Pelaamiseen tarvitset näppäimistön tai peliohjaimen.",
+    common: "P tauottaa ja R aloittaa alusta. Puhelimessa samat painikkeet löytyvät pelin alta.", top: "Takaisin ylös",
+    about: "Kaikki testipelit on kirjoitettu Bloodilla. Pelaa kosketusnäytöllä, näppäimistöllä tai peliohjaimella.",
     all: "Kaikki", physics: "Fysiikka", world: "Maailmat", npc: "Hahmot",
     graphics: "Grafiikka", audio: "Ääni",
   },
@@ -20,8 +20,8 @@ const labels = {
     empty: "No games match this search.", results: "Matching games",
     previous: "Previous feature", next: "Next feature", feature: "Featured",
     controls: "Controls", compare: "Controls and comparisons", variants: "Comparisons", modules: "Modules",
-    common: "P pauses and R restarts.", top: "Back to top",
-    about: "All demos are written in Blood. Use a keyboard or a gamepad to play.",
+    common: "P pauses and R restarts. On touchscreens use the buttons below the game.", top: "Back to top",
+    about: "All demos are written in Blood. Play with touch, keyboard or gamepad.",
     all: "All", physics: "Physics", world: "Worlds", npc: "Characters",
     graphics: "Graphics", audio: "Audio",
   },
@@ -30,7 +30,7 @@ const labels = {
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const games = catalog.filter((game) => !game.parent);
-const featured = ["arcana", "sund", "patrol", "probe"]
+const featured = ["valley", "arcana", "sund", "patrol", "probe"]
   .map((id) => games.find((game) => game.id === id)).filter(Boolean);
 if (!featured.length && games.length) featured.push(games[0]);
 const categories = ["all", "physics", "world", "npc", "graphics", "audio"]
@@ -92,7 +92,8 @@ function card(game, versions, showOptions) {
   item.querySelector("p").textContent = game[lang];
   item.querySelector("summary span").textContent = labels[lang][versions.length ? "compare" : "controls"];
   const commands = item.querySelector(".commands");
-  commands.append(element("p", (lang === "fi" ? game.controlsFi : game.controlsEn) + " " + labels[lang].common));
+  const controls = lang === "fi" ? "controlsFi" : "controlsEn";
+  commands.append(element("p", game[controls] + " " + labels[lang].common));
   commands.append(element("h4", labels[lang].modules), element("p", game.modules.join(", ")));
   if (versions.length) {
     commands.append(element("h4", labels[lang].variants));
@@ -100,6 +101,10 @@ function card(game, versions, showOptions) {
       const a = element("a", variant.title + " ↗");
       a.href = "games/" + variant.id + ".html";
       commands.append(a, element("p", variant[lang]));
+      if (variant[controls] !== game[controls]) commands.append(element("p", variant[controls]));
+      if (variant.modules.join() !== game.modules.join()) {
+        commands.append(element("p", labels[lang].modules + " · " + variant.modules.join(", ")));
+      }
     }
   }
   item.querySelector("details").open = showOptions;

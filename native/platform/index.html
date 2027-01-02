@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{{TITLE}} · Roina</title>
     <style>
       html, body { margin: 0; background: #071c2a; color: #fff3d9; font: 16px/1.5 system-ui, sans-serif }
@@ -23,6 +23,53 @@
       #restart:focus-visible { outline: 3px solid white; outline-offset: 4px }
       details { max-width: min(90vw, 62ch); margin: 24px auto; font-size: 13px; white-space: pre-wrap }
       summary { color: #83e9d8; cursor: pointer; text-align: center }
+      /* Reserve a strip for the gamepad so it never covers a game HUD. */
+      body[data-touch][data-state="running"] {
+        display: flex; flex-direction: column; box-sizing: border-box; container-type: inline-size;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        background: #10111a; overscroll-behavior: none;
+      }
+      body[data-touch] canvas { min-height: 0; flex: 1 1 0; touch-action: none }
+      body:not([data-state="running"]) #touch { display: none }
+      #touch {
+        --gap: clamp(5px, 1cqw, 11px);
+        display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+        gap: 10px; padding: 9px max(10px, 2cqw); flex: none;
+        background: linear-gradient(175deg, #1d2030, #10111a);
+        border-top: 1px solid #404452; user-select: none; -webkit-user-select: none;
+        -webkit-touch-callout: none; touch-action: none;
+      }
+      #touch div { display: flex; gap: var(--gap); align-items: center }
+      #touch .drive { justify-content: flex-end }
+      #touch button {
+        display: flex; flex: none; align-items: center; justify-content: center; gap: 3px;
+        min-width: 44px; height: clamp(44px, 7vmin, 52px); padding: 0;
+        color: #e6edf7; background: #292d3e; border: 1px solid #464d61; border-radius: 14px;
+        box-shadow: inset 0 -3px 0 #0003; font: 700 11px/1 system-ui,sans-serif;
+        touch-action: none; -webkit-tap-highlight-color: transparent;
+      }
+      #touch button:focus-visible { outline: 2px solid #fff }
+      #touch svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+      #touch .steer button, #touch .drive button {
+        width: clamp(48px, 10.5cqw, 84px); height: clamp(50px, 9vmin, 62px);
+        font-size: 13px; color: #fff; background: #363d50; border-color: #565f77;
+      }
+      #touch .drive [data-code="KeyW"] { background: #ff865f; color: #281714; border-color: #ffab83 }
+      #touch .tools button { flex-direction: column; font-size: 10px }
+      #touch .tools svg { height: 17px }
+      #touch #quality { color: #87ebd4; font-size: 11px }
+      #touch button.down, #touch button:active, #touch .drive button.down {
+        background: #b7faea; border-color: white; color: #10251c; box-shadow: none; transform: translateY(2px)
+      }
+      @container (max-width: 529px) {
+        #touch { grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px max(10px, 4cqw) 14px }
+        #touch .tools { grid-row: 1; grid-column: 1 / -1; justify-self: center; gap: 9px }
+        #touch .drive button, #touch .steer button { width: clamp(44px, 20cqw, 88px); height: clamp(50px, 8dvh, 68px) }
+      }
+      @supports not (container-type: inline-size) {
+        #touch { display: flex; flex-wrap: wrap; justify-content: space-around }
+        #touch .tools { order: -1; flex-basis: 100%; justify-content: center }
+      }
     </style>
   </head>
   <body data-state="loading">
@@ -30,6 +77,23 @@
       This game requires WebGL 2 and WebAssembly.
     </canvas>
     <p id="controls">Use WASD or the arrow keys to move. C changes view. P or Space pauses. R restarts. Escape exits.</p>
+    <nav id="touch" aria-label="Touch controls" hidden>
+      <div class="steer">
+        <button data-code="KeyA" data-action="2" aria-label="Left (A)"><svg viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>A</button>
+        <button data-code="KeyD" data-action="3" aria-label="Right (D)">D<svg viewBox="0 0 24 24"><path d="M10 5l7 7-7 7"/></svg></button>
+      </div>
+      <div class="tools">
+        <button data-code="KeyC" data-action="6" aria-label="View (C)"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="15" rx="3"/><circle cx="12" cy="13" r="4"/><path d="M7 6l2-3h6l2 3"/></svg>C</button>
+        <button data-code="KeyP" data-action="4" aria-label="Pause or resume (P)"><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg>P</button>
+        <button id="quality" aria-label="High resolution" aria-pressed="false">ECO</button>
+        <button data-code="KeyR" data-action="5" aria-label="Reset (R)"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>R</button>
+        <button data-code="Escape" data-action="7" aria-label="Exit (Escape)"><svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>ESC</button>
+      </div>
+      <div class="drive">
+        <button data-code="KeyS" data-action="1" aria-label="Back (S)"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg>S</button>
+        <button data-code="KeyW" data-action="0" aria-label="Forward (W)"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg>W</button>
+      </div>
+    </nav>
     <main>
       <h1 id="heading">{{TITLE}}</h1>
       <p id="status">Loading Roina…</p>
@@ -56,6 +120,10 @@
       const qa = options.has("qa");
       const profiling = options.has("profile") || options.has("benchmark");
       const replay = options.has("replay") || options.has("benchmark");
+      const touch = options.get("touch");
+      const useTouch = !replay && (touch === "1" || (touch !== "0" && navigator.maxTouchPoints > 0));
+      document.getElementById("touch").hidden = !useTouch;
+      document.body.toggleAttribute("data-touch", useTouch);
       document.getElementById("normal").hidden = !(profiling || replay);
       const save = document.getElementById("save");
       // Blood emits complete JSON records and computes all statistics. Keep
