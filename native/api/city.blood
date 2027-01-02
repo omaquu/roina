@@ -1,0 +1,20 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=4 || output.len()!=6 { return 0 }
+    for x in args { if !(x==std.f64.floor(x)) { return 0 } }
+    if !(args[0]>=0.0 && args[0]<=9007199254740991.0 && std.f64.abs(args[1])<=1000000000.0 &&
+         std.f64.abs(args[2])<=1000000000.0 && args[3]>=0.0 && args[3]<4.0) { return 0 }
+    let seed = args[0].to_u64()
+    let k = world.Key {x:args[1].to_i64(),z:args[2].to_i64()}
+    let p = city.lot(seed,k,args[3].to_u64()) ?? city.Lot {kind:0,floors:0,tint:0,radius:0.0}
+    if p.radius<=0.0 { return 0 }
+    output[0] = city.roads(seed,k).to_f64()
+    output[1] = city.district(seed,k).to_f64()
+    output[2] = p.kind.to_f64()
+    output[3] = p.floors.to_f64()
+    output[4] = p.tint.to_f64()
+    output[5] = p.radius
+    6
+}

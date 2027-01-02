@@ -153,6 +153,10 @@ def model_options(config):
         if "walkmesh" not in selected or not isinstance(level, str) or not re.fullmatch(
                 r"[a-zA-Z0-9_-]+\.obj", level, re.ASCII | re.I):
             raise ValueError("walk_model needs walkmesh and an OBJ filename in the game folder")
+    if "citysave" in selected and ("city" not in selected or "world_seed" not in config):
+        raise ValueError("citysave needs city and world_seed")
+    if "city" in selected and "world" not in selected:
+        raise ValueError("city needs world")
     if "partition" in selected and "world" not in selected:
         raise ValueError("partition needs world")
     if "population" in selected and not {"spatial", "world"} <= selected:
@@ -244,6 +248,41 @@ def substitute(source, hooks):
             raise SystemExit(f"Expected exactly one device hook for {marker}")
         source = source.replace(marker, value)
     return source
+
+
+def city_storage_stage(folder, native):
+    # The desktop program root grants file access. Browser exports only
+    # receive the narrow storage device. The replay skips both entirely.
+    if native:
+        shutil.copyfile(HOST / "city.h", folder / "city.h")
+        with (folder / "host.c").open("a", encoding="utf-8") as host:
+            host.write('\n#include "city.h"\n')
+        entry = folder / "desktop.blood"
+        io = "if flags<2 { city_sync(mut game.scene.save) }"
+        entry.write_text(substitute(entry.read_text(encoding="utf-8"), [
+            ("provide { Host }", "provide { Host, CityStore, std.sys.Host }"),
+            ("let last = Host.now()", io + "\n        let last = Host.now()"),
+            ("if result != 0 || capture", io + "\n            if result != 0 || capture"),
+        ]), encoding="utf-8")
+        sync = folder / "citysync.blood"
+        sync.write_text(substitute(sync.read_text(encoding="utf-8"), [
+            ("needs { CityStore }", "needs { CityStore, std.sys.Fs }")
+        ]), encoding="utf-8")
+    runtime = folder / "runtime.blood"
+    # Reset returns the driver home, preserving edits even if storage failed.
+    reset = ("let saved = std.mem.replace(mut app.scene.save,CitySave {})\n"
+             "        app.scene = Scene {save:move saved}")
+    hooks = [("app.scene = Scene {}", reset)]
+    if not native:
+        io = "if app.profile.replay==0 { provide { CityStore } { city_sync(mut app.scene.save) } }"
+        call = "draw_frame(mut app,dt,snapshot)"
+        hooks.append(("{ " + call + " }", f"""{{
+        {io}
+        let result = {call}
+        {io}
+        result
+    }}"""))
+    runtime.write_text(substitute(runtime.read_text(encoding="utf-8"), hooks), encoding="utf-8")
 
 
 def network_stage(folder, native, squad):
@@ -338,6 +377,11 @@ def stage(folder, name, target):
     except ValueError as exc:
         raise SystemExit(f"{name}: {exc}") from exc
     native = target == "native"
+    if "citysave" in config["modules"]:
+        files.append(SRC / "modules/citysave/device" / ("native.blood" if native else "html.blood"))
+        key = f"roina-city-v1-{name}-{config['world_seed']}.bin"
+        (folder / "city-file.blood").write_text(
+            'namespace roina\npriv fn city_file() -> str { "' + key + '" }\n', encoding="utf-8")
     if native:
         files += [HOST / "host.c", HOST / "desktop.blood"]
         vendor = SRC / "vendor"
@@ -373,6 +417,8 @@ def stage(folder, name, target):
             ("void roina_close(void) {", "static void tree_close(void);\nvoid roina_close(void) {\n    tree_close();"),
         ])
         host.write_text(source + '\n#include "tree.h"\n', encoding="utf-8")
+    if "citysave" in config["modules"]:
+        city_storage_stage(folder, native)
     if native and model and supports_webgpu(config):
         shutil.copyfile(HOST / "mesh-compute.h", folder / "mesh-compute.h")
         host = folder / "host.c"
@@ -515,6 +561,9 @@ def build(name, target, test, pack=None):
             page = (HOST / "index.html").read_text(encoding="utf-8")
             if {"netplay", "squad"}.intersection(config["modules"]):
                 page = network_html(page, "squad" in config["modules"])
+            if "citysave" in config["modules"]:
+                init = "host = createHost(freshCanvas(), receive, freshCanvas);"
+                page = substitute(page, [(init, init + "\n" + (HOST / "city.js").read_text(encoding="utf-8"))])
             for key, path in notices.items():
                 notice = html.escape(path.read_text(encoding="utf-8"))
                 marker = "{{NOTICE}}</details>"

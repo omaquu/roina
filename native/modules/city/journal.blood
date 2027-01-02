@@ -1,0 +1,129 @@
+namespace city
+
+// Persistent edits have exact signed keys, independent of the mesh slots.
+// A full journal refuses insertions but always allows removal.
+@repr(C)
+pub struct Marks {
+    priv keys:[world.Key;64] = [world.Key {x:0,z:0};64]
+    priv used:u64 = 0
+}
+
+pub fn empty() -> Marks { Marks {} }
+
+pub fn count(m:Marks) -> u64 { m.used }
+
+priv fn find(m:Marks,k:world.Key) -> u64 {
+    for i in 0u64..m.used {
+        if m.keys[i].x==k.x && m.keys[i].z==k.z { return i }
+    }
+    m.used
+}
+
+pub fn lit(m:Marks,k:world.Key) -> bool { find(m,k)<m.used }
+
+pub fn toggle(mut m:Marks,k:world.Key) -> bool {
+    if !inside(k) { return false }
+    let i = find(m,k)
+    if i<m.used {
+        m.used -= 1
+        m.keys[i] = m.keys[m.used]
+        return true
+    }
+    if m.used>=64 { return false }
+    m.keys[i] = k
+    m.used += 1
+    true
+}
+
+pub const BYTES:u64 = 536
+
+priv fn checksum(bytes:[u8]) -> u32 {
+    let v = 2166136261u32
+    for b in bytes { v = (v ^ b.to_u32()).wrapping_mul(16777619) }
+    v
+}
+
+pub fn encode(m:Marks,seed:u64) -> Vec<u8> {
+    let b = Vec.with_capacity<u8>(BYTES)
+    b.push_bytes(b"RCIT")
+    b.push_u32_le(1)
+    b.push_u64_le(seed)
+    b.push_u32_le(m.used.to_u32())
+    for i in 0u64..64 {
+        if i<m.used {
+            b.push_u32_le((m.keys[i].x+LIMIT).to_u32())
+            b.push_u32_le((m.keys[i].z+LIMIT).to_u32())
+        } else { b.push_u64_le(0) }
+    }
+    let check = checksum(b)
+    b.push_u32_le(check)
+    move b
+}
+
+// Validate a temporary journal in full before updating the live world.
+pub fn decode(mut m:Marks,seed:u64,b:[u8]) -> bool {
+    if b.len()!=BYTES || std.bytes.load_u32_le(b,0)!=0x54494352 ||
+       std.bytes.load_u32_le(b,4)!=1 || std.bytes.load_u64_le(b,8)!=seed ||
+       std.bytes.load_u32_le(b,532)!=checksum(b[..532]) { return false }
+    let n = std.bytes.load_u32_le(b,16).to_u64()
+    if n>64 { return false }
+    let incoming = Marks {}
+    for i in 0u64..n {
+        let k = world.Key {
+            x:std.bytes.load_u32_le(b,20+8*i).to_i64()-LIMIT
+            z:std.bytes.load_u32_le(b,24+8*i).to_i64()-LIMIT
+        }
+        if lit(incoming,k) || !toggle(mut incoming,k) { return false }
+    }
+    for i in 20+8*n..532 { if b[i]!=0 { return false } }
+    m = move incoming
+    true
+}
+
+test "full journal preserves edits, supports removal and reuses capacity" {
+    let m = Marks {}
+    for i in 0i64..64 { assert toggle(mut m,world.Key{x: -LIMIT+i,z:LIMIT-i}) }
+    let k = world.Key {x:0,z:0}
+    assert !toggle(mut m,k) && !toggle(mut m,world.Key{x:LIMIT+1,z:0})
+    let seed = 0xffffffffffffffffu64
+    let restored = Marks {}
+    assert decode(mut restored,seed,encode(m,seed))
+    for i in 0i64..64 { assert lit(restored,world.Key{x: -LIMIT+i,z:LIMIT-i}) }
+    let removed = world.Key{x: -LIMIT,z:LIMIT}
+    assert toggle(mut restored,removed) && !lit(restored,removed)
+    assert toggle(mut restored,k) && lit(restored,k) && count(restored)==64
+}
+
+test "each damaged byte, a different world and malformed lengths keep the previous edit" {
+    let b = encode(Marks {},951)
+    let m = Marks {}
+    let k = world.Key{x: -18,z: -3}
+    assert toggle(mut m,k)
+    assert !decode(mut m,950,b) && !decode(mut m,951,b[..535])
+    for i in 0u64..b.len() {
+        b[i] ^= 128
+        assert !decode(mut m,951,b)
+        b[i] ^= 128
+    }
+    b.push(0)
+    assert !decode(mut m,951,b) && lit(m,k)
+}
+
+test "correct checksums cannot bypass count, unique key, padding or extent checks" {
+    let m = Marks {}
+    let k = world.Key{x:0,z:0}
+    assert toggle(mut m,k)
+    for fault in 0i32..4 {
+        let b = encode(m,1)
+        if fault==0 { b[16] = 65 }
+        if fault==1 {
+            b[16] = 2
+            for i in 0u64..8 { b[28+i] = b[20+i] }
+        }
+        if fault==2 { b[500] = 1 }
+        if fault==3 { b[23] = 255 }
+        let check = checksum(b[..532])
+        for i in 0u64..4 { b[532+i] = ((check>>(8*i.to_u32()))&255).to_u8() }
+        assert !decode(mut m,1,b) && lit(m,k)
+    }
+}

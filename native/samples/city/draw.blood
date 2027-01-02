@@ -1,0 +1,119 @@
+namespace roina
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    Host.mesh(0,courier_van())==1 && Host.mesh(1,beacon())==1
+}
+
+priv fn slot(k:world.Key) -> u64 { (((k.x%5+5)%5)+5*((k.z%5+5)%5)).to_u64() }
+
+priv fn missing(s:Scene) -> Vec<world.Key> {
+    let todo:Vec<world.Key> = []
+    for z in -2i64..3 {
+        for x in -2i64..3 {
+            let k = world.Key{x:s.pos.key.x+x,z:s.pos.key.z+z}
+            if !city.inside(k) { continue }
+            let old = s.resident[slot(k)]
+            if old.x!=k.x || old.z!=k.z { todo.push(k) }
+        }
+    }
+    move todo
+}
+
+// Generate only the incoming strip. GPU slots belong to the owner, and
+// each key is published only after the corresponding upload succeeded.
+priv fn streets(mut s:Scene,mut q:Queue,mut work:Work) -> bool needs { Host,std.tasks.Tasks } {
+    let todo = missing(s)
+    if todo.len()>0 {
+        let start = clock_if(work.enabled)
+        let batch = ordered_jobs(todo,build_block)
+        work.duration = clock_if(work.enabled)-start
+        work.backend = if todo.len()>1 && std.tasks.Tasks.width()>1 { 2 } else { 1 }
+        work.jobs = todo.len().to_i32()
+        for i in 0u64..todo.len() {
+            let j = slot(todo[i])
+            work.buffered += batch[i].len().to_i32()*4
+            if Host.mesh(3+j.to_i32(),batch[i])!=1 { return false }
+            s.resident[j] = todo[i]
+        }
+    }
+    for i in 0u64..25 {
+        let k = s.resident[i]
+        if !city.inside(k) || k.x<s.pos.key.x-2 || k.x>s.pos.key.x+2 || k.z<s.pos.key.z-2 || k.z>s.pos.key.z+2 { continue }
+        let origin = world.Position {key:k,x_mm:16000,z_mm:16000}
+        let p = world.rebased_m(s.pos,origin) ?? [0.0,0.0]
+        q.add(3+i.to_i32(),transform(p[0],0.0,p[1],0.0,1.0),31.0)
+        if city.lit(s.save.lights,k) { q.add(1,transform(p[0],0.0,p[1],0.0,1.0),7.4) }
+    }
+    true
+}
+
+priv fn dashboard(width:i32,height:i32,count:i32,state:i32,hold:i32,mask:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/388,height/248))
+    let hud = Hud { dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(34000) }
+    let mint = 0x7affd8u32
+    let gold = 0xffc15fu32
+    let paper = 0xfff8dcu32
+    hud.rect(8,8,179,46,0x101931)
+    hud.rect(8,8,2,46,gold)
+    hud.label(16,14,1,"NIGHT COURIER",gold)
+    let goal = if count>=5 { "ROUTE LIT  $count" } else { "BEACONS  $count/5" }
+    hud.label(16,26,1,goal,mint)
+    for i in 0i32..5 { hud.rect(104+6*i,26,4,7,if i<count { mint } else { 0x3c4867 }) }
+    let text = if state==1 { "PAUSED" } else if state==2 { "MEMORY ONLY" }
+        else if state==3 { "CLOSED" } else if state==4 { "JOURNAL FULL" }
+        else if state==5 { "DRIVING" } else { "HOLD A + D TO TOGGLE" }
+    hud.label(16,40,1,text,if state>=2 && state<=4 { 0xff8292 } else { paper })
+    if hold>0 { hud.rect(10,52,hold*9,2,mint) }
+    // Mini junction, with the current through streets lit.
+    hud.rect(146,13,35,36,0x1d2949)
+    for i in 0i32..4 {
+        let h = if (mask & (1i32 << i))!=0 { 0x90d6fau32 } else { 0x34446a }
+        if i<2 { hud.rect(162,if i==0 { 16 } else { 35 },3,11,h) }
+        else { hud.rect(if i==2 { 149 } else { 168 },30,10,3,h) }
+    }
+    hud.rect(160,28,7,7,gold)
+    hud.vertices
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host,std.tasks.Tasks } {
+    let q = Queue {}
+    if !streets(mut s,mut q,mut work) { return false }
+    let yaw = if s.facing==city.NORTH { 0.0 } else if s.facing==city.SOUTH { 3.14159265 }
+        else if s.facing==city.WEST { -1.57079633 } else { 1.57079633 }
+    q.add(0,transform(0.0,0.0,0.0,yaw,1.0),3.7)
+    let aspect = width.to_f64()/height.to_f64()
+    let tan_y = std.f64.min(0.83/aspect,std.f64.max(0.39,std.f64.min(0.65,0.38/aspect)))
+    let camera:[f64;10] = [15.5,40.5,23.0,0.0,0.0,-0.6,tan_y,aspect,0.5,190.0]
+    if view==1 { camera = [0.0,19.5,11.0,0.0,0.0,0.0,tan_y,aspect,0.5,190.0] }
+    if view==2 { camera = [0.0,78.0,0.0,0.0,0.0,0.0,std.f64.min(0.53,0.81/aspect),aspect,0.5,190.0] }
+    let frame:[f32;48] = [0.0;48]
+    frame[19] = (s.tick%3600).to_f32()/60.0
+    frame[20] = std.f64.sin(yaw).to_f32()
+    frame[21] = -std.f64.cos(yaw).to_f32()
+    if !submit(q,camera,mut frame) { return false }
+    let n = city.count(s.save.lights).to_i32()
+    let state = if paused!=0 { 1 } else if s.save.status<0 { 2 }
+        else if s.blocked!=0 { if n>=64 { 4 } else { 3 } } else if s.travel!=0 { 5 } else { 0 }
+    let mask = city.roads(WORLD_SEED,s.pos.key)
+    let id = (((n*6+state)*19+s.hold)*16+mask)
+    if id!=s.hud_id || width!=s.width || height!=s.height {
+        if Host.mesh(2,dashboard(width,height,n,state,s.hold,mask))!=1 { return false }
+        s.hud_id = id
+        s.width = width
+        s.height = height
+    }
+    Host.draw(2,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}
+
+test "a full strip is replaced at both signed seams and teleports refill all slots" {
+    let s = Scene {}
+    for pair in [[0i64,0,25],[1,0,5],[0,0,5],[0,-1,5],[-1,-1,5],[-1,-1,0],[900000001,-864555,25]] {
+        s.pos.key = world.Key{x:pair[0],z:pair[1]}
+        let todo = missing(s)
+        assert todo.len()==pair[2].to_u64()
+        for k in todo { s.resident[slot(k)] = k }
+        assert missing(s).len()==0
+    }
+}

@@ -1,0 +1,125 @@
+namespace roina
+
+priv fn uniforms() -> str {
+    r#"#version 330 core
+layout(std140) uniform Frame {
+    mat4 vp;
+    vec4 eyeTime;
+    vec4 heading;
+};
+"#
+}
+
+pub fn vertex_shader() -> str {
+    let source = uniforms()
+    source.push(r#"
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 colorKind;
+uniform mat4 model;
+out vec3 local;
+out vec3 world;
+flat out vec3 shade;
+flat out int kind;
+flat out vec3 norm;
+void main(){
+    local = position;
+    world = (model*vec4(position,1.0)).xyz;
+    kind = int(colorKind.a+0.5);
+    shade = colorKind.rgb;
+    if(kind==4){
+        gl_Position = vec4(position.xy,-1.0,1.0);
+        return;
+    }
+    norm = normalize(mat3(model)*normal);
+    vec4 p = vp*vec4(world,1.0);
+    gl_Position = vec4(p.xy,2.0*p.z-p.w,p.w);
+}
+"#)
+    source
+}
+
+pub fn fragment_shader() -> str {
+    let source = uniforms()
+    source.push(r#"
+in vec3 local;
+in vec3 world;
+flat in vec3 shade;
+flat in int kind;
+flat in vec3 norm;
+out vec4 fragment;
+
+float hash(vec2 p){
+    vec3 a = fract(p.xyx*vec3(0.103,0.113,0.127));
+    a += dot(a,a.yzx + 31.32);
+    return fract((a.x + a.y) * a.z);
+}
+
+vec3 street(){
+    vec2 p = abs(local.xz);
+    float lane = min(p.x,p.y);
+    float t = max(p.x,p.y);
+    float ripple = hash(floor(local.xz*vec2(4.0,9.0)));
+    vec3 color = shade*(0.78+0.30*ripple);
+    float edge = smoothstep(4.0,4.3,lane);
+    color += vec3(0.13,0.21,0.30)*edge;
+    if(t>4.5){
+        if(t<6.45 && lane<3.72 && fract(lane*1.16)<0.48)
+            color = vec3(0.46,0.54,0.69);
+        if(t>6.85 && lane<0.10 && mod(t,3.8)<2.16)
+            color = vec3(0.97,0.64,0.26);
+        if(lane>3.95 && lane<4.08) color = vec3(0.40,0.55,0.66);
+    }
+    // Amber street lamps, overlapping headlight beams and tail lights.
+    vec2 lamp = p-vec2(5.19);
+    color += vec3(0.71,0.31,0.13)*exp(-dot(lamp,lamp)*0.14)*(0.71+0.47*ripple);
+    float u = dot(world.xz,heading.xy);
+    float v = dot(world.xz,vec2(heading.y,-heading.x));
+    float cone = max(0.1,0.20*u+0.19);
+    float light = exp(-1.65*pow(abs(abs(v)-0.84)/cone,2.0));
+    color += vec3(0.51,0.78,0.82)*light*(1.0-smoothstep(2.0,10.6,u))*step(1.95,u);
+    color += vec3(0.61,0.04,0.09)*exp(-pow(abs(abs(v)-0.8)*1.6,2.0)-0.65*(u+2.2)*(u+2.2));
+    return color;
+}
+
+vec3 facade(vec3 base){
+    float width = abs(norm.x)>0.5 ? local.z : local.x;
+    vec2 p = vec2(width*0.68,(local.y-0.21)/2.2);
+    vec2 f = abs(fract(p)-0.5);
+    vec2 pane = floor(p)+floor(23.0*shade.rg);
+    float k = hash(pane);
+    vec3 window = mix(vec3(0.08,0.14,0.27),vec3(0.32,0.53,0.67),k);
+    if(k>0.42) window = mix(vec3(1.0,0.54,0.26),vec3(1.0,0.89,0.57),k);
+    if(k>0.85) window = vec3(0.52,0.9,1.0);
+    float w = (1.0-smoothstep(0.26,0.33,f.x))*(1.0-smoothstep(0.23,0.29,f.y));
+    return mix(base*(0.8+0.38*p.y/8.0),window,w);
+}
+
+void main(){
+    if(kind==4){ fragment=vec4(shade,1.0);return; }
+    // Keep the courier visible through foreground towers in the angled views.
+    if(kind!=2 && world.y>1.0){
+        vec2 projected = world.xz-eyeTime.xz*((world.y-1.0)/(eyeTime.y-1.0));
+        if(length(projected)<2.85) discard;
+    }
+    vec3 n = norm;
+    vec3 sky = vec3(0.52,0.60,0.91);
+    vec3 light = sky + vec3(0.49,0.32,0.24)*max(0.0,dot(n,normalize(vec3(-0.49,0.86,0.24))));
+    light += vec3(0.04,0.29,0.32)*max(0.0,n.x);
+    vec3 color = shade*light;
+    if(kind==3) color=street();
+    if(kind==1 && abs(n.y)<0.1) color=facade(color);
+    if(kind==2) color=shade*(0.84+0.25*max(0.0,n.y));
+    if(kind==5) color=shade*1.12;
+    if(kind==6) color=shade*(1.0+0.16*sin(eyeTime.w*3.14+local.x));
+    if(kind==0 && world.y<0.5){
+        vec2 d = abs(local.xz)-vec2(5.19);
+        color += vec3(0.79,0.41,0.14)*exp(-dot(d,d)*0.19);
+    }
+    float haze = smoothstep(12.0,64.0,length(world.xz));
+    color = mix(color,vec3(0.15,0.15,0.35),haze*0.84);
+    fragment = vec4(color,1.0);
+}
+"#)
+    source
+}

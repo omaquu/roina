@@ -1,0 +1,117 @@
+namespace roina
+
+priv const HOME:world.Key = world.Key{x:0,z:0}
+priv const EMPTY_SLOT:world.Key = world.Key{x:1000000001,z:1000000001}
+
+@repr(C)
+pub struct Scene {
+    pos:world.Position = world.Position {key:HOME,x_mm:16000,z_mm:16000}
+    facing:i32 = city.NORTH
+    travel:i32 = 0
+    pending:i32 = 0
+    grace:i32 = 0
+    hold:i32 = 0
+    blocked:i32 = 0
+    tick:u32 = 0
+    save:CitySave = CitySave {}
+    resident:[world.Key;25] = [EMPTY_SLOT;25]
+    hud_id:i32 = -1
+    width:i32 = 0
+    height:i32 = 0
+}
+
+priv fn route(mut s:Scene,keys:[i32]) {
+    // At rest, allow the two contacts to land a few ticks apart. A short
+    // tap still requests exactly one block. Hold to continue straight.
+    if keys[5]!=0 && keys[6]!=0 {
+        s.grace = 0
+        s.pending = 0
+        if s.hold<18 {
+            s.hold += 1
+            if s.hold==18 && !toggle_beacon(mut s.save,s.pos.key) { s.blocked = 50 }
+        }
+        return
+    }
+    if s.hold>0 {
+        if keys[5]==0 && keys[6]==0 { s.hold = 0 }
+        return
+    }
+    let input = if keys[3]!=0 { city.NORTH } else if keys[4]!=0 { city.SOUTH }
+        else if keys[5]!=0 { city.WEST } else if keys[6]!=0 { city.EAST } else { 0 }
+    if input==0 && s.pending==0 { return }
+    if s.pending==0 && input>=4 {
+        s.pending = input
+        s.grace = 6
+    }
+    if s.grace>0 { s.grace -= 1; return }
+    let dir = if s.pending!=0 { s.pending } else { input }
+    s.pending = 0
+    if (city.roads(WORLD_SEED,s.pos.key) & dir)==0 { s.blocked = 35; return }
+    s.blocked = 0
+    s.facing = dir
+    s.travel = 64
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    s.tick = s.tick.wrapping_add(1)
+    if s.blocked>0 { s.blocked -= 1 }
+    if s.travel==0 { route(mut s,keys) }
+    if s.travel==0 { return }
+    let d = s.facing
+    let x = if d==city.WEST { -500 } else if d==city.EAST { 500 } else { 0 }
+    let z = if d==city.NORTH { -500 } else if d==city.SOUTH { 500 } else { 0 }
+    s.pos = world.translate(s.pos,x,z) ?? s.pos
+    s.travel -= 1
+}
+
+pub fn game_metric(s:Scene) -> f64 { city.count(s.save.lights).to_f64() }
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    keys[5] = 1
+    for _ in 0..4 { game_tick(mut s,keys) }
+    keys[6] = 1
+    for _ in 0..80 { game_tick(mut s,keys) }
+    if game_metric(s)!=1.0 || s.pos.key.x!=0 || !s.save.dirty { return false }
+    keys[5] = 0
+    keys[6] = 0
+    game_tick(mut s,keys)
+    for i in [3u64,4,5,6] {
+        keys[i] = 1
+        for _ in 0..560 { game_tick(mut s,keys) }
+        keys[i] = 0
+        for _ in 0..70 { game_tick(mut s,keys) }
+        if i==3 && s.pos.key.z!= -9 { return false }
+        if i==5 && s.pos.key.x!= -8 { return false }
+    }
+    s.pos.key.x==0 && s.pos.key.z==0 && city.lit(s.save.lights,s.pos.key)
+}
+
+test "releasing the controls completes a block, returning keeps the beacon" {
+    assert game_test()
+    let keys:[i32;11] = [0;11]
+    let s = Scene {}
+    keys[5] = 1
+    game_tick(mut s,keys)
+    keys[5] = 0
+    for _ in 0..70 { game_tick(mut s,keys) }
+    assert s.travel==0 && s.pos.key.x== -1 && s.pos.x_mm==16000
+}
+
+test "the courier cannot leave the road graph at a closed or outer junction" {
+    let keys:[i32;11] = [0;11]
+    let s = Scene {}
+    keys[3] = 1
+    s.pos.key.z = -city.LIMIT
+    for _ in 0..70 { game_tick(mut s,keys) }
+    assert s.pos.key.z== -city.LIMIT && s.travel==0 && s.blocked>0
+    s.pos.key.x = -1
+    for z in -50i64..50 {
+        s.pos.key.z = z
+        if (city.roads(WORLD_SEED,s.pos.key) & city.NORTH)==0 {
+            game_tick(mut s,keys)
+            assert s.pos.key.z==z && s.travel==0
+        }
+    }
+}
