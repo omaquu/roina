@@ -1,0 +1,147 @@
+namespace roina
+
+// Persist changes at most once per frame. Capture a moving player's final
+// position on the first stopped tick and long trips every five seconds.
+pub fn game_checkpoint(mut s:Scene) -> bool {
+    let c = s.camps.cells.tick
+    let dirty = s.camps.cells.saved!=s.camps.checkpoint_cells ||
+        s.field.saved!=s.camps.checkpoint_wisps || s.away!=s.camps.checkpoint_away ||
+        (s.camps.was_moving && s.moving==0) || c-s.camps.checkpoint_tick>=300
+    s.camps.was_moving = s.moving!=0
+    if dirty {
+        s.camps.checkpoint_tick = c
+        s.camps.checkpoint_cells = s.camps.cells.saved
+        s.camps.checkpoint_wisps = s.field.saved
+        s.camps.checkpoint_away = s.away
+    }
+    dirty
+}
+
+// Reset normally returns home. Only an explicit view + reset chord starts
+// over. Rebuild the local surface but retain both game journals and clocks.
+pub fn game_reset(mut s:Scene,view_held:bool) {
+    if view_held {
+        s = Scene {}
+        return
+    }
+    s.player = world.Position {key:world.Key {x:0,z:0},x_mm:16000,z_mm:16000}
+    s.away = 0
+    s.moving = 0
+    s.warp_down = 0
+    s.yaw = 2.75
+    s.hud_key = -1
+    s.terrain = Region {}
+    s.floor_mask = -1
+    s.floor_revision = 0
+    let now = s.camps.cells.tick
+    if now!=0 {
+        advance_patrols(mut s,now)
+        let _ = population.sync(mut s.field,WORLD_SEED,s.player.key,s.tick)
+    }
+}
+
+pub fn game_save_error(mut s:Scene) {
+    s.camps.memory_only = true
+    s.hud_key = -1
+}
+
+pub fn game_pack(s:Scene,mut save:worldsave.Snapshot) -> bool {
+    save.tick = s.camps.cells.tick
+    save.state = (s.away+2*s.full+4*s.camps.full).to_u64()
+    save.player = s.player
+    for i in 0u64..s.camps.cells.saved {
+        let c = s.camps.cells.journal[i]
+        if !worldsave.put_cell(mut save,worldsave.Cell {key:c.key,stamp:c.stamp,value:c.value}) { return false }
+    }
+    for i in 0u64..s.field.saved.to_u64() {
+        let k = world.Key {x:s.field.edit_x[i],z:s.field.edit_z[i]}
+        // Each acquisition identifies one procedural occupant by spawn cell
+        // and one-hot local bit. Never persist its reused grid index.
+        let e = worldsave.Entity {origin:k,id:s.field.edit_bit[i].to_u64(),pos:world.Position {key:k},value:1}
+        if !worldsave.put_entity(mut save,e) { return false }
+    }
+    save.entities==s.field.saved.to_u64() && save.cells==s.camps.cells.saved
+}
+
+// Called once on an empty scene. Validate game-specific semantics as well
+// as the generic packet before rebuilding the two ephemeral windows.
+pub fn game_restore(mut s:Scene,save:worldsave.Snapshot) -> bool {
+    if !region_valid(save.player.key) || save.state>7 || save.tick>0x7fffffffffffffff { return false }
+    if save.tick==0 {
+        return save.state==0 && save.cells==0 && save.entities==0 && save.player.key.x==0 &&
+            save.player.key.z==0 && save.player.x_mm==16000 && save.player.z_mm==16000
+    }
+    if save.cells==0 || save.cells>256 || save.entities>512 ||
+        ((save.state & 2)!=0 && save.entities!=512) || ((save.state & 4)!=0 && save.cells!=256) ||
+        (save.cells<256 && worldsave.find_cell(save,save.player.key)==save.cells) { return false }
+    for i in 0u64..save.cells {
+        let c = worldsave.cell(save,i)
+        if !region_valid(c.key) || c.value!=1 || c.stamp==0 { return false }
+    }
+    for i in 0u64..save.entities {
+        let e = worldsave.entity(save,i)
+        if e.id==0 || e.id>32768 || (e.id & (e.id-1))!=0 || e.value!=1 || e.stamp!=0 ||
+            e.pos.key.x!=e.origin.x || e.pos.key.z!=e.origin.z || e.pos.x_mm!=0 || e.pos.z_mm!=0 { return false }
+    }
+    s.player = save.player
+    s.tick = (save.tick & 0xffffffff).to_u32()
+    s.away = (save.state & 1).to_i32()
+    s.full = ((save.state>>1) & 1).to_i32()
+    s.camps.full = ((save.state>>2) & 1).to_i32()
+    for i in 0u64..save.cells {
+        let c = worldsave.cell(save,i)
+        s.camps.cells.journal[i] = partition.Edit {key:c.key,value:c.value,stamp:c.stamp}
+    }
+    s.camps.cells.saved = save.cells
+    advance_patrols(mut s,save.tick)
+    // Keep the journal on the first sync but force every slot to arrive.
+    s.field.ready = 1
+    s.field.seed = WORLD_SEED
+    s.field.cols = [std.i64.MAX;9]
+    for i in 0u64..save.entities {
+        let e = worldsave.entity(save,i)
+        s.field.edit_x[i] = e.origin.x
+        s.field.edit_z[i] = e.origin.z
+        s.field.edit_bit[i] = e.id.to_u16()
+    }
+    s.field.saved = save.entities.to_i32()
+    if !population.sync(mut s.field,WORLD_SEED,s.player.key,s.tick) { return false }
+    let _ = game_checkpoint(mut s)
+    true
+}
+
+test "Outposts resumes a far patrol and keeps the home pickup after a return" {
+    let s = Scene {}
+    let keys:[i32;11] = [0;11]
+    game_tick(mut s,keys)
+    assert game_checkpoint(mut s) && !game_checkpoint(mut s)
+    keys[5] = 1
+    keys[6] = 1
+    game_tick(mut s,keys)
+    keys[5] = 0
+    keys[6] = 0
+    for _ in 0..15 { game_tick(mut s,keys) }
+    assert game_checkpoint(mut s)
+    let save = worldsave.Snapshot {}
+    assert game_pack(s,mut save)
+    let after = Scene {}
+    assert game_restore(mut after,save) && !game_checkpoint(mut after)
+    assert after.camps.cells.tick==17 && after.camps.sentries[4].x_mm==s.camps.sentries[4].x_mm
+    assert game_metric(s)==game_metric(after) && after.player.key.z== -9007199254740995
+    keys[5] = 1
+    keys[6] = 1
+    game_tick(mut s,keys)
+    game_tick(mut after,keys)
+    assert game_metric(s)==game_metric(after) && !spatial.contains(after.field.grid,5)
+    assert after.camps.sentries[4].x_mm==12000+17*53
+    game_reset(mut after,false)
+    assert after.camps.cells.saved==2 && !spatial.contains(after.field.grid,5)
+    let stamp = save.tick
+    save.tick = std.u64.MAX-2
+    assert !game_restore(mut after,save) && after.camps.cells.tick==18
+    save.tick = stamp
+    save.actors[0].id = 3
+    assert !game_restore(mut after,save) && after.camps.cells.saved==2
+    game_reset(mut after,true)
+    assert after.camps.cells.tick==0 && after.field.saved==0
+}

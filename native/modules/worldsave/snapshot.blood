@@ -1,0 +1,189 @@
+namespace worldsave
+
+// Durable identity uses world keys and a game-assigned number, never a
+// renderer slot or a transient spatial index. Keep the spawn identity when
+// the actor changes cell. A zero origin is suitable for globally unique IDs.
+@repr(C)
+@derive(Copy)
+pub struct Cell {
+    key:world.Key = world.Key {x:0,z:0}
+    stamp:u64 = 0
+    value:u64 = 0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Entity {
+    origin:world.Key = world.Key {x:0,z:0}
+    id:u64 = 0
+    pos:world.Position = world.Position {key:world.Key {x:0,z:0}}
+    stamp:u64 = 0
+    value:u64 = 0
+}
+
+@repr(C)
+pub struct Snapshot {
+    tick:u64 = 0
+    state:u64 = 0
+    player:world.Position = world.Position {key:world.Key {x:0,z:0}}
+    cells:u64 = 0
+    entities:u64 = 0
+    edits:[Cell;256] = [Cell {};256]
+    actors:[Entity;512] = [Entity {};512]
+}
+
+pub const MAX_BYTES:u64 = 41100
+priv const EDGE:i64 = 72057594037927935
+
+priv fn equal(a:world.Key,b:world.Key) -> bool { a.x==b.x && a.z==b.z }
+priv fn legal(k:world.Key) -> bool { k.x>= -EDGE && k.x<=EDGE && k.z>= -EDGE && k.z<=EDGE }
+priv fn valid(p:world.Position) -> bool {
+    legal(p.key) && p.x_mm>=0 && p.x_mm<32000 && p.z_mm>=0 && p.z_mm<32000
+}
+
+pub fn cell(s:Snapshot,i:u64) -> Cell {
+    if i<s.cells && i<256 { s.edits[i] } else { Cell {} }
+}
+
+pub fn entity(s:Snapshot,i:u64) -> Entity {
+    if i<s.entities && i<512 { s.actors[i] } else { Entity {} }
+}
+
+// Missing records return the corresponding count. Check it before reading.
+pub fn find_cell(s:Snapshot,k:world.Key) -> u64 {
+    for i in 0u64..std.num.min(256u64,s.cells) {
+        if equal(s.edits[i].key,k) { return i }
+    }
+    s.cells
+}
+
+pub fn find_entity(s:Snapshot,k:world.Key,id:u64) -> u64 {
+    for i in 0u64..std.num.min(512u64,s.entities) {
+        if s.actors[i].id==id && equal(s.actors[i].origin,k) { return i }
+    }
+    s.entities
+}
+
+pub fn put_cell(mut s:Snapshot,c:Cell) -> bool {
+    if s.cells>256 || !legal(c.key) || c.stamp>s.tick { return false }
+    let i = find_cell(s,c.key)
+    if i>=256 { return false }
+    s.edits[i] = c
+    if i==s.cells { s.cells += 1 }
+    true
+}
+
+pub fn put_entity(mut s:Snapshot,e:Entity) -> bool {
+    if s.entities>512 || !legal(e.origin) || !valid(e.pos) || e.stamp>s.tick { return false }
+    let i = find_entity(s,e.origin,e.id)
+    if i>=512 { return false }
+    s.actors[i] = e
+    if i==s.entities { s.entities += 1 }
+    true
+}
+
+priv fn check(b:[u8]) -> u32 {
+    let v = 2166136261u32
+    for byte in b { v = (v ^ byte.to_u32()).wrapping_mul(16777619) }
+    v
+}
+
+priv fn push_key(mut b:Vec<u8>,k:world.Key) {
+    b.push_u64_le((k.x+EDGE).to_u64())
+    b.push_u64_le((k.z+EDGE).to_u64())
+}
+
+priv fn push_pos(mut b:Vec<u8>,p:world.Position) {
+    push_key(mut b,p.key)
+    b.push_u32_le(p.x_mm.to_u32())
+    b.push_u32_le(p.z_mm.to_u32())
+}
+
+// Revalidate caller-supplied fields, including direct array writes. Refuse
+// invalid memory snapshots before opening or replacing a persistent file.
+pub fn encode(s:Snapshot,project:str,seed:u64,slot:u64) -> Vec<u8> {
+    let n = project.len()
+    if n==0 || n>64 || slot>15 || s.cells>256 || s.entities>512 || !valid(s.player) { return [] }
+    let b = Vec.with_capacity<u8>(76+n+32*s.cells+64*s.entities)
+    b.push_bytes(b"RWLD")
+    b.push_u32_le(1)
+    b.push_u64_le(seed)
+    b.push_u32_le(slot.to_u32())
+    b.push_u32_le(n.to_u32())
+    b.push_u64_le(s.tick)
+    b.push_u64_le(s.state)
+    b.push_u32_le(s.cells.to_u32())
+    b.push_u32_le(s.entities.to_u32())
+    push_pos(mut b,s.player)
+    b.push_bytes(project)
+    for i in 0u64..s.cells {
+        let c = cell(s,i)
+        if !legal(c.key) || c.stamp>s.tick || find_cell(s,c.key)!=i { return [] }
+        push_key(mut b,c.key)
+        b.push_u64_le(c.stamp)
+        b.push_u64_le(c.value)
+    }
+    for i in 0u64..s.entities {
+        let e = entity(s,i)
+        if !legal(e.origin) || !valid(e.pos) || e.stamp>s.tick || find_entity(s,e.origin,e.id)!=i { return [] }
+        push_key(mut b,e.origin)
+        b.push_u64_le(e.id)
+        push_pos(mut b,e.pos)
+        b.push_u64_le(e.stamp)
+        b.push_u64_le(e.value)
+    }
+    let checksum = check(b)
+    b.push_u32_le(checksum)
+    move b
+}
+
+// Return an out-of-domain sentinel before converting an untrusted u64.
+priv fn axis(b:[u8],i:u64) -> i64 {
+    let u = std.bytes.load_u64_le(b,i)
+    if u>144115188075855870 { EDGE+1 } else { u.to_i64()-EDGE }
+}
+
+priv fn key_at(b:[u8],i:u64) -> world.Key {
+    world.Key {x:axis(b,i),z:axis(b,i+8)}
+}
+
+priv fn local_mm(b:[u8],i:u64) -> i32 {
+    let n = std.bytes.load_u32_le(b,i)
+    if n>=32000 { -1 } else { n.to_i32() }
+}
+
+priv fn pos_at(b:[u8],i:u64) -> world.Position {
+    world.Position {key:key_at(b,i),x_mm:local_mm(b,i+16),z_mm:local_mm(b,i+20)}
+}
+
+// Validate a temporary world before the single commit. A malformed record,
+// wrong project/seed/slot, duplicate identity or future stamp rejects all.
+pub fn decode(mut s:Snapshot,project:str,seed:u64,slot:u64,b:[u8]) -> bool {
+    let n = project.len()
+    if n==0 || n>64 || slot>15 || b.len()<76+n || b.len()>MAX_BYTES ||
+        std.bytes.load_u32_le(b,0)!=0x444c5752 || std.bytes.load_u32_le(b,4)!=1 ||
+        std.bytes.load_u64_le(b,8)!=seed || std.bytes.load_u32_le(b,16).to_u64()!=slot ||
+        std.bytes.load_u32_le(b,20).to_u64()!=n { return false }
+    let cells = std.bytes.load_u32_le(b,40).to_u64()
+    let entities = std.bytes.load_u32_le(b,44).to_u64()
+    if cells>256 || entities>512 || b.len()!=76+n+32*cells+64*entities { return false }
+    for i in 0u64..n { if b[72+i]!=project.byte(i) { return false } }
+    let end = b.len()-4
+    if check(b[..end])!=std.bytes.load_u32_le(b,end) { return false }
+    let tmp = Snapshot { tick:std.bytes.load_u64_le(b,24),state:std.bytes.load_u64_le(b,32),player:pos_at(b,48) }
+    if !valid(tmp.player) { return false }
+    let p = 72+n
+    for i in 0u64..cells {
+        let c = Cell {key:key_at(b,p),stamp:std.bytes.load_u64_le(b,p+16),value:std.bytes.load_u64_le(b,p+24)}
+        if !put_cell(mut tmp,c) || tmp.cells!=i+1 { return false }
+        p += 32
+    }
+    for i in 0u64..entities {
+        let e = Entity {origin:key_at(b,p),id:std.bytes.load_u64_le(b,p+16),pos:pos_at(b,p+24),
+            stamp:std.bytes.load_u64_le(b,p+48),value:std.bytes.load_u64_le(b,p+56)}
+        if !put_entity(mut tmp,e) || tmp.entities!=i+1 { return false }
+        p += 64
+    }
+    s = move tmp
+    true
+}

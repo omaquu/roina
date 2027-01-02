@@ -1,0 +1,62 @@
+namespace roina
+
+extern service WorldStore {
+    fn slot(mut value:[u8]) -> i32 = "roina_world_slot"
+    fn root(mut path:[u8]) -> i32 = "roina_world_root"
+}
+
+priv fn world_file(slot:u64) -> str needs { WorldStore } {
+    let path = Vec.filled<u8>(4096,0)
+    let n = WorldStore.root(mut path)
+    if n<=0 || n>4096 { return "" }
+    let folder = std.text.from_utf8_slice(path[..n.to_u64()]) ?? ""
+    if folder.is_empty() { return "" }
+    std.path.join(folder,world_filename(slot))
+}
+
+priv fn read_world(mut save:worldsave.Snapshot,path:str,slot:u64) -> i32 needs { std.sys.Fs } {
+    if path.is_empty() { return -1 }
+    let fd = std.sys.Fs.open(path,.ReadNonBlockNoFollow) catch {
+        std.sys.IoError {kind,..} => return if kind==.NotFound { 0 } else { -1 }
+    }
+    try {
+        defer std.sys.Fs.close(move fd)?
+        let n = std.sys.Fs.size(fd)?
+        if n==0 || n>worldsave.MAX_BYTES { return -1 }
+        let bytes = std.bytes.Bytes.with_capacity(n+1)
+        if std.sys.Fs.read_at(fd,0,n+1,mut bytes)?!=n { return -1 }
+        if worldsave.decode(mut save,world_project(),WORLD_SEED,slot,bytes) { 1 } else { -1 }
+    } catch { std.sys.IoError {..} => -1 }
+}
+
+priv fn write_world(save:worldsave.Snapshot,path:str,slot:u64) -> bool needs { std.sys.Fs } {
+    if path.is_empty() { return false }
+    let b = worldsave.encode(save,world_project(),WORLD_SEED,slot)
+    if b.len()==0 { return false }
+    try {
+        std.sys.Fs.write_atomic(path,b)?
+        true
+    } catch { std.sys.IoError {..} => false }
+}
+
+test "world files support missing slots, replacement and bounded reads" {
+    provide { std.sys.MemFs } {
+        let s = worldsave.Snapshot {tick:45,state:37}
+        let pos = world.Position {key:world.Key {x: -9007199254740993,z:17},x_mm:25}
+        assert worldsave.put_entity(mut s,worldsave.Entity {pos,id:25,stamp:44})
+        let restored = worldsave.Snapshot {}
+        assert read_world(mut restored,"world",3)==0
+        assert write_world(s,"world",3) && read_world(mut restored,"world",3)==1
+        assert restored.tick==45 && worldsave.entity(restored,0).pos.key.x==pos.key.x
+        assert read_world(mut restored,"world",4)== -1 && restored.tick==45
+        s.tick = 46
+        assert write_world(s,"world",3)
+        s.tick = 43
+        assert !write_world(s,"world",3) && read_world(mut restored,"world",3)==1 && restored.tick==46
+        assert !write_world(restored,"missing/slot",3) && read_world(mut restored,"",3)== -1
+        std.sys.Fs.write_atomic("world",Vec.filled<u8>(worldsave.MAX_BYTES+1,1))?
+        assert read_world(mut restored,"world",3)== -1 && restored.tick==46
+        std.sys.Fs.write_atomic("world",b"x")?
+        assert read_world(mut restored,"world",3)== -1 && restored.state==37
+    }
+}

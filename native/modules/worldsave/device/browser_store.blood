@@ -1,0 +1,24 @@
+namespace roina
+
+extern service WorldStore {
+    fn slot(mut value:[u8]) -> i32 = "roina_world_slot"
+    fn read(path:[u8],mut bytes:[u8]) -> i32 = "roina_world_read"
+    fn write(path:[u8],bytes:[u8]) -> i32 = "roina_world_write"
+}
+
+priv fn world_file(slot:u64) -> str { world_filename(slot) }
+
+priv fn read_world(mut save:worldsave.Snapshot,path:str,slot:u64) -> i32 needs { WorldStore } {
+    let b = Vec.filled<u8>(worldsave.MAX_BYTES,0)
+    let n = WorldStore.read(path,mut b)
+    if n<=0 { return n }
+    if n.to_u64()>b.len() || !worldsave.decode(mut save,world_project(),WORLD_SEED,slot,b[..n.to_u64()]) {
+        return -1
+    }
+    1
+}
+
+priv fn write_world(save:worldsave.Snapshot,path:str,slot:u64) -> bool needs { WorldStore } {
+    let b = worldsave.encode(save,world_project(),WORLD_SEED,slot)
+    b.len()>0 && WorldStore.write(path,b)==1
+}

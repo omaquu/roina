@@ -108,6 +108,7 @@ test("agents can discover every launch target and valid starter by source and mo
   }
   assert.equal(run("ocean")[0].template, "sund");
   assert.ok(run("hiek").some((g) => g.template === "sand"));
+  assert.ok(run("worldsave").some((g) => g.id === "frontier-partition"));
   assert.ok(run("AUDIO").some((g) => g.template === "echo"));
   assert.equal(run("not-a-real-sample").length, 0);
 });

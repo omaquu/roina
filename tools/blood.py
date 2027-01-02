@@ -65,7 +65,7 @@ def source_set(name):
         config.update(tree_model=quarry["model"], tree_limit=11)
     if name == "frontier-partition":
         config["title"] = "Frontier · Outposts"
-        config["modules"].append("partition")
+        config["modules"].extend(["partition", "worldsave"])
     if name in QUARRY_HIZ or name == "atlas-ridge-hiz":
         config["modules"].append("hiz")
     if name in RIDGE:
@@ -115,6 +115,8 @@ def source_set(name):
     if config.get("frontier_outposts"):
         hook = "outposts_active.blood" if "partition" in config["modules"] else "outposts_control.blood"
         files.append(SRC / "samples/frontier/outposts" / hook)
+        if "worldsave" in config["modules"]:
+            files.append(SRC / "samples/frontier/outposts/save.blood")
     if sample.name == "probe":
         policy = "adaptive.blood" if name == "probe-adaptive" else "fixed.blood"
         files.append(sample / "policy" / policy)
@@ -161,6 +163,18 @@ def model_options(config):
         if "walkmesh" not in selected or not isinstance(level, str) or not re.fullmatch(
                 r"[a-zA-Z0-9_-]+\.obj", level, re.ASCII | re.I):
             raise ValueError("walk_model needs walkmesh and an OBJ filename in the game folder")
+    if "worldsave" in selected:
+        if "world" not in selected or "world_seed" not in config:
+            raise ValueError("worldsave needs world and world_seed")
+        if "citysave" in selected:
+            raise ValueError("Choose one save device")
+        if config.get("frontier_outposts") and "partition" not in selected:
+            raise ValueError("Frontier worldsave needs partition")
+        slot = config.get("world_slot", 0)
+        if type(slot) is not int or not 0 <= slot <= 15:
+            raise ValueError("world_slot must be an integer from 0 to 15")
+    elif "world_slot" in config:
+        raise ValueError("world_slot needs worldsave")
     if "citysave" in selected and ("city" not in selected or "world_seed" not in config):
         raise ValueError("citysave needs city and world_seed")
     if "city" in selected and "world" not in selected:
@@ -295,6 +309,57 @@ def city_storage_stage(folder, native):
     runtime.write_text(substitute(runtime.read_text(encoding="utf-8"), hooks), encoding="utf-8")
 
 
+def world_storage_stage(folder, name, config, native):
+    if len(name) > 64:
+        raise ValueError("worldsave project names must fit 64 bytes")
+    device = SRC / "modules/worldsave/device"
+    store = "desktop_store.blood" if native else "browser_store.blood"
+    for file in (store, "world-slot.blood", "world-sync.blood"):
+        if (folder / file).exists():
+            raise SystemExit(f"Conflicting source file {file}")
+    shutil.copyfile(device / store, folder / store)
+    slot = config.get("world_slot", 0)
+    (folder / "world-slot.blood").write_text(
+        f'namespace roina\npriv const WORLD_SLOT:u64 = {slot}u64\n'
+        f'priv fn world_project() -> str {{ "{name}" }}\n', encoding="utf-8")
+    sync = (device / "sync.blood").read_text(encoding="utf-8")
+    runtime = folder / "runtime.blood"
+    hooks = [
+        ("scene: Scene = Scene {}", "scene: Scene = Scene {}\n    world_status:i32 = 0\n"
+         "    world_reset:bool = false\n    world_slot:u64 = 0"),
+        # A latched pair of taps in one frame never arms a destructive reset.
+        ("app.scene = Scene {}", "world_reset_game(mut app,keys[9]!=0 && (edge & 4)==0)"),
+    ]
+    if native:
+        # Keep the exported browser ABI free of filesystem dependencies.
+        shutil.copyfile(HOST / "worldsave.h", folder / "worldsave.h")
+        with (folder / "host.c").open("a", encoding="utf-8") as host:
+            host.write('\n#include "worldsave.h"\n')
+        sync = sync.replace("needs { WorldStore }", "needs { WorldStore, std.sys.Fs }")
+        entry = folder / "desktop.blood"
+        entry.write_text(substitute(entry.read_text(encoding="utf-8"), [
+            ("provide { Host }", "provide { Host, WorldStore, std.sys.Host }"),
+            ("let last = Host.now()", "world_begin(mut game)\n        let last = Host.now()"),
+            ("if result != 0 || capture", "if result>=0 { world_flush(mut game,result==1) }\n"
+             "            if result != 0 || capture"),
+        ]), encoding="utf-8")
+    else:
+        call = "draw_frame(mut app,dt,snapshot)"
+        hooks.extend([
+            ("{ " + call + " }", f"""{{
+        provide {{ WorldStore }} {{ world_begin(mut app) }}
+        let result = {call}
+        if result==0 {{ provide {{ WorldStore }} {{ world_flush(mut app,false) }} }}
+        result
+    }}"""),
+            ("pub fn finish(mut app: Runtime) needs { Host } {",
+             "pub fn finish(mut app: Runtime) needs { Host, WorldStore } {\n"
+             "    world_flush(mut app,true)"),
+        ])
+    (folder / "world-sync.blood").write_text(sync, encoding="utf-8")
+    runtime.write_text(substitute(runtime.read_text(encoding="utf-8"), hooks), encoding="utf-8")
+
+
 def network_stage(folder, native, squad):
     runtime = folder / "runtime.blood"
     runtime.write_text(substitute(runtime.read_text(encoding="utf-8"), [
@@ -365,9 +430,11 @@ def stage(folder, name, target):
                 f"priv const PATROL_HIZ: bool = {str(name != 'patrol-control').lower()}\n", encoding="utf-8")
         if "world_seed" in config:
             budget = 600 if name == "frontier-adaptive" else 0
+            persistent = str("worldsave" in config["modules"]).lower()
             (folder / "world-config.blood").write_text(
                 f"namespace roina\npriv const WORLD_SEED: u64 = {config['world_seed']}u64\n"
-                f"priv const WORLD_OWNER_US: i32 = {budget}\n", encoding="utf-8")
+                f"priv const WORLD_OWNER_US: i32 = {budget}\n"
+                f"priv const WORLD_PERSISTENT: bool = {persistent}\n", encoding="utf-8")
         import bloodlathe
         lathe = bloodlathe.filename(config)
         if lathe:
@@ -437,6 +504,8 @@ def stage(folder, name, target):
         host.write_text(source + '\n#include "tree.h"\n', encoding="utf-8")
     if "citysave" in config["modules"]:
         city_storage_stage(folder, native)
+    if "worldsave" in config["modules"]:
+        world_storage_stage(folder, name, config, native)
     if native and "shadowmap" in config["modules"]:
         shutil.copyfile(HOST / "shadow.h", folder / "shadow.h")
         host = folder / "host.c"
@@ -597,9 +666,15 @@ def build(name, target, test, pack=None):
             page = (HOST / "index.html").read_text(encoding="utf-8")
             if {"netplay", "squad"}.intersection(config["modules"]):
                 page = network_html(page, "squad" in config["modules"])
-            if "citysave" in config["modules"]:
+            if {"worldsave", "citysave"}.intersection(config["modules"]):
+                storage = "worldsave.js" if "worldsave" in config["modules"] else "city.js"
                 init = "host = createHost(freshCanvas(), receive, freshCanvas);"
-                page = substitute(page, [(init, init + "\n" + (HOST / "city.js").read_text(encoding="utf-8"))])
+                page = substitute(page, [(init, init + "\n" + (HOST / storage).read_text(encoding="utf-8"))])
+            if config.get("frontier_outposts") and "worldsave" in config["modules"]:
+                page = substitute(page, [
+                    ("R restarts.", "R returns home. Hold C and press R to replace the save."),
+                    ('aria-label="Reset (R)"', 'aria-label="Return home (R)"'),
+                ])
             for key, path in notices.items():
                 notice = html.escape(path.read_text(encoding="utf-8"))
                 marker = "{{NOTICE}}</details>"

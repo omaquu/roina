@@ -103,6 +103,36 @@ class Projects(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sdk.blood.model_options(dict(spec, modules=modules))
 
+    def test_worldsave_is_opt_in_and_slot_scoped(self):
+        spec = dict(modules=["world", "worldsave"], world_seed=2**64 - 1)
+        for slot in (0, 15):
+            sdk.blood.model_options(dict(spec, world_slot=slot))
+        for slot in (False, 1.0, "0", -1, 16):
+            with self.assertRaisesRegex(ValueError, "world_slot"):
+                sdk.blood.model_options(dict(spec, world_slot=slot))
+        for invalid in (dict(modules=spec["modules"]), dict(modules=["world"], world_slot=0),
+                        dict(spec, frontier_outposts=True), dict(spec, modules=spec["modules"]+["citysave"])):
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options(invalid)
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            base = sdk.blood.stage(folder, "frontier", "html")
+            self.assertNotIn("worldsave", base["modules"])
+            self.assertFalse((folder / "world-sync.blood").exists())
+            self.assertNotIn("world_status", (folder / "runtime.blood").read_text())
+        config, files = sdk.blood.source_set("frontier-partition")
+        config.update(world_slot=15, world_seed=spec["world_seed"])
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+                sdk.blood, "source_set", return_value=(config, files)):
+            folder = Path(temporary)
+            sdk.blood.stage(folder, "trip", "html")
+            slot = (folder / "world-slot.blood").read_text()
+            self.assertIn("WORLD_SLOT:u64 = 15u64", slot)
+            self.assertIn('"trip"', slot)
+            self.assertIn("18446744073709551615u64", (folder / "world-config.blood").read_text())
+            self.assertTrue((folder / "browser_store.blood").exists())
+            self.assertFalse((folder / "desktop_store.blood").exists())
+
     def test_terrace_copies_only_its_declared_walk_model(self):
         src = self.samples / "terrace"
         src.mkdir()
@@ -353,6 +383,12 @@ class Memory(unittest.TestCase):
             sdk.blood.stage(Path(folder), "frontier-partition", "native")
             subprocess.run(["blood", "test", "--engine", "native", "--release", "--asan",
                             "-k", "partition."], cwd=folder, check=True)
+
+    def test_worldsave(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sdk.blood.stage(Path(folder), "frontier-partition", "native")
+            subprocess.run(["blood", "test", "--engine", "native", "--release", "--asan",
+                            "-k", "worldsave."], cwd=folder, check=True)
 
     def test_yieldway(self):
         with tempfile.TemporaryDirectory() as folder:

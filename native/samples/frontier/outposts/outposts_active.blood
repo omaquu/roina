@@ -6,6 +6,12 @@ pub struct Outposts {
     revision:u64 = 0
     shown:u64 = 0
     full:i32 = 0
+    memory_only:bool = false
+    checkpoint_tick:u64 = 0
+    checkpoint_cells:u64 = 0
+    checkpoint_wisps:i32 = 0
+    checkpoint_away:i32 = 0
+    was_moving:bool = false
     sentries:[world.Position;9] = [world.Position {key:world.Key {x:0,z:0}};9]
 }
 
@@ -23,6 +29,10 @@ priv fn sentry(c:partition.Cell) -> world.Position {
 priv fn outpost_tick(mut s:Scene) {
     if s.camps.cells.tick==18446744073709551615u64 { return }
     let now = s.camps.cells.tick+1
+    advance_patrols(mut s,now)
+}
+
+priv fn advance_patrols(mut s:Scene,now:u64) {
     let k = s.player.key
     // At the last playable cell one preload ring no longer fits.
     let edge = k.x==REGION_MAX || k.x== -REGION_MAX || k.z==REGION_MAX || k.z== -REGION_MAX
@@ -77,7 +87,7 @@ priv fn outpost_map(s:Scene,mut hud:Hud,x:i32) {
     let sleepy = s.camps.cells.resident-n
     hud.label(x+49,64,1,"$n ACTIVE",0x7affed)
     hud.label(x+49,77,1,"$sleepy ASLEEP",0x93c6dc)
-    hud.label(x+49,90,1,if s.camps.full!=0 { "MAP FULL" } else { "${s.camps.cells.saved} LIT" },0xffc767)
+    hud.label(x+49,90,1,if s.camps.memory_only { "MEMORY ONLY" } else if s.camps.full!=0 { "MAP FULL" } else { "${s.camps.cells.saved} LIT" },0xffc767)
 }
 
 priv fn outpost_trace(s:Scene) needs { Host } {

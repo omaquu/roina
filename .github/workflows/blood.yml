@@ -299,6 +299,7 @@ jobs:
           xvfb-run -a sh -c 'dist-native/relay/Roina --benchmark > checks/relay.jsonl'
           xvfb-run -a sh -c 'dist-native/city/Roina --benchmark > checks/city.jsonl'
           xvfb-run -a python3 tools/qa-blood-city.py
+          xvfb-run -a python3 tools/qa-blood-worldsave.py
           xvfb-run -a sh -c 'dist-native/helio/Roina --benchmark > checks/helio.jsonl'
           xvfb-run -a sh -c 'dist-native/valley/Roina --benchmark > checks/valley.jsonl'
           xvfb-run -a sh -c 'dist-native/prism/Roina --benchmark > checks/prism.jsonl'
@@ -345,6 +346,7 @@ jobs:
           node tools/qa-blood-dispatch.mjs
           python3 tools/qa-blood-dispatch.py --compare
           node tools/qa-blood-city.mjs
+          node tools/qa-blood-worldsave.mjs
           node tools/qa-blood-valley.mjs
           node tools/qa-blood-frontier.mjs
           python3 tools/qa-blood-frontier.py --compare

@@ -2,7 +2,7 @@
 
 **0.2.0-alpha** · [Play the engine demos](https://omaquu.github.io/roina/) · [Build a game](docs/GAME-SDK.md) · [Guide for agents](docs/AGENT-GAME.md) · [Download builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This checkout includes 20 editable starters, 58 selectable modules and 91 headless calls for tools and agents.
+Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This checkout includes 20 editable starters, 59 selectable modules and 92 headless calls for tools and agents.
 
 ## New in 0.2.0-alpha
 
@@ -44,7 +44,7 @@ Edit the copy in `native/samples/regatta/`. Start with a small rule such as a bo
 | Simulation and jobs | Fixed 60 Hz simulation, action mapping, CPU jobs, serial fallback, worker ownership and [recorded frame profiling](docs/PROFILER.md). [Dispatch](docs/DISPATCH.md) compares local and parallel work. |
 | Procedural landscapes | [Valley](docs/VALLEY.md) builds a river, roads, villages and groves from a shared seed. Use `./roina new myriver --template valley --seed 731` for a new canoe game. |
 | Cities and roads | [Night Courier](docs/CITY.md) generates connected roads and districts from a seed. Save up to 64 marked junctions per project and seed on this device. |
-| Worlds | [Frontier](docs/FRONTIER.md) generates terrain from a seed with bounded residency. [World partition](docs/PARTITION.md) separates active, preloaded and retained cells. Patrols can resume from elapsed ticks after eviction. |
+| Worlds | [Frontier](docs/FRONTIER.md) generates terrain from a seed with bounded residency. [World partition](docs/PARTITION.md) separates active, preloaded and retained cells. [Outposts](docs/WORLD-SAVE.md) restores the player, patrol clock, lit cells and collected wisps from one of 16 local slots per seed. |
 | NPCs | [Spatial queries](docs/SPATIAL.md), [NavMesh and A*](docs/NAVIGATION.md), [3D walkable faces](docs/WALKMESH.md), [local avoidance](docs/AVOIDANCE.md) and [simulation LOD](docs/SIMLOD.md). Hidden actors in [Patrol](docs/PATROL.md) keep moving when their draws are culled. |
 | Up to 64 players | [Squad](docs/SQUAD.md) includes a Linux match server, local prediction and reconciliation, remote interpolation and 200 ms of bounded hit history. |
 | Two players | [Duet](docs/NETPLAY.md) supports a browser host, peer guest, [short room codes](docs/RENDEZVOUS.md) and a separate [Linux server](docs/DUET-SERVER.md) for native TCP and browser WebSocket clients. Offline play remains the default. |
@@ -76,7 +76,7 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 | Native | Compiled Blood with a small SDL2 and OpenGL 3.3 host. Optional OpenGL 4.3 compute for supported mesh builds. Select [Vulkan 1.1 on Windows and Linux](docs/VULKAN.md) for standard PBR triangles, analytical lighting or Helio shadow maps. |
 | HTML | Blood compiled to WebAssembly, with a JavaScript adapter for browser devices, workers and WebGL 2. Selected mesh builds also support [WebGPU](docs/WEBGPU.md). The gallery has no game logic. |
 
-GPU mesh selection is experimental. Facets streams vertex and index groups on GL and WebGL. Its three-level hierarchy uses CPU traversal. Quarry streams index pages over resident vertices. Its multi-surface depth test uses up to eight supplied opaque rectangles. World partition keeps edits in memory. City stores its own junctions locally. Frame generation and Steamworks integration remain outside this release. See [release coverage and limitations](docs/RELEASE.md) for device testing, download retention and package requirements.
+GPU mesh selection is experimental. Facets streams vertex and index groups on GL and WebGL. Its three-level hierarchy uses CPU traversal. Quarry streams index pages over resident vertices. Its multi-surface depth test uses up to eight supplied opaque rectangles. The optional worldsave module stores up to 256 modified cells and 512 entities per slot. City uses its own junction format. Frame generation and Steamworks integration remain outside this release. See [release coverage and limitations](docs/RELEASE.md) for device testing, download retention and package requirements.
 
 ## Develop and release
 
