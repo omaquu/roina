@@ -7,7 +7,15 @@ const read = (path) => readFileSync(path, "utf8");
 const catalog = JSON.parse(read("hub/catalog.json"));
 
 test("hub maps every build to its real module list on both platforms", () => {
-  const commands = read(".github/workflows/blood.yml");
+  // Only the portable job builds the complete gallery. The optional
+  // Vulkan job has its own compile loop and separate Linux artifact.
+  const workflow = read(".github/workflows/blood.yml");
+  const commands = workflow.split("\n  portable:\n")[1];
+  const vk = workflow.split("\n  vulkan:\n")[1].split("\n  portable:\n")[0];
+  const selected = vk.match(/for game in (.+?); do/)[1].split(" ");
+  const shipped = vk.match(/tar -C dist-native -czf roina-vulkan-linux-x64.tar.gz (.+)/)[1];
+  assert.ok(selected.every((id) => catalog.some((game) => game.id === id)));
+  assert.deepEqual(shipped.split(" "), selected.map((id) => id + "-vulkan"));
   const targets = commands.match(/for game in (.+?); do/)[1].split(" ");
   const linux = commands
     .match(/tar -C dist-native -czf roina-linux-x64.tar.gz (.+)/)[1]

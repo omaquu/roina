@@ -11,7 +11,7 @@
 
 ## Verified
 
-The offscreen Vulkan 1.1 runs of Relay and Lantern passed Khronos validation on Mesa. The GL comparisons matched all 96 frames of Blood decisions and host counters, totaling 1,629 and 480 draws respectively. Squad also passed a Vulkan self-test and capture.
+The offscreen Vulkan 1.1 runs of Relay and Lantern passed Khronos validation on Mesa. The GL comparisons matched all 96 frames of Blood decisions and host counters, totaling 1,629 and 480 draws respectively. Squad also passed a Vulkan self-test and capture. The hub test checks both the complete Linux list and the separate Vulkan artifact.
 
 Helio passed 27 Blood tests, a packaged Linux capture and a 96-frame GL/WebGL comparison. The QA script detected changes between hard, soft and disabled shadows and tested touch, scoring and context recovery.
 
