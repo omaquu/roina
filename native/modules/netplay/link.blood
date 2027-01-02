@@ -1,0 +1,114 @@
+namespace netplay
+
+// Version 1, eight signed 32-bit words in little-endian order. Inputs are
+// disjoint from snapshots. A remote player can only supply four held bits.
+pub const SNAPSHOT:i32 = 0x524f5301
+pub const INPUT:i32 = 0x524f4901
+priv const MAX_SEQ:i32 = 2147483647
+
+@repr(C)
+@derive(Copy)
+pub struct Link {
+    role:i32 = 0
+    data:[i32;8] = [SNAPSHOT,0,250,500,750,500,0,0]
+    sent:i32 = 0
+    pending:i32 = 0
+    latest:i32 = 0
+    held:i32 = 0
+    age:i32 = 0
+}
+
+pub fn next(value:i32) -> i32 {
+    if value < 0 || value >= MAX_SEQ { 1 } else { value+1 }
+}
+
+priv fn newer(value:i32,last:i32) -> bool {
+    if value <= 0 { return false }
+    if last == 0 { return true }
+    let distance = if value >= last { value-last } else { MAX_SEQ-last+value }
+    distance > 0 && distance <= MAX_SEQ/2
+}
+
+pub fn actions(keys:[i32]) -> i32 {
+    if keys.len() < 7 { return 0 }
+    let bits = 0
+    for i in 0u64..4 {
+        if keys[i+3] != 0 { bits |= 1 << i.to_i32() }
+    }
+    bits
+}
+
+pub fn input_packet(sequence:i32,buttons:i32) -> [i32;8] {
+    [INPUT,sequence,buttons & 15,0,0,0,0,0]
+}
+
+// Roles 0 offline, 1 listen host, 2 peer guest, 3/4 dedicated clients.
+pub fn connect(mut link:Link,role:i32) {
+    let desired = if role >= 0 && role <= 4 { role } else { 0 }
+    if desired != link.role { link = Link {role:desired} }
+}
+
+pub fn receive(mut link:Link,packet:[i32;8]) -> bool {
+    if link.role == 0 || !newer(packet[1],link.latest) { return false }
+    if link.role == 1 {
+        if packet[0] != INPUT || (packet[2] & ~15) != 0 { return false }
+        for i in 3u64..8 { if packet[i] != 0 { return false } }
+        link.held = packet[2]
+    } else {
+        if packet[0] != SNAPSHOT { return false }
+        for i in 2u64..6 { if packet[i] < 0 || packet[i] > 1000 { return false } }
+        if packet[6] < 0 || packet[6] > 999999 || packet[7] < 0 || packet[7] > 255 { return false }
+        link.data = packet
+    }
+    link.latest = packet[1]
+    link.age = 0
+    true
+}
+
+// Expire lost releases within twelve authoritative ticks.
+pub fn consume(mut link:Link) -> i32 {
+    if link.age >= 12 { link.held = 0 } else { link.age += 1 }
+    link.held
+}
+
+test "roles separate commands from snapshots and cap silent input" {
+    let host = Link {role:1}
+    let guest = Link {role:2}
+    let packet = input_packet(1,8)
+    assert receive(mut host,packet)
+    assert !receive(mut guest,packet)
+    assert !receive(mut host,packet)
+    for _ in 0..12 { assert consume(mut host) == 8 }
+    assert consume(mut host) == 0
+    packet[1] = 2
+    packet[4] = 9
+    assert !receive(mut host,packet)
+    packet[4] = 0
+    packet[2] = 16
+    assert !receive(mut host,packet)
+    host.data[1] = 2
+    let snapshot = host.data
+    assert !receive(mut host,snapshot)
+    assert receive(mut guest,host.data)
+    host.data[1] = 3
+    for i in 2u64..8 {
+        let copy = host.data
+        copy[i] = -1
+        assert !receive(mut guest,copy)
+        copy[i] = 1000001
+        assert !receive(mut guest,copy)
+    }
+    assert guest.latest == 2
+    connect(mut guest,0)
+    assert guest.latest == 0 && guest.role == 0 && guest.data[1] == 0
+}
+
+test "sequence rollover rejects reordered and duplicate commands" (seed:u64) {
+    let seq = (seed.wrapping_mul(0x9e3779b97f4a7c15)%2147483647).to_i32()+1
+    let host = Link {role:1,latest:seq}
+    assert receive(mut host,input_packet(next(seq),5))
+    assert !receive(mut host,input_packet(seq,4))
+    assert !receive(mut host,input_packet(next(seq),8))
+    assert host.held == 5
+    assert next(2147483647) == 1 && newer(1,2147483647) && !newer(2147483647,1)
+}

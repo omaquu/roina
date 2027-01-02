@@ -1,0 +1,11 @@
+namespace roina
+
+pub fn spawn_at(id:i32) -> [i32;2] {
+    [80+120*(id%8),80+120*(id/8)]
+}
+
+pub fn in_pulse(x:i32,z:i32,u:i32,v:i32) -> bool {
+    let a = x-u
+    let b = z-v
+    a*a+b*b <= 130*130
+}

@@ -84,7 +84,7 @@ priv fn cook_tree(data:[f32],limit:u64) -> str {
     let total = roots.ends.len()+mid.ends.len()+leaves
     let source = "namespace roina\n\npub fn tree_extent() -> [f64;4] { ["
     constants(mut source,extent)
-    source.push("] }\npub fn tree_vertices() -> str { \"")
+    source.push("] }\npub fn tree_vertex_count() -> u64 { ${bank.vertices.len()/40} }\npub fn tree_vertices() -> str { \"")
     source.push(std.enc.base64_str(bank.vertices,.Standard))
     source.push("\" }\npub fn tree_directory() -> [meshtree.Page;$total] { [\n")
     let packets = "pub fn tree_packet(id:i32) -> Vec<u8> {\n    let encoded = match id {\n"
@@ -94,7 +94,7 @@ priv fn cook_tree(data:[f32],limit:u64) -> str {
     source.push("] }\n")
     source.push(packets)
     source.push("        _ => \"\"\n    }\n    std.enc.base64_decode_vec(std.bytes.of_str(encoded),.Standard) ?? []\n}\n")
-    source.push("pub fn tree_open() -> meshtree.Asset {\n    let asset = meshtree.open(tree_directory(),${bank.vertices.len()/40})\n")
+    source.push("pub fn tree_open() -> meshtree.Asset {\n    let asset = meshtree.open(tree_directory(),tree_vertex_count())\n")
     source.push("    for i in 0i32..${roots.ends.len()} { if !asset.offer(i,tree_packet(i)) { return meshtree.open([],0) } }\n    move asset\n}\n")
     source
 }

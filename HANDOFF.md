@@ -1,18 +1,31 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-048 · [Finite collision queries](docs/QUERIES.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-054 · [Vulkan shadow maps](docs/SHADOWMAP.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
-## Next task: R-025 — stream the three-level model to the device
-
-Use the [Facets hierarchy](docs/MESH-HIERARCHY.md) with a bounded GPU index cache and asynchronous delivery. Pin coarse pages, update finer ranges only on the owner thread and reject stale transfers. Keep the new [GPU and CPU depth comparisons](docs/GPU-HIZ.md) and make sure the active bounds include all descendant geometry.
+## Next task: R-056 — bound vertex residency for streamed models
 
 ## Acceptance
 
-- Prove complete nonoverlapping coverage and crack-free boundaries across mixed LODs. A missing, corrupt or delayed page must preserve a resident fallback and leave unrelated slots intact.
-- Compare visible pixels and actual gathered indices against the CPU cut on the same recorded inputs. Include camera jumps, depth ties and a lost graphics device. Publish resident bytes, transfers and timings separately.
-- Retain the single-file export, desktop and browser CPU paths, regular Quarry, resident Prism, Ridge Pass and both [Frontier recordings](docs/FRONTIER-QA.md). Keep NPC movement independent of draw selection.
+- Extend the [Facets](docs/MESH-HIERARCHY.md) packet with local vertex ranges. Pin a complete fallback and publish a detail slot only after validating both vertex and index data.
+- Preserve the existing 96-frame reference and test corrupt and late arrivals, reset and device loss. Report resident bytes and frame timings separately on real hardware. Keep player simulation independent of mesh residency.
 
 ## Verified
+
+The offscreen Helio depth pass passed Vulkan synchronization validation. The swapchain regression in [run 53298386142](https://github.com/omaquu/roina/actions/runs/53298386142) identified a missing dependency between acquire and the initial colour transition. The render pass now explicitly chains both at colour output. On Mesa, hard-shadow masks overlapped GL by more than 99.98% at both checked poses. The 96-frame draw counts matched for Relay, Lantern and Helio. The opt-in Vulkan build also includes Squad.
+
+The integrated gallery build passed offline and nested HTTP tests with 37 exports. The package checks now validate the complete gallery and the Vulkan subset separately.
+
+The offscreen Vulkan 1.1 runs of Relay and Lantern passed Khronos validation on Mesa. The GL comparisons matched all 96 frames of Blood decisions and host counters, totaling 1,629 and 480 draws respectively. Squad also passed a Vulkan self-test and capture. The hub test checks both the complete Linux list and the separate Vulkan artifact.
+
+Helio passed 27 Blood tests, a packaged Linux capture and a 96-frame GL/WebGL comparison. The QA script detected changes between hard, soft and disabled shadows and tested touch, scoring and context recovery.
+
+Night Courier passed 26 Blood tests including MemFs. The Linux disk test persisted a beacon and reloaded the packaged player. Chromium matched all 96 native replay rows, traversed 24 strips and checked touch editing, reload and malformed storage.
+
+Facets passed the Blood, Linux and offline Chromium checks. For the one-root and eight-root models, the GL and WebGL readbacks each matched 301,080 and 288,024 indices over 96 frames. The eight-root example reserved 8,736 of 21,336 index bytes.
+
+Squad and its SDK clone each passed 18 Blood tests. The Linux room test checked rewind, stale generations, replacement and 64 active connections including the packaged client. Two offline-file Chromium clients joined, tagged and disconnected. A new browser connection resets session state even if the same seat is reassigned between polls. Duet passed the dedicated and direct browser checks.
+
+Duet and a cloned project passed Blood check, lint and 24 tests each. The native TCP loopback suite verified partial reads and writes. The [live room test](tools/qa-blood-room.py) paired TCP and WebSocket clients, verified shared scoring and stale input, ran the packaged Linux player and checked seat replacement. The [browser checks](tools/qa-blood-netplay.mjs) drive a desktop and a mobile layout. The [room registry](docs/RENDEZVOUS.md) passed 64 simultaneous pairings and one-use and timeout cases.
 
 Kinetic passed 38 Blood tests with the touch and physics modules selected. The [query tests](native/modules/queries/cast_tests.blood) compare 1,024 seeded box sweeps with independent bisection in guarded and UBSan runs. Regression cases cover decimal-radius contacts at both endpoints. The packaged Linux self-test and 96-frame offline Chromium replay passed.
 
@@ -26,6 +39,22 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+Vulkan shadow sampling requires sampled D32 support. One opaque directional map is available. The indexed virtual mesh path still uses GL and WebGL.
+
+Verify the version beneath the logo at phone widths. The version label identifies the current source SDK. Older standalone files embed their own adapters and require replacement.
+
+The Linux Vulkan export is opt-in. It serializes frames and supports standard PBR triangles and analytical lighting. Physical devices, window resize stress and device removal still need testing.
+
+One directional map covers a local volume of opaque casters. There are no cascades or mapped shadows in the WebGPU path.
+
+City persists up to 64 beacons per project and seed. It has no cloud sync or generic NPC save format. A storage failure leaves current edits in memory.
+
+Facets still traverses three levels on the CPU and keeps all vertices resident. HTML retains an embedded source payload in addition to the GPU cache.
+
+Squad covers one private Linux host. The 64-seat test uses mostly synthetic inputs. Real internet jitter, mobile devices and 64 simultaneous renderers still need measurement.
+
+Duet is a two-player prototype for trusted private networks. Direct peer links are browser-only. The sample Linux process has one dedicated match and 64 temporary introductions. Clients need matching game rules. No TURN relay, public authentication, host migration, prediction, voice or third-party wire compatibility is provided. A real WAN and physical phone still need testing.
+
 Collision queries scan a supplied snapshot once. Use the spatial index to narrow large sets before casting. The 0.6-second Kinetic preview assumes constant motion and frozen obstacles. It excludes later impacts and acceleration.
 
 Facets selects pages in Blood on the CPU and preloads all indices on the GPU. The viewer models one missing page. The agent probe validates actual partial CPU residency. GPU traversal, dynamic replacement and asynchronous hierarchy reads are open.
@@ -36,6 +65,22 @@ Touch controls are part of new HTML builds. The original published alpha predate
 
 ## Rollback
 
+Launch the regular native build for OpenGL or the HTML player for WebGL. Lantern uses the analytical lighting path without a shadow map.
+
+Use the previous gallery from the [release procedure](docs/RELEASE.md) as a reference. Roll back via a reviewed branch and retain the associated engine modules and user saves.
+
+Rebuild with the normal native or both target. These binaries do not require Vulkan development tools or the Vulkan loader.
+
+Use lighting without shadowmap for the analytic path or use C in Helio to disable shadows.
+
+Disable citysave and use the pure city.Marks API for a session-only game. Keep player save files intact when rolling back.
+
+Disable tree_stream in the Facets manifest and rebuild both exports to return to resident indices.
+
+Stop the Linux match, clear ROINA_SERVER and reopen Squad offline. To remove the protocol revert R-050 together with its fleet extraction.
+
+Leave Multiplayer disconnected and unset ROINA_SERVER for offline play. Stop the optional Linux service separately. Games without netplay omit its socket adapters and keep the original device imports.
+
 A game can omit the queries module if it makes no casts. To revert the Kinetic integration restore its manifest and three source files together with its catalog entry from [the preceding revision](https://github.com/omaquu/roina/commit/68f714c73f62000a7ec623240c6cd64e2be74dd5).
 
 Use Prism for the resident OBJ viewer or Quarry with `--paged` for streamed indices. They retain their original manifest fields and cook path.
@@ -45,6 +90,24 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-055** keeps the release badge visible at phone widths. The gallery QA compares its text with the packaged manifest and checks the navigation bounds.
+
+- **R-054** adds [mapped shadows](docs/SHADOWMAP.md) to the Linux [Vulkan export](docs/VULKAN.md). The 0.2.0-alpha hub includes 28 games and nine comparison builds.
+
+- **R-055** identifies the release in the gallery, versioned asset URLs, SDK, package metadata and [release guide](docs/RELEASE.md).
+
+- **R-053** adds a [native Vulkan 1.1 export](docs/VULKAN.md) alongside OpenGL and browser builds.
+
+- **R-051** adds the [Helio lighting test](docs/SHADOWMAP.md) and a headless projection call.
+
+- **R-052** adds [Night Courier](docs/CITY.md) and a versioned save journal.
+
+- **R-025** streams the [Facets hierarchy](docs/MESH-HIERARCHY.md) from [#39](https://github.com/omaquu/roina/pull/39).
+
+- **R-050** adds [Squad](docs/SQUAD.md) on top of [Duet #42](https://github.com/omaquu/roina/pull/42).
+
+- **R-049** adds [Duet](docs/NETPLAY.md), two Blood networking modules and an optional Linux host. The preceding four changes landed in develop via [#37](https://github.com/omaquu/roina/pull/37), [#38](https://github.com/omaquu/roina/pull/38), [#39](https://github.com/omaquu/roina/pull/39) and [#40](https://github.com/omaquu/roina/pull/40) at [7a6d62d](https://github.com/omaquu/roina/commit/7a6d62dd90acd4ad3ed1b67a57b1d476bcc212f7).
 
 - **R-048** adds [raycasts and swept sphere queries](docs/QUERIES.md), collision masks, an agent probe and the first-contact marker in Kinetic.
 

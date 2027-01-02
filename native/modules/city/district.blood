@@ -1,0 +1,88 @@
+namespace city
+
+// One 32 m world cell per junction. Every row is connected. Even columns
+// carry through traffic. Each other north/south edge is decided exactly
+// once, from the key at its north end, including at a signed boundary.
+pub const LIMIT:i64 = 1000000000
+pub const NORTH:i32 = 1
+pub const SOUTH:i32 = 2
+pub const WEST:i32 = 4
+pub const EAST:i32 = 8
+
+pub fn inside(k:world.Key) -> bool {
+    k.x>= -LIMIT && k.x<=LIMIT && k.z>= -LIMIT && k.z<=LIMIT
+}
+
+priv fn zig(n:i64) -> u64 {
+    if n<0 { (-(n+1)).to_u64()*2+1 } else { n.to_u64()*2 }
+}
+
+priv fn sample(seed:u64,x:i64,z:i64,layer:u64) -> u64 {
+    let v = seed ^ zig(x).wrapping_mul(0x9e3779b97f4a7c15) ^ zig(z).wrapping_mul(0xd1b54a32d192ed03)
+    v ^= layer.wrapping_mul(0x632be59bd9b4e019)
+    v = (v ^ (v>>30)).wrapping_mul(0xbf58476d1ce4e5b9)
+    v = (v ^ (v>>27)).wrapping_mul(0x94d049bb133111eb)
+    v ^ (v>>31)
+}
+
+pub fn roads(seed:u64,k:world.Key) -> i32 {
+    if !inside(k) { return 0 }
+    let mask = 0i32
+    if k.x> -LIMIT { mask |= WEST }
+    if k.x<LIMIT { mask |= EAST }
+    if k.z> -LIMIT && (k.x%2==0 || sample(seed,k.x,k.z-1,1)%3!=0) { mask |= NORTH }
+    if k.z<LIMIT && (k.x%2==0 || sample(seed,k.x,k.z,1)%3!=0) { mask |= SOUTH }
+    mask
+}
+
+@derive(Copy)
+pub struct Lot {
+    // 0 grove, 1 apartment, 2 market, 3 tower
+    kind:i32
+    floors:i32
+    tint:u64
+    radius:f64
+}
+
+pub fn district(seed:u64,k:world.Key) -> i32 {
+    // Districts span 3 by 3 blocks with floor division through zero.
+    let x = k.x/3 - (if k.x%3<0 { 1i64 } else { 0 })
+    let z = k.z/3 - (if k.z%3<0 { 1i64 } else { 0 })
+    (sample(seed,x,z,2)%4).to_i32()
+}
+
+// Corners NW, NE, SW, SE. Half extents <=4 m leave the arterial clear.
+// A district biases land use without cloning its individual buildings.
+pub fn lot(seed:u64,k:world.Key,corner:u64) -> Lot fails { std.Malformed } {
+    if !inside(k) || corner>=4 { fail std.Malformed {at:0} }
+    let hash = sample(seed,k.x,k.z,7+corner)
+    let kind = if hash%5<2 { district(seed,k) } else { ((hash>>8)%4).to_i32() }
+    let floors = if kind==0 { 0 } else if kind==1 { 2+((hash>>16)%3).to_i32() }
+        else if kind==2 { 1 } else { 5+((hash>>16)%4).to_i32() }
+    Lot {kind,floors,tint:(hash>>32)%5,radius:2.9+0.25*((hash>>25)%5).to_f64()}
+}
+
+test "all adjacent masks agree and all streets reach a through column" {
+    let kinds = 0i32
+    let omitted = 0i32
+    for seed in [1079u64,0u64,0xffffffffffffffffu64] {
+        for x in [-LIMIT,-999999999i64,-2,-1,0,1,2,999999999,LIMIT] {
+            for z in -50i64..50 {
+                let k = world.Key {x,z}
+                let mask = roads(seed,k)
+                assert ((mask & EAST)!=0)==((roads(seed,world.Key{x:x+1,z}) & WEST)!=0)
+                assert ((mask & SOUTH)!=0)==((roads(seed,world.Key{x,z:z+1}) & NORTH)!=0)
+                if x%2==0 { assert (mask & 3)==3 } else { assert (mask & 12)==12 }
+                if (mask & SOUTH)==0 { omitted += 1 }
+                for i in 0u64..4 {
+                    let p = lot(seed,k,i)?
+                    assert p.floors>=0 && p.floors<=8 && p.tint<5 && p.radius<4.0
+                    kinds |= 1i32 << p.kind
+                }
+            }
+        }
+        assert roads(seed,world.Key{x:0,z:LIMIT})==13
+        assert roads(seed,world.Key{x:0,z: -LIMIT})==14
+    }
+    assert kinds==15 && omitted>50
+}

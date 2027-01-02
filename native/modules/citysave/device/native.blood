@@ -1,0 +1,60 @@
+namespace roina
+
+// The SDL adapter only supplies a UTF-8 application directory.
+extern service CityStore {
+    fn root(mut path:[u8]) -> i32 = "roina_city_root"
+}
+
+priv fn city_path() -> str needs { CityStore } {
+    let bytes = Vec.filled<u8>(4096,0)
+    let n = CityStore.root(mut bytes)
+    if n<=0 || n>4096 { return "" }
+    let root = std.text.from_utf8_slice(bytes[..n.to_u64()]) ?? ""
+    if root.is_empty() { return "" }
+    std.path.join(root,city_file())
+}
+
+priv fn read_marks(mut m:city.Marks,seed:u64,path:str) -> i32 needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(path,.ReadNonBlockNoFollow)?
+        defer std.sys.Fs.close(move fd)?
+        if std.sys.Fs.size(fd)?!=city.BYTES { return -1 }
+        let bytes = std.bytes.Bytes.with_capacity(city.BYTES+1)
+        let n = std.sys.Fs.read_at(fd,0,city.BYTES+1,mut bytes)?
+        if n==city.BYTES && city.decode(mut m,seed,bytes) { 1 } else { -1 }
+    } catch {
+        std.sys.IoError {kind,..} => if kind==.NotFound { 0 } else { -1 }
+    }
+}
+
+priv fn write_marks(m:city.Marks,seed:u64,path:str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.write_atomic(path,city.encode(m,seed))?
+        true
+    } catch { std.sys.IoError {..} => false }
+}
+
+pub fn city_load(mut m:city.Marks,seed:u64) -> i32 needs { CityStore, std.sys.Fs } {
+    let path = city_path()
+    if path.is_empty() { -1 } else { read_marks(mut m,seed,path) }
+}
+
+pub fn city_save(m:city.Marks,seed:u64) -> bool needs { CityStore, std.sys.Fs } {
+    let path = city_path()
+    !path.is_empty() && write_marks(m,seed,path)
+}
+
+test "device journal supports replacement, missing files and read failures" {
+    provide { std.sys.MemFs } {
+        let m = city.empty()
+        let k = world.Key{x: -27,z:256}
+        let saved = city.empty()
+        assert read_marks(mut m,7,"night")==0
+        assert city.toggle(mut m,k) && write_marks(m,7,"night")
+        assert read_marks(mut saved,7,"night")==1 && city.lit(saved,k)
+        assert city.toggle(mut m,k) && write_marks(m,7,"night")
+        assert read_marks(mut saved,7,"night")==1 && !city.lit(saved,k)
+        std.sys.Fs.write_atomic("night",Vec.filled<u8>(537,1))?
+        assert read_marks(mut saved,7,"night")== -1
+    }
+}

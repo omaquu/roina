@@ -1,0 +1,149 @@
+namespace roina
+
+// One owner, one persistent depth texture. The mode here affects the sun.
+// LightRig keeps control over all local lights and analytic point shadows.
+pub struct SunMap {
+    center: [f64;3] = [0.0;3]
+    extent: f64 = 8.0
+    bias: f64 = 0.002
+    mode: Shadows = .Soft
+    layers: [f32;12] = [0.0;12]
+}
+
+pub fn SunMap.coat(mut map:SunMap,slot:i32,weight:f64,roughness:f64) -> bool {
+    if slot<0 || slot>=6 ||
+       !(weight>=0.0 && weight<=1.0 && roughness>=0.0 && roughness<=1.0) { return false }
+    map.layers[slot.to_u64()*2] = weight.to_f32()
+    map.layers[slot.to_u64()*2+1] = roughness.to_f32()
+    true
+}
+
+pub fn open_sun_map(edge:i32) -> bool needs { Host } {
+    if edge<128 || edge>2048 { return false }
+    Host.shadow_open(edge,r#"#version 330 core
+layout(location=0) in vec3 position;
+uniform mat4 sunClip;
+uniform mat4 model;
+void main() { gl_Position=sunClip*(model*vec4(position,1.0)); }
+"#,r#"#version 330 core
+void main() {}
+"#)==1
+}
+
+priv struct SunPacket {
+    params: [f32;32] = [0.0;32]
+    ids: Vec<i32> = []
+    models: Vec<f32> = []
+}
+
+// The shadow list is independent of the camera cut. Reject malformed
+// bounds and matrices before a single draw. Tangencies remain visible.
+priv fn sun_packet(map:SunMap,frame:[f32],q:Queue,mut packet:SunPacket) -> bool {
+    let count = q.ids.len()
+    if frame.len()!=48 || !q.valid || count>256 || count!=q.models.len() || q.bounds.len()!=count*4 ||
+       !(map.bias>=0.0 && map.bias<=0.1 && frame[23]>=0.0 && frame[23]<=1.0e6) { return false }
+    let sun = [frame[20].to_f64(),frame[21].to_f64(),frame[22].to_f64()]
+    let m:[f32;16] = [0.0;16]
+    if !shadowmap.projection(map.center,sun,map.extent,mut m) { return false }
+    for i in 0u64..16 { packet.params[i]=m[i] }
+    let mode:i32 = match map.mode { .Soft => 0, .Hard => 1, .Off => 2 }
+    packet.params[16] = mode.to_f32()
+    packet.params[17] = (2.0*map.extent).to_f32()
+    packet.params[18] = (0.5*map.bias/map.extent).to_f32()
+    for i in 0u64..12 {
+        if !(map.layers[i]>=0.0 && map.layers[i]<=1.0) { return false }
+        packet.params[20+i]=map.layers[i]
+    }
+    for i in 0u64..count {
+        for j in 4*i..4*i+4 {
+            if !(std.f64.abs(q.bounds[j])<=1.0e8) { return false }
+        }
+        let radius = q.bounds[4*i+3]
+        if radius<0.0 || q.ids[i]<0 || q.ids[i]>=256 { return false }
+        for word in q.models[i] { if !(std.f64.abs(word.to_f64())<=1.0e8) { return false } }
+        if mode==2 || frame[23]==0.0 { continue }
+        let p = [q.bounds[4*i],q.bounds[4*i+1],q.bounds[4*i+2]]
+        let v = shadowmap.clip(m,p)
+        // The GL vertex stage evaluates float products and sums. A narrow
+        // volume far from the origin can lose precision in the translation.
+        // Expand by a bound on roundoff before rejecting a tangent sphere.
+        let magnitude = radius
+        for axis in 0u64..3 {
+            magnitude += std.f64.abs(p[axis])+std.f64.abs(map.center[axis])
+        }
+        let reach = 1.000001+(radius+0.000001*magnitude)/map.extent
+        if std.f64.abs(v[0])>reach || std.f64.abs(v[1])>reach || std.f64.abs(v[2])>reach { continue }
+        packet.ids.push(q.ids[i])
+        for word in q.models[i] { packet.models.push(word) }
+    }
+    true
+}
+
+// Call once before submit(). Returns submitted shadow draws or -1 on failure.
+pub fn SunMap.cast(map:SunMap,frame:[f32],casters:Queue) -> i32 needs { Host } {
+    let packet = SunPacket {}
+    if !sun_packet(map,frame,casters,mut packet) ||
+       Host.shadow_pass(packet.params,packet.ids,packet.models)!=1 { return -1 }
+    packet.ids.len().to_i32()
+}
+
+test "sun culling retains off-camera casters and sphere tangencies in stable order" {
+    let frame:[f32;48] = [0.0;48]
+    frame[21]=1.0
+    frame[23]=2.0
+    let map = SunMap {}
+    let q = Queue {}
+    q.add(31,transform(-9.0,0.0,0.0,0.0,1.0),1.0)
+    q.add(12,transform(0.0,9.01,0.0,0.0,1.0),1.0)
+    q.add(11,transform(0.0,0.0,7.0,0.0,1.0),1.0)
+    let out:[f64;19]=[0.0;19]
+    assert prepare_draws(q,[0.0,0.0,0.0,0.0,0.0,-1.0,1.0,1.0,0.1,10.0],mut frame,mut out)==16
+    let p = SunPacket {}
+    assert sun_packet(map,frame,q,mut p)
+    assert p.ids.len()==2 && p.ids[0]==31 && p.ids[1]==11
+    assert p.models.len()==32 && p.models[12]== -9.0 && p.models[30]==7.0
+    let off = SunPacket {}
+    map.mode=.Off
+    assert sun_packet(map,frame,q,mut off)
+    assert off.ids.len()==0 && off.models.len()==0 && off.params[16]==2.0
+}
+
+test "six clear coat records and malformed caster data" {
+    let map = SunMap {}
+    assert map.coat(5,0.75,0.25)
+    assert !map.coat(6,0.1,0.8) && !map.coat(-1,0.1,0.8)
+    assert !map.coat(5,0.5,std.f64.NAN) && !map.coat(5,1.1,0.9)
+    let q = Queue {}
+    let frame:[f32;48] = [0.0;48]
+    let p = SunPacket {}
+    assert !sun_packet(map,frame,q,mut p)
+    frame[21]=2.0
+    assert sun_packet(map,frame,q,mut p)
+    assert p.params[30]==0.75 && p.params[31]==0.25
+    q.add(1,transform(0.0,0.0,0.0,0.0,1.0),std.f64.NAN)
+    assert !sun_packet(map,frame,q,mut p)
+    q.bounds[3]=0.5
+    q.models[0][3]=std.f32.INFINITY
+    assert !sun_packet(map,frame,q,mut p)
+}
+
+test "translated narrow volumes keep boundary casters and empty frames retire them" {
+    let frame:[f32;48] = [0.0;48]
+    frame[21]=1.0
+    frame[23]=2.0
+    let map = SunMap { extent:0.11, center:[9631.329,0.0,-9022.54], mode:.Hard }
+    let q = Queue {}
+    q.add(23,transform(9631.44,0.0,-9022.54,0.0,1.0),0.001)
+    q.add(41,transform(9631.8,0.0,-9022.54,0.0,1.0),0.001)
+    let hit = SunPacket {}
+    assert sun_packet(map,frame,q,mut hit)
+    assert hit.ids.len()==1 && hit.ids[0]==23 && hit.params[16]==1.0
+    let empty = SunPacket {}
+    frame[23]=0.0
+    assert sun_packet(map,frame,q,mut empty)
+    assert empty.ids.len()==0 && empty.models.len()==0
+    let invalid = SunPacket {}
+    assert !sun_packet(map,frame[0..47],q,mut invalid)
+    for _ in 0..255 { q.add(13,transform(0.0,0.0,0.0,0.0,1.0),1.0) }
+    assert !sun_packet(map,frame,q,mut invalid)
+}

@@ -1,0 +1,24 @@
+namespace rendezvous
+
+// The server owns one suitably aligned byte buffer per registry and
+// serializes calls. The game and headless probe omit this FFI boundary.
+@export("roina_room_registry_size")
+pub fn registry_size() -> u32 { std.mem.size_of<Registry>().to_u32() }
+
+@export("roina_room_registry_open")
+pub fn registry_open(mut registry:Registry) { registry = create() }
+
+@export("roina_room_route")
+pub fn room_route(mut registry:Registry,event:i32,id:i32,code:i32,now:i32) -> i32 {
+    route(mut registry,event,id,code,now)
+}
+
+test "opening a reused registry drops its rooms and resets its clock" {
+    let r = create()
+    assert registry_size() >= 64*16
+    assert room_route(mut r,HOST,1,11,200) == 1
+    registry_open(mut r)
+    assert room_route(mut r,JOIN,2,11,201) == INVALID
+    registry_open(mut r)
+    assert room_route(mut r,HOST,3,11,0) == 3
+}

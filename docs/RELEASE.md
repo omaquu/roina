@@ -1,8 +1,12 @@
-# Roina 0.1.0-alpha · release and distribution
+# Roina 0.2.0-alpha · release and distribution
 
 [Gallery](https://omaquu.github.io/roina/) · [SDK](GAME-SDK.md) · [Agent tutorial](AGENT-GAME.md) · [Main builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-This is the first source SDK and public gallery release. The examples demonstrate individual engine capabilities. They are also regression clients for the same Blood runtime. The initial release shipped 23 playable examples and eight alternate builds. See the [catalog](../hub/catalog.json) for the list in this checkout. A newly created SDK project is private to the checkout until the author publishes it. The site includes only listed IDs.
+Version 0.2.0-alpha adds multiplayer, streamed model indices, persistent city junctions, directional shadows and an optional Linux Vulkan build. The gallery shows 28 playable examples and nine comparison builds. New SDK projects stay private to the checkout until they are added to the [catalog](../hub/catalog.json).
+
+## Confirm the version on a phone
+
+Look for **0.2.0-alpha** in the header and City, Squad and Helio in the first three featured positions. If you see the earlier version, reload the [versioned gallery](https://omaquu.github.io/roina/?v=0.2.0-alpha). The release query on the gallery assets changes with the SDK version. For offline play replace any old downloaded HTML with a new export. The version is independent of the pinned Blood compiler.
 
 ## What to download
 
@@ -11,6 +15,8 @@ This is the first source SDK and public gallery release. The examples demonstrat
 | Play in a browser | Open the gallery, select a demo, read the controls and launch it. Browser Back returns to the list. For touch devices check the [HTML input guide](TOUCH.md) and build revision. WebAssembly and WebGL 2 are required. |
 | Play offline | Download `roina-html` from a successful main export run. Each HTML file works on its own. Optional WebGPU depends on browser and adapter support. |
 | Play on desktop | Download `roina-linux-x64` or `roina-windows-x64`. Extract the complete package, including the inner Linux tarball, and launch the selected game's executable. See [runtime requirements](BLOOD.md#get-the-builds). |
+| Try Vulkan on Linux | Extract the inner tarball from `roina-vulkan-linux-x64` and run the [supported examples](VULKAN.md). The standard package stays independent of the Vulkan loader. |
+| Host a network game | Download `roina-duet-server-linux-x64` and follow [Duet](DUET-SERVER.md) or [Squad](SQUAD.md). Use matching client and server revisions. |
 | Create a game | Use a source checkout, [install the tools](BLOOD.md#build-from-source) and follow [the tutorial](AGENT-GAME.md). Keep your game source and manifest in version control. |
 | Compare performance | Download `roina-profiles` for the run, then repeat the [recordings](PROFILER.md) on the target machine. |
 
@@ -27,7 +33,7 @@ GitHub Actions retains the export artifacts for 14 days. Sign in to GitHub to do
 
 CI checks Windows x64 startup in self-test mode, Linux x64 software graphics, offline HTML and the individual regression recordings. Software graphics can establish output parity. It cannot establish physical GPU throughput, power use, input or audio latency. Check a real controller, headphones, resize, context recovery, a clean install and both rendering paths on target hardware before shipping a game.
 
-[GPU occlusion](MULTI-HIZ.md) needs caller-supplied opaque rectangles. Indexed geometry can fall back to a coarse cut. General scene depth, streamed vertices, unrestricted LOD trees, persistent world saves and stable cross-version APIs remain open. No Steam deployment or redistributable installer is included. Review asset rights and [notices](../native/notices/) per package.
+[GPU occlusion](MULTI-HIZ.md) needs caller-supplied opaque rectangles. Indexed geometry can fall back to a coarse cut. General scene depth, streamed vertices, unrestricted LOD trees, general world saves beyond City junctions and stable cross-version APIs remain open. No Steam deployment or redistributable installer is included. Review asset rights and [notices](../native/notices/) per package.
 
 ## Migration and rollback
 

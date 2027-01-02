@@ -28,6 +28,22 @@
     ]
   },
   {
+    "id": "city",
+    "category": "world",
+    "title": "City · Night Courier",
+    "fi": "Sytytä viisi majakkaa yökaupungissa. Tiet jatkuvat uusiin kortteleihin, ja peli muistaa merkitsemäsi risteykset.",
+    "en": "Light five beacons in a procedural night city. Explore new streets and revisit the junctions saved on this device.",
+    "controlsFi": "Aja nuolilla tai WASD:llä. Pysähdy risteykseen ja pidä vasenta ja oikeaa yhtä aikaa pohjassa. C vaihtaa kameraa.",
+    "controlsEn": "Drive with arrows or WASD. Stop at a junction and hold left and right together to toggle a beacon. C changes camera.",
+    "modules": [
+      "world",
+      "city",
+      "citysave",
+      "jobs",
+      "hud"
+    ]
+  },
+  {
     "id": "sand",
     "category": "physics",
     "title": "Sand Hopper",
@@ -40,6 +56,36 @@
       "terrain",
       "hud",
       "jobs"
+    ]
+  },
+  {
+    "id": "duet",
+    "category": "network",
+    "title": "Duet",
+    "fi": "Ohjaa kaksi alusta omille telakoilleen. Pelaa yksin, kaverin kanssa suoraan tai omalla palvelimella.",
+    "en": "Dock both ships at once. Play solo, with a friend over a direct connection or on a dedicated server.",
+    "controlsFi": "WASD ohjaa ja C vaihtaa näkymää. Yksin toinen alus seuraa peilikuvana. Avaa Multiplayer kahdelle pelaajalle. Verkossa P ja R ovat pois käytöstä.",
+    "controlsEn": "WASD steers, C changes view. Solo mirrors your moves. Open Multiplayer to connect. P and R are disabled online.",
+    "modules": [
+      "pbr",
+      "hud",
+      "fleet",
+      "netplay"
+    ]
+  },
+  {
+    "id": "squad",
+    "category": "network",
+    "title": "Squad · Pulse Patrol",
+    "fi": "Lennä muiden alusten lähelle ja kerää osumia. Harjoittele yksin tai liity enintään 64 pelaajan palvelimelle.",
+    "en": "Close in on other ships to score pulse tags. Train solo or join a server for up to 64 players.",
+    "controlsFi": "Ohjaa nuolilla tai WASD:llä. C näyttää kantaman. Pulssi laukeaa automaattisesti. Liity omalle Squad-palvelimelle Multiplayer-valikosta. P ja R toimivat yksinpelissä.",
+    "controlsEn": "Steer with arrows or WASD. C changes the range guide. Pulses fire automatically. Join a Squad server from Multiplayer. P and R work offline.",
+    "modules": [
+      "pbr",
+      "hud",
+      "fleet",
+      "squad"
     ]
   },
   {
@@ -68,6 +114,21 @@
     "modules": [
       "pbr",
       "lighting",
+      "hud"
+    ]
+  },
+  {
+    "id": "helio",
+    "category": "graphics",
+    "title": "Helio · Sun Catcher",
+    "fi": "Lennä kuoriaisella kolmelle hohtavalle tasolle. Seuraa siipien ja tuulipyörien varjoja sekä kiiltävän kuoren heijastuksia.",
+    "en": "Fly a scarab to three amber pads. Watch the moving wings and wind wheels cast shadows across the garden.",
+    "controlsFi": "Lennä nuolilla tai WASD:llä. C vaihtaa pehmeät ja terävät varjot tai poistaa ne. Vertaa myös tauolla.",
+    "controlsEn": "Fly with arrows or WASD. C switches between soft, hard and disabled shadows, even while paused.",
+    "modules": [
+      "pbr",
+      "lighting",
+      "shadowmap",
       "hud"
     ]
   },
@@ -454,8 +515,8 @@
     "id": "quarry-tree",
     "category": "graphics",
     "title": "Facets",
-    "fi": "Vertaa mallin kolmea tarkkuustasoa ja katso, miten puuttuva osa korvataan.",
-    "en": "Compare three detail levels and see how a parent replaces missing geometry.",
+    "fi": "Kierrä mallia ja seuraa, miten tarkemmat osat latautuvat GPU:n välimuistiin.",
+    "en": "Orbit the model as three levels of detail stream into a bounded GPU index cache.",
     "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa automaattisen, karkean ja puuttuvan osan näkymien välillä.",
     "controlsEn": "A/D orbits, W/S zooms and C cycles Auto, Root and Missing.",
     "modules": [

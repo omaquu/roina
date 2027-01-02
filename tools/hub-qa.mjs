@@ -75,6 +75,13 @@ try {
       if (r.status() >= 400) errors.push(r.url());
     });
     await p.goto(url);
+    const badge = p.locator(".version");
+    assert.ok(await badge.isVisible(), "SDK version visible on mobile and desktop");
+    assert.equal(await badge.textContent(), manifest.version);
+    assert.ok(await badge.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.left >= 0 && r.right < document.querySelector("nav").getBoundingClientRect().left;
+    }), "The release label fits before the navigation");
     const cards = p.locator("#gallery article");
     assert.equal(await cards.count(), clients.filter((g) => !g.parent).length);
     assert.deepEqual(
@@ -101,7 +108,11 @@ try {
     );
     const featured = await p.locator("#launch").getAttribute("href");
     await p.click("#next");
-    assert.notEqual(await p.locator("#launch").getAttribute("href"), featured);
+    assert.equal(featured, "games/city.html");
+    assert.equal(await p.locator("#launch").getAttribute("href"), "games/squad.html");
+    await p.click("#next");
+    assert.equal(await p.locator("#launch").getAttribute("href"), "games/helio.html");
+    await p.click("#prev");
     await p.click("#prev");
     assert.equal(await p.locator("#launch").getAttribute("href"), featured);
     await p.click("#language");

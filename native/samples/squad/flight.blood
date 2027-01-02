@@ -1,0 +1,151 @@
+namespace roina
+
+@repr(C)
+pub struct Scene {
+    link:squad.Client = squad.Client {}
+    clock:i32 = 0
+    pulse:i32 = 0
+    last:i32 = 0
+    label:i32 = -1
+    count:i32 = -1
+    width:i32 = 0
+    height:i32 = 0
+}
+
+priv fn solo(mut link:squad.Client,tick:i32,bits:i32) {
+    if link.current[2] == 0 {
+        link.current[2] = 1
+        link.current[3] = 500
+        link.current[4] = 500
+    }
+    let p = squad.steer(link.current[3],link.current[4],bits)
+    link.current[3] = p[0]
+    link.current[4] = p[1]
+    for i in 1i32..13 {
+        let j = squad.slot(i)
+        let a = CYCLE*i.to_f64()/12.0+tick.to_f64()*0.008
+        let r = 285.0+168.0*std.f64.sin(a*3.0+tick.to_f64()*0.019)
+        link.current[j] = 1
+        link.current[j+1] = 500+(r*std.f64.cos(a)).to_i32()
+        link.current[j+2] = 500+(r*std.f64.sin(a)).to_i32()
+    }
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    let bits = 0
+    for i in 0u64..4 { if keys[3+i] != 0 { bits |= 1<<i.to_i32() } }
+    s.clock = (s.clock+1)%216000
+    let me = std.num.max(0,s.link.seat)
+    if s.link.seat < 0 { solo(mut s.link,s.clock,bits) }
+    let target = -1
+    if s.clock%30 == 0 {
+        let p = squad.position(s.link,me)
+        let best = 130*130+1
+        for i in 0i32..64 {
+            if i == me || s.link.current[squad.slot(i)] == 0 { continue }
+            let q = squad.position(s.link,i)
+            let x = p[0]-q[0]
+            let z = p[1]-q[1]
+            let d = x*x+z*z
+            if d < best { target = i; best = d }
+        }
+        if s.link.seat < 0 && target >= 0 { s.link.current[5] = std.num.min(999999,s.link.current[5]+1) }
+    }
+    if s.link.seat >= 0 { squad.predict(mut s.link,bits,target) }
+    let score = s.link.current[squad.slot(me)+3]
+    s.pulse = if score != s.last { 15 } else { std.num.max(0,s.pulse-1) }
+    s.last = score
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    let p = squad.position(s.link,std.num.max(0,s.link.seat))
+    s.last.to_f64()+(1001*p[0]+p[1]).to_f64()/1002001.0
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let k:[i32;11] = [0;11]
+    k[6] = 1
+    for _ in 0..50 { game_tick(mut s,k) }
+    s.link.current[3] == 750
+}
+
+priv fn board(w:i32,h:i32,score:i32,count:i32,paused:i32,online:bool) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(w/505,h/305))
+    let hud = Hud {dx:2.0f32*scale.to_f32()/w.to_f32(),dy:2.0f32*scale.to_f32()/h.to_f32(),
+        vertices:Vec.with_capacity<f32>(48000)}
+    let width = w/scale
+    let name = if paused != 0 { "PAUSED" } else { "SQUAD" }
+    hud.rect(9,10,3,28,ICE)
+    hud.label(18,10,2,name,IVORY)
+    hud.label(18,30,1,if online { "$count LIVE" } else { "TRAINING" },ICE)
+    let word = "$score"
+    hud.label(width-10-word.len().to_i32()*12,10,2,word,IVORY)
+    hud.label(width-40,30,1,"TAGS",FIRE)
+    if width>240 {
+        let hint = if count == 1 { "WAIT FOR A PILOT" } else { "CLOSE IN TO TAG / C RANGE" }
+        hud.label((width-hint.len().to_i32()*6)/2,h/scale-21,1,hint,IVORY)
+    }
+    hud.vertices
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    let aspect = width.to_f64()/height.to_f64()
+    let camera:[f64;10] = [0.0,3200.0,0.0,0.0,0.0,0.0,std.f64.max(0.218,0.208/aspect),aspect,500.0,4600.0]
+    let frame:[f32;48] = [0.0;48]
+    frame[20] = -0.5
+    frame[21] = 0.75
+    frame[22] = -0.44
+    frame[23] = 3.2
+    for i in 0i32..6 {
+        let m = if i < 3 { Material {roughness:0.31,metallic:0.48,emission:0.22} }
+            else { Material {ao:0.0,emission:1.0} }
+        if !set_material(mut frame,i,m) { return false }
+    }
+    let q = Queue {}
+    q.add(0,transform(0.0,0.0,0.0,0.0,1.0),12005.0)
+    q.add(1,transform(0.0,-35.0,0.0,0.0,1.0),940.0)
+    q.add(2,transform(-930.0,-76.0,-200.0,-0.43,1.38),280.0)
+    q.add(14,transform(880.0,-76.0,356.0,0.0,0.84),94.0)
+    let me = std.num.max(0,s.link.seat)
+    let count = 0i32
+    let t = s.clock.to_f64()/60.0
+    for id in 0i32..64 {
+        if s.link.current[squad.slot(id)] == 0 { continue }
+        count += 1
+        let p = squad.position(s.link,id)
+        let x = (p[0]-500).to_f64()
+        let z = (p[1]-500).to_f64()
+        if id == me {
+            if view != 1 {
+                let r = if view == 0 { 130.0f64 } else { 35.0+95.0*(s.clock%30).to_f64()/30.0 }
+                for j in 0i32..36 {
+                    let a = CYCLE*j.to_f64()/36.0+t*0.4
+                    q.add(7,transform(x+r*std.f64.cos(a),0.0,z+r*std.f64.sin(a),a,0.86),6.0)
+                }
+            }
+            if s.pulse > 0 { q.add(5,transform(x,1.0,z,t,0.6+(15-s.pulse).to_f64()/10.0),190.0) }
+            q.add(3,transform(x,27.0,z,0.0,0.72),58.0)
+        } else {
+            q.add(11,transform(x,3.0,z,t+id.to_f64(),0.82),28.0)
+            q.add(8,transform(x,9.0,z,t+id.to_f64(),0.4),30.0)
+        }
+    }
+    if !submit(q,camera,mut frame) { return false }
+    let label = s.last+1000000*paused
+    if s.label != label || s.count != count || s.width != width || s.height != height {
+        if Host.mesh(13,board(width,height,s.last,count,paused,s.link.seat>=0)) != 1 { return false }
+        s.label = label
+        s.width = width
+        s.height = height
+        s.count = count
+    }
+    Host.draw(13,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}
+
+test "offline training can tag approaching drones" {
+    let s = Scene {}
+    for _ in 0..600 { game_tick(mut s,[0;11]) }
+    assert s.last > 0 && s.last <= 20
+}

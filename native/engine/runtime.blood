@@ -98,7 +98,7 @@ priv fn startup(mut app: Runtime, flags: i32, prepare: f64) -> i32 needs { Host,
     let factor = 1 + app.profile.replay
     if Host.open(1280/factor,720/factor,vertex_shader(),fragment_shader()) != 1 { return 0 }
     if app.profile.enabled != 0 { Host.profile_begin(0) }
-    let work = Work { enabled: app.profile.enabled }
+    let work = Work { enabled: app.profile.enabled, replay: app.profile.replay }
     if !profiled_setup(mut work) {
         Host.close()
         return 0
@@ -130,6 +130,7 @@ priv fn draw_frame(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host
         recorded_input(app.profile.frame,mut keys)
         elapsed = 1.0/60.0
     }
+    // NETPLAY_READ
     let reset = keys[8] != 0 && (app.previous & 2) == 0
     if reset { Host.live_cancel() }
     let clear = reset ||
@@ -141,8 +142,9 @@ priv fn draw_frame(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host
     sample.tick_time = clock_if(enabled)-tick_start
     sample.ticks = app.ticks
     sample.steps = if reset { 0u64 } else { app.ticks-previous }
+    // NETPLAY_WRITE
     sound_submit(mut app.scene,pcm,clear)
-    let work = Work { enabled: enabled }
+    let work = Work { enabled: enabled, replay: app.profile.replay }
     let draw_start = clock_if(enabled)
     if !profiled_draw(mut app.scene,keys[0],keys[1],app.paused,app.view,mut work) { return -1 }
     if enabled != 0 && app.profile.replay == 0 {

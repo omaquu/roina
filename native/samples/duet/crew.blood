@@ -1,0 +1,64 @@
+namespace roina
+
+test "a remote wingman and the local mirror score on the same authority tick" {
+    let host = Scene {}
+    let guest = Scene {}
+    let offline = Scene {}
+    host.link.role = 1
+    guest.link.role = 2
+    let k:[i32;11] = [0;11]
+    k[3] = 1
+    let idle:[i32;11] = [0;11]
+    for i in 1i32..41 {
+        // The link has accepted a fresh S action from the other pilot.
+        if i%6 == 1 {
+            host.link.held = 2
+            host.link.age = 0
+        }
+        game_tick(mut host,k)
+        game_tick(mut offline,k)
+        assert host.link.data == offline.link.data
+        guest.link.data = host.link.data
+        game_tick(mut guest,idle)
+        assert guest.link.data == host.link.data
+        assert game_metric(guest) == game_metric(host)
+        if i < 40 { assert host.link.data[6] == 0 }
+    }
+    assert host.link.data[6] == 1 && host.link.data[7] == 1
+    assert game_metric(guest) >= 1.0 && game_metric(guest) < 2.0
+}
+
+test "offline flight can complete two full routes using movement keys alone" {
+    let s = Scene {}
+    for i in 0i32..32 {
+        let t = duet_targets(i)
+        for _ in 0..300 {
+            let d = s.link.data
+            if d[6] != i { break }
+            let keys:[i32;11] = [0;11]
+            if t[0]-d[2] > 4 { keys[6] = 1 }
+            if d[2]-t[0] > 4 { keys[5] = 1 }
+            if t[1]-d[3] > 4 { keys[4] = 1 }
+            if d[3]-t[1] > 4 { keys[3] = 1 }
+            game_tick(mut s,keys)
+            assert s.link.data[2]+s.link.data[4] == 1000
+            assert s.link.data[3]+s.link.data[5] == 1000
+        }
+        assert s.link.data[6] == i+1
+    }
+}
+
+test "generated armour and glyphs are finite lists of complete triangles" {
+    for tint in [ICE,FIRE] {
+        let hull = ship(tint)
+        assert !hull.is_empty() && hull.len()%30 == 0
+        for x in hull { assert std.f32.is_finite(x) }
+        let ring = gate(tint)
+        assert !ring.is_empty() && ring.len()%30 == 0
+    }
+    for role in 0i32..5 {
+        let hud = cockpit(390,668,role,999999,0,true,false,0)
+        assert !hud.is_empty() && hud.len()%30 == 0
+        for x in hud { assert std.f32.is_finite(x) }
+    }
+}

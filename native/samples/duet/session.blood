@@ -1,0 +1,10 @@
+namespace roina
+
+pub fn duet_step(mut link:netplay.Link,keys:[i32]) {
+    if link.role >= 2 { return }
+    let one = netplay.actions(keys)
+    let mirror = ((one & 5)<<1) | ((one & 10)>>1)
+    let two = if link.role == 0 { mirror } else { netplay.consume(mut link) }
+    link.data[1] = netplay.next(link.data[1])
+    duet_tick(mut link.data,one,two)
+}

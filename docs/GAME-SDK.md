@@ -1,10 +1,14 @@
-# Roina Game SDK · 0.1.0-alpha
+# Roina Game SDK · 0.2.0-alpha
 
 [Add a gameplay rule with an agent](AGENT-GAME.md) · [First game](#first-game) · [Hook contract](#contract-for-games-and-agents) · [Build requirements](BLOOD.md#build-from-source)
 
 Create an editable Blood client in a source checkout. Each game selects its own modules. The same gameplay code builds to a desktop package and a standalone HTML file. Work in a feature branch, keep the game's source directory in version control and exclude generated packages.
 
+On Linux use `./roina build relay vulkan` for the optional [Vulkan device](VULKAN.md). The normal `both` target still builds OpenGL and HTML.
+
 ## Choose a starting point
+
+**[City · Night Courier](CITY.md)** · Run `./roina new delivery --template city --seed 41` for two-axis street generation and local junction saves. Use `city` for generation and the optional `citysave` device to persist edits.
 
 **[Valley · Ember Run](VALLEY.md)** · Run `./roina new regatta --template valley --seed 731` to create a playable river journey. Sample a cross section independently with `python3 tools/modules.py call landscape '{"sector":1,"m":4}'`.
 
@@ -57,7 +61,7 @@ Touch input in HTML uses the same Blood actions as the desktop controls. Try [a 
 
 Use `./roina new gallery --model model.obj` to create a Prism viewer project. The [import guide](MESH-ASSETS.md) covers supported faces, palette slots, the shared index buffer, cluster visibility and limits. Use `./roina test gallery` to validate the copied model.
 
-Try `./roina new gallery --model native/samples/quarry/quarry.obj --hierarchy` for the [Facets viewer](MESH-HIERARCHY.md). Use a static OBJ with 16–16,384 triangles. The viewer uploads three detail levels once and picks parts by camera error and availability. Choose this option or `--paged` for a given project.
+Try `./roina new gallery --model native/samples/quarry/quarry.obj --hierarchy` for the [Facets viewer](MESH-HIERARCHY.md). Use a static OBJ with 16–16,384 triangles. The viewer pins the coarse geometry and streams two finer levels into a bounded GPU index cache. Keep `model.rtree` with the native executable. HTML embeds it. Choose this option or `--paged` for a given project.
 
 Add the --paged option for the [Quarry viewer](MESH-PAGES.md) with an automatically simplified mesh, streamed indices and optional GPU occlusion. Preserve model.rgeo in the native game folder.
 
@@ -68,6 +72,10 @@ Run `./roina examples` for the whole gallery or `./roina examples ocean` to sear
 Use `./roina new bay --template sund` for a sailing game, `--template sand` for deformation or `--template echo` for positional audio. Sund and Echo use the earlier API 1 draw hooks. Preserve the copied hooks. The API 2 contract below describes Relay.
 
 ## Start with physics
+
+For a dedicated 4–64 seat match create `./roina new pulse --template squad`. Follow [Squad](SQUAD.md) to start the Linux host and use the Blood prediction, interpolation and rewind APIs.
+
+For two players use `./roina new tandem --template duet` and `./roina build tandem both`. Follow [the network contract](NETPLAY.md) to edit the shared world rules and [build the matching Linux server](DUET-SERVER.md) with `python3 tools/duet-server.py --game tandem`. Offline play mirrors the controls. The network adapter is included only with netplay selected.
 
 Use `./roina new marble --template kinetic` for [rigid spheres and planes](SYMPLECT.md) with a [first-contact guide](QUERIES.md) or `./roina new locks --template silk` for [hair dynamics](STRANDS.md). Run `./roina test marble` and `./roina build marble both` to validate and export the first project. The samples keep their own state and call the modules directly.
 
@@ -100,7 +108,7 @@ The [Relay template](../native/samples/relay/) is a seven-gate flight course. Us
 
 [pbr](../native/modules/pbr/pbr.blood) exposes six opaque palette slots. Each vertex contains ten f32 words in order, local XYZ, normal XYZ, linear base RGB and a material index shared by all three triangle vertices. Use a rotation with a positive uniform scale. Zero normals are reserved for the sky and screen-space HUD (slot 4).
 
-The 48-word frame carries the view projection at 0–15, eye and time at 16–19, direction toward the sun and its intensity at 20–23 and six groups of four words at 24–47. set_material checks all inputs before changing a slot. Roughness, metallic and ambient occlusion range from zero to one. Emission scales base colour from zero to 65504. Direct illumination uses GGX, correlated Smith visibility and Schlick Fresnel. The analytic sky approximates indirect light. Output uses a filmic curve and sRGB encoding. Per-texel maps, environment probes and shadow maps remain future work.
+The 48-word frame carries the view projection at 0–15, eye and time at 16–19, direction toward the sun and its intensity at 20–23 and six groups of four words at 24–47. set_material checks all inputs before changing a slot. Roughness, metallic and ambient occlusion range from zero to one. Emission scales base colour from zero to 65504. Direct illumination uses GGX, correlated Smith visibility and Schlick Fresnel. The analytic sky approximates indirect light. Output uses a filmic curve and sRGB encoding. Select `pbr`, `lighting` and `shadowmap` for [directional shadows and clear coat](SHADOWMAP.md). Create a working example with `./roina new garden --template helio`. Per-texel maps and environment probes remain future work.
 
 ## Virtual mesh pages
 

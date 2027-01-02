@@ -267,6 +267,21 @@ MODULES = {
         "outputs": {"hits": "Entities inside", "tested": "Candidate centres", "buckets": "Cells visited",
                     "nearest_id": "Closest stable ID or -1", "distance": "Nearest metres or -1"},
     },
+    "shadowmap": {
+        "source": "native/modules/shadowmap/projection.blood",
+        "description": "Project a world point into a directional shadow map centred on the origin.",
+        "inputs": {
+            "x": number(0, -10000, 10000, "Receiver X (m)"),
+            "y": number(0, -10000, 10000, "Receiver Y (m)"),
+            "z": number(0, -10000, 10000, "Receiver Z (m)"),
+            "sun_x": number(0, -10000, 10000, "Toward sun X"),
+            "sun_y": number(1, -10000, 10000, "Toward sun Y"),
+            "sun_z": number(0, -10000, 10000, "Toward sun Z"),
+            "extent": number(8, .1, 10000, "Half-width (m)"),
+        },
+        "outputs": {"u": "Texture U", "v": "Texture V", "depth": "Near 0, far 1",
+                    "inside": "Inside the light volume (1 or 0)"},
+    },
     "lighting": {
         "source": "native/modules/lighting/radiance.blood",
         "description": "Sample GGX direct lighting and dynamic sphere shadow at a horizontal receiver.",
@@ -281,6 +296,43 @@ MODULES = {
         },
         "outputs": {"visible": "Visible fraction", "irradiance": "Incident light",
                     "red": "Linear R", "green": "Linear G", "blue": "Linear B"},
+    },
+    "rendezvous": {
+        "source": "native/modules/rendezvous/rooms.blood",
+        "description": "Check a one-time signaling exchange without opening sockets.",
+        "inputs": {
+            "code": number(12345678, 0, 99999999, "Host room code", "integer"),
+            "join_code": number(12345678, 0, 99999999, "Code entered by guest 2", "integer"),
+            "join_delay": number(2, 0, 3600, "Whole seconds before joining", "integer"),
+            "answer_delay": number(1, 0, 3600, "Whole seconds after joining", "integer"),
+            "sender": number(2, 1, 2147483647, "Sender of the answer", "integer"),
+        },
+        "outputs": {"created": "Host ID", "joined": "Matched host or negative error",
+                    "answered": "Destination of the answer or negative error",
+                    "replay": "Result on replay", "left": "Host close result"},
+    },
+    "squad": {
+        "source": "native/modules/squad/session64.blood",
+        "description": "Predict local motion after a server correction in the 64-seat Squad protocol.",
+        "inputs": {
+            "x": number(500, 0, 1000, "Server X", "integer"),
+            "z": number(500, 0, 1000, "Server Z", "integer"),
+            "buttons": number(8, 0, 15, "W=1 S=2 A=4 D=8", "integer"),
+            "ticks": number(3, 0, 64, "Unacknowledged ticks", "integer"),
+        },
+        "outputs": {"x": "Predicted X", "z": "Predicted Z", "issued": "Command sequence"},
+    },
+    "netplay": {
+        "source": "native/modules/netplay/link.blood",
+        "description": "Deliver one held command to an authority and sample after silent ticks.",
+        "inputs": {
+            "latest": number(0, 0, 2147483647, "Last accepted sequence, zero for none", "integer"),
+            "sequence": number(1, 0, 2147483647, "Candidate sequence", "integer"),
+            "buttons": number(8, 0, 15, "W=1 S=2 A=4 D=8", "integer"),
+            "silent": number(0, 0, 60, "Ticks since delivery", "integer"),
+        },
+        "outputs": {"accepted": "1 on accepted input", "latest": "Last accepted sequence",
+                    "held": "Effective buttons on the next tick", "next": "Next valid sequence"},
     },
     "queries": {
         "source": "native/modules/queries/cast.blood",
@@ -437,6 +489,20 @@ MODULES = {
         "outputs": {"page_id": "Flat feedback ID", "x": "Tile column", "y": "Tile row",
                     "pages": "Total page count", "last_mip": "Root level", "bytes": "Padded RGBA8 bytes"},
     },
+    "city": {
+        "source": "native/modules/city/district.blood",
+        "description": "Generate a seeded 32 m city junction and one corner lot without loading neighbours.",
+        "inputs": {
+            "seed": number(1079, 0, 2**53-1, "Exact integer world seed", "integer"),
+            "x": number(0, -10**9, 10**9, "Signed block east", "integer"),
+            "z": number(0, -10**9, 10**9, "Signed block south", "integer"),
+            "corner": number(0, 0, 3, "0 NW, 1 NE, 2 SW, 3 SE", "integer"),
+        },
+        "outputs": {"roads": "Exit bits 1 north, 2 south, 4 west, 8 east",
+                    "district": "Primary kind in the surrounding 3 by 3 district",
+                    "kind": "0 grove, 1 apartment, 2 market, 3 tower", "floors": "Floor count",
+                    "tint": "Palette index 0 through 4", "radius_m": "Building half extent in metres"},
+    },
     "landscape": {
         "source": "native/modules/landscape/corridor.blood",
         "description": "Sample a seeded river cross section, its neighbouring road and the enclosing district.",
@@ -564,7 +630,7 @@ def stage(folder, name):
         shutil.copyfile(blood.SRC / "modules/navmesh/navgraph.blood", folder / "navgraph.blood")
     if name == "avoidance":
         shutil.copyfile(blood.SRC / "modules/spatial/grid.blood", folder / "grid.blood")
-    if name == "partition":
+    if name in ("city", "partition"):
         shutil.copyfile(blood.SRC / "modules/world/world_grid.blood", folder / "world_grid.blood")
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):
@@ -573,6 +639,7 @@ def stage(folder, name):
         import mesh_hierarchy
         mesh = blood.model_bytes(blood.SRC / "samples/quarry/quarry.obj")
         (folder / "imported.blood").write_bytes(mesh_hierarchy.cook(mesh))
+        shutil.copyfile(blood.SRC / "modules/meshtree/stream/cache.blood", folder / "cache.blood")
         shutil.copyfile(blood.SRC / "modules/clusterlod/cut.blood", folder / "cut.blood")
     if name in ("clusterlod", "meshtree"):
         shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")
@@ -607,6 +674,8 @@ def arguments(name, payload):
         if "max_set_bits" in spec and value.bit_count() > spec["max_set_bits"]:
             raise ValueError(f"Expected at most {spec['max_set_bits']} set bits in {field}")
         values.append(value)
+    if name == "shadowmap" and sum(v*v for v in values[3:6]) < 1e-12:
+        raise ValueError("Expected a sun direction of length at least 0.000001")
     if name == "partition" and not values[2] <= values[3] <= values[4]:
         raise ValueError("Expected active <= load <= keep")
     if name == "adaptive":

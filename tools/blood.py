@@ -95,10 +95,20 @@ def source_set(name):
             if not extra:
                 raise SystemExit(f"Missing module {module}")
             files.extend(extra)
+    if config.get("tree_stream"):
+        files.append(SRC / "modules/meshtree/stream/cache.blood")
+    if "netplay" in config["modules"]:
+        if "squad" in config["modules"]:
+            raise ValueError("Choose one network protocol")
+        files.append(SRC / "modules/netplay/device/network.blood")
+    if "squad" in config["modules"]:
+        files.append(SRC / "modules/squad/device/network.blood")
     if "walkmesh" in config["modules"] and "navmesh" not in config["modules"]:
         files.append(SRC / "modules/navmesh/navgraph.blood")
     if "pbr" in config["modules"] and "lighting" not in config["modules"]:
         files.append(SRC / "modules/pbr/default/palette.blood")
+    if "lighting" in config["modules"] and "shadowmap" not in config["modules"]:
+        files.append(SRC / "modules/lighting/default/sun.blood")
     files.extend(sorted(sample.glob("*.blood")))
     if config.get("frontier_outposts"):
         hook = "outposts_active.blood" if "partition" in config["modules"] else "outposts_control.blood"
@@ -129,6 +139,8 @@ def model_options(config):
     selected = set(config["modules"])
     if "meshtree" in selected and "clusterlod" not in selected:
         raise ValueError("meshtree needs clusterlod")
+    if type(config.get("tree_stream", False)) is not bool or config.get("tree_stream") and "meshtree" not in selected:
+        raise ValueError("tree_stream must be a boolean and requires meshtree when enabled")
     if "tree_model" in config or "tree_limit" in config:
         name = config.get("tree_model")
         limit = config.get("tree_limit", 128)
@@ -143,6 +155,10 @@ def model_options(config):
         if "walkmesh" not in selected or not isinstance(level, str) or not re.fullmatch(
                 r"[a-zA-Z0-9_-]+\.obj", level, re.ASCII | re.I):
             raise ValueError("walk_model needs walkmesh and an OBJ filename in the game folder")
+    if "citysave" in selected and ("city" not in selected or "world_seed" not in config):
+        raise ValueError("citysave needs city and world_seed")
+    if "city" in selected and "world" not in selected:
+        raise ValueError("city needs world")
     if "partition" in selected and "world" not in selected:
         raise ValueError("partition needs world")
     if "population" in selected and not {"spatial", "world"} <= selected:
@@ -157,6 +173,8 @@ def model_options(config):
         raise ValueError("avoidance needs spatial")
     if "lighting" in config["modules"] and "pbr" not in config["modules"]:
         raise ValueError("lighting needs the pbr material module")
+    if "shadowmap" in selected and not {"pbr", "lighting"} <= selected:
+        raise ValueError("shadowmap needs pbr and lighting")
     if "meshpages" in config["modules"] and not supports_webgpu(config):
         raise ValueError("meshpages needs meshasset + pbr and an exclusive vertex bank")
     if "meshasset" not in config["modules"]:
@@ -228,14 +246,95 @@ def supports_webgpu(config):
     return {"meshasset", "pbr"} <= modules and not modules & {"vtlive", "clusterpages", "lighting"}
 
 
+def substitute(source, hooks):
+    for marker, value in hooks:
+        if source.count(marker) != 1:
+            raise SystemExit(f"Expected exactly one device hook for {marker}")
+        source = source.replace(marker, value)
+    return source
+
+
+def city_storage_stage(folder, native):
+    # The desktop program root grants file access. Browser exports only
+    # receive the narrow storage device. The replay skips both entirely.
+    if native:
+        shutil.copyfile(HOST / "city.h", folder / "city.h")
+        with (folder / "host.c").open("a", encoding="utf-8") as host:
+            host.write('\n#include "city.h"\n')
+        entry = folder / "desktop.blood"
+        io = "if flags<2 { city_sync(mut game.scene.save) }"
+        entry.write_text(substitute(entry.read_text(encoding="utf-8"), [
+            ("provide { Host }", "provide { Host, CityStore, std.sys.Host }"),
+            ("let last = Host.now()", io + "\n        let last = Host.now()"),
+            ("if result != 0 || capture", io + "\n            if result != 0 || capture"),
+        ]), encoding="utf-8")
+        sync = folder / "citysync.blood"
+        sync.write_text(substitute(sync.read_text(encoding="utf-8"), [
+            ("needs { CityStore }", "needs { CityStore, std.sys.Fs }")
+        ]), encoding="utf-8")
+    runtime = folder / "runtime.blood"
+    # Reset returns the driver home, preserving edits even if storage failed.
+    reset = ("let saved = std.mem.replace(mut app.scene.save,CitySave {})\n"
+             "        app.scene = Scene {save:move saved}")
+    hooks = [("app.scene = Scene {}", reset)]
+    if not native:
+        io = "if app.profile.replay==0 { provide { CityStore } { city_sync(mut app.scene.save) } }"
+        call = "draw_frame(mut app,dt,snapshot)"
+        hooks.append(("{ " + call + " }", f"""{{
+        {io}
+        let result = {call}
+        {io}
+        result
+    }}"""))
+    runtime.write_text(substitute(runtime.read_text(encoding="utf-8"), hooks), encoding="utf-8")
+
+
+def network_stage(folder, native, squad):
+    runtime = folder / "runtime.blood"
+    runtime.write_text(substitute(runtime.read_text(encoding="utf-8"), [
+        ("provide { Host, std.tasks.PoolTasks } { draw_frame", "provide { Host, NetDevice, std.tasks.PoolTasks } { draw_frame"),
+        ("snapshot: i32) -> i32 needs { Host, std.tasks.Tasks }", "snapshot: i32) -> i32 needs { Host, NetDevice, std.tasks.Tasks }"),
+        ("// NETPLAY_READ", "if app.profile.replay == 0 { network_read(mut app,mut keys) }"),
+        ("// NETPLAY_WRITE", "if app.profile.replay == 0 && sample.steps > 0 { network_write(mut app.scene.link) }"),
+    ]), encoding="utf-8")
+    if native:
+        shutil.copyfile(HOST / "netplay.h", folder / "netplay.h")
+        host = folder / "host.c"
+        profile = "#define ROINA_SQUAD 1\n" if squad else ""
+        host.write_text(profile + "#define ROINA_NETWORK 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
+        manifest = folder / "package.blood"
+        spec = manifest.read_text(encoding="utf-8")
+        before, sep, windows = spec.partition("windows: Link")
+        if not sep:
+            raise SystemExit("Missing Windows linker settings")
+        windows = substitute(windows, [('libs: ["SDL2"]', 'libs: ["SDL2","ws2_32"]')])
+        manifest.write_text(before + sep + windows, encoding="utf-8")
+
+
+def network_html(page, squad):
+    config = "const squadMode = " + ("true" if squad else "false") + ";\n"
+    return substitute(page, [
+        ("// NETPLAY_DEVICE", config + (HOST / "netplay.js").read_text(encoding="utf-8")),
+        ("env: host.imports", "env: { ...host.imports, ...netDevice.imports }"),
+        ("// NETPLAY_CLOSE", "netDevice.close();"),
+        ("// NETPLAY_START", "if (!replay) netDevice.start();"),
+        ("// NETPLAY_INSPECT", "net: (i) => wasm.roina_net_inspect(state, i),"),
+    ])
+
+
 def stage(folder, name, target):
     config, files = source_set(name)
     try:
         model = model_options(config)
+        if config.get("tree_stream") and "tree_model" not in config:
+            raise ValueError("tree_stream requires tree_model")
         if "tree_model" in config:
             import mesh_hierarchy
             obj = SRC / "samples" / sample_name(name) / config["tree_model"]
             data = mesh_hierarchy.cook(model_bytes(obj), config.get("tree_limit", 128))
+            if config.get("tree_stream"):
+                data, payload = mesh_hierarchy.split_packets(data)
+                (folder / "model.rtree").write_bytes(payload)
             (folder / "imported.blood").write_bytes(data)
         if "walk_model" in config:
             obj = SRC / "samples" / sample_name(name) / config["walk_model"]
@@ -282,6 +381,11 @@ def stage(folder, name, target):
     except ValueError as exc:
         raise SystemExit(f"{name}: {exc}") from exc
     native = target == "native"
+    if "citysave" in config["modules"]:
+        files.append(SRC / "modules/citysave/device" / ("native.blood" if native else "html.blood"))
+        key = f"roina-city-v1-{name}-{config['world_seed']}.bin"
+        (folder / "city-file.blood").write_text(
+            'namespace roina\npriv fn city_file() -> str { "' + key + '" }\n', encoding="utf-8")
     if native:
         files += [HOST / "host.c", HOST / "desktop.blood"]
         vendor = SRC / "vendor"
@@ -308,6 +412,21 @@ def stage(folder, name, target):
             dest.write_text(re.sub(r'^@export\("roina_[a-z_]+"\)$', '', text, flags=re.M), encoding="utf-8")
         else:
             shutil.copyfile(path, dest)
+    if {"netplay", "squad"}.intersection(config["modules"]):
+        network_stage(folder, native, "squad" in config["modules"])
+    if native and config.get("tree_stream"):
+        shutil.copyfile(HOST / "tree.h", folder / "tree.h")
+        host = folder / "host.c"
+        source = substitute(host.read_text(encoding="utf-8"), [
+            ("void roina_close(void) {", "static void tree_close(void);\nvoid roina_close(void) {\n    tree_close();"),
+        ])
+        host.write_text(source + '\n#include "tree.h"\n', encoding="utf-8")
+    if "citysave" in config["modules"]:
+        city_storage_stage(folder, native)
+    if native and "shadowmap" in config["modules"]:
+        shutil.copyfile(HOST / "shadow.h", folder / "shadow.h")
+        host = folder / "host.c"
+        host.write_text("#define ROINA_SHADOW 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
     if native and model and supports_webgpu(config):
         shutil.copyfile(HOST / "mesh-compute.h", folder / "mesh-compute.h")
         host = folder / "host.c"
@@ -366,13 +485,28 @@ def cook(entry, module, output, secondary=None, ridge=None):
         return (result, (folder / secondary).read_bytes()) if secondary else result
 
 
-def web_host(pack, pages=None, webgpu=False):
+def web_host(pack, pages=None, webgpu=False, tree=None, shadowmap=False):
     source = (HOST / "web.js").read_text(encoding="utf-8")
+    if shadowmap:
+        source = substitute(source, [
+            ("// SHADOW_DEVICE", (HOST / "shadow.js").read_text(encoding="utf-8")),
+            ("// SHADOW_IMPORTS", "...shadowImports,"),
+            ("// SHADOW_RELEASE", "shadowClose();"),
+        ])
     if webgpu:
         marker = "// MESH_DEVICE"
         if source.count(marker) != 1:
             raise SystemExit("Missing WebGPU adapter hook")
         source = source.replace(marker, (HOST / "mesh-gpu.js").read_text(encoding="utf-8"))
+    if tree is not None:
+        if pack is not None or webgpu or source.count("// VT_RELEASE") != 2:
+            raise SystemExit("Tree streaming requires an exclusive device")
+        encoded = base64.b64encode(tree).decode("ascii")
+        device = (HOST / "tree.js").read_text(encoding="utf-8")
+        return substitute(source, [
+            ("// VT_DEVICE", f'const treeEncoded = "{encoded}";\n' + device),
+            ("// VT_IMPORTS", "...treeImports,"),
+        ]).replace("// VT_RELEASE", "treeClose();")
     if pack is None:
         return source
     encoded = base64.b64encode(pack).decode("ascii")
@@ -391,7 +525,15 @@ def web_host(pack, pages=None, webgpu=False):
 def build(name, target, test, pack=None):
     with tempfile.TemporaryDirectory(prefix="roina-") as directory:
         folder = Path(directory)
+        vulkan = target == "vulkan"
+        if vulkan:
+            if (SRC / "samples" / (name+"-vulkan")).exists():
+                raise SystemExit("Vulkan output collides with an existing sample")
+            target = "native"
         config = stage(folder, name, target)
+        if vulkan:
+            import blood_vulkan
+            blood_vulkan.stage(folder, config["modules"])
         def blood(*args):
             subprocess.run(["blood", *args], cwd=folder, check=True)
         if test:
@@ -407,7 +549,7 @@ def build(name, target, test, pack=None):
         notices = {key: SRC / f"notices/{key}.txt" for key, sources in licenses.items()
                    if sources.intersection(config["modules"])}
         if target == "native":
-            dest = ROOT / "dist-native" / name
+            dest = ROOT / "dist-native" / (name+"-vulkan" if vulkan else name)
             dest.mkdir(exist_ok=True, parents=True)
             out = dest / ("Roina.exe" if os.name == "nt" else "Roina")
             blood("build", "roina.main", "--release", "-o", str(out))
@@ -422,6 +564,10 @@ def build(name, target, test, pack=None):
                 shutil.copyfile(folder / "model.rgeo", dest / "model.rgeo")
             else:
                 (dest / "model.rgeo").unlink(missing_ok=True)
+            if config.get("tree_stream"):
+                shutil.copyfile(folder / "model.rtree", dest / "model.rtree")
+            else:
+                (dest / "model.rtree").unlink(missing_ok=True)
             if pack is not None:
                 (dest / "atlas.rsvt").write_bytes(pack)
             if pages is not None:
@@ -435,6 +581,11 @@ def build(name, target, test, pack=None):
             blood("build", "roina", "--emit", "cdylib", "--target", "wasm32-unknown",
                   "--release", "-o", str(wasm))
             page = (HOST / "index.html").read_text(encoding="utf-8")
+            if {"netplay", "squad"}.intersection(config["modules"]):
+                page = network_html(page, "squad" in config["modules"])
+            if "citysave" in config["modules"]:
+                init = "host = createHost(freshCanvas(), receive, freshCanvas);"
+                page = substitute(page, [(init, init + "\n" + (HOST / "city.js").read_text(encoding="utf-8"))])
             for key, path in notices.items():
                 notice = html.escape(path.read_text(encoding="utf-8"))
                 marker = "{{NOTICE}}</details>"
@@ -445,7 +596,9 @@ def build(name, target, test, pack=None):
             for key, value in {
                 "TITLE": html.escape(config["title"]),
                 "NOTICE": html.escape(NOTICE.read_text(encoding="utf-8")),
-                "HOST": web_host(pack, pages, supports_webgpu(config)),
+                "HOST": web_host(pack, pages, supports_webgpu(config),
+                                 (folder / "model.rtree").read_bytes() if config.get("tree_stream") else None,
+                                 shadowmap="shadowmap" in config["modules"]),
                 "WASM": base64.b64encode(wasm.read_bytes()).decode("ascii"),
             }.items():
                 token = "{{" + key + "}}"
@@ -461,7 +614,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["build", "test"])
     parser.add_argument("game", help="folder under native/samples")
-    parser.add_argument("target", choices=["native", "html", "both"], nargs="?", default="both")
+    parser.add_argument("target", choices=["native", "html", "both", "vulkan"], nargs="?", default="both")
     args = parser.parse_args()
     version = subprocess.check_output(["blood", "--version"], text=True).split()
     if version[:2] != ["blood", VERSION]:

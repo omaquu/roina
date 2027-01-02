@@ -159,6 +159,7 @@
       }
 
       function release(trapped = false) {
+        // NETPLAY_CLOSE
         cancelAnimationFrame(raf);
         screen.removeEventListener("webglcontextlost", contextLost);
         if (qa) delete window.roina;
@@ -215,6 +216,7 @@
         return screen;
       }
 
+      // NETPLAY_DEVICE
       async function start() {
         trace.length = 0;
         save.hidden = true;
@@ -244,11 +246,13 @@
             return;
           }
           host.clearJobs();
+          // NETPLAY_START
           frames = 0;
           if (qa) window.roina = {
             workers,
             poolWidth: wasm.roina_pool_width(state),
             get frames() { return frames; },
+            // NETPLAY_INSPECT
             metric: () => wasm.roina_metric(state),
             test: () => wasm.roina_test(),
           };

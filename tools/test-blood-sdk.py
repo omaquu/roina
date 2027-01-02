@@ -210,6 +210,15 @@ class Projects(unittest.TestCase):
         self.assertEqual(sdk.manifest(game), dict(spec, title="gallery", model="model.obj",
                                                    cluster_triangles=128))
 
+    def test_sun_map_is_opt_in(self):
+        for selected in (["shadowmap"], ["pbr", "shadowmap"], ["lighting", "shadowmap"]):
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options({"modules": selected})
+        selected = {"modules": ["pbr", "lighting", "shadowmap"]}
+        self.assertIsNone(sdk.blood.model_options(selected))
+        self.assertNotIn("roina_shadow_pass", sdk.blood.web_host(None))
+        self.assertIn("roina_shadow_pass", sdk.blood.web_host(None, shadowmap=True))
+
     def test_paged_import_requires_an_exclusive_pbr_bank(self):
         with self.assertRaisesRegex(ValueError, "--model"):
             sdk.main(["new", "gallery", "--paged"])

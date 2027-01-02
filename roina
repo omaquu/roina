@@ -15,8 +15,8 @@ import blood
 import bloodlathe
 
 
-STARTERS = ("relay", "arcana", "spectrum", "kinetic", "silk", "crowd", "lantern",
-            "frontier", "valley", "patrol", "crossing", "terrace", "yieldway", "sund", "sand", "echo")
+STARTERS = ("relay", "duet", "squad", "arcana", "spectrum", "kinetic", "silk", "crowd", "lantern", "helio",
+            "frontier", "valley", "city", "patrol", "crossing", "terrace", "yieldway", "sund", "sand", "echo")
 
 
 def examples(query):
@@ -103,8 +103,8 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
     config = manifest(template)
     walk = blood.model_bytes(template / config["walk_model"]) if "walk_model" in config else None
     if seed is not None:
-        if starter not in ("frontier", "valley") or not 0 <= seed < 2**64:
-            raise ValueError("--seed needs --template frontier or valley and an unsigned 64-bit integer")
+        if starter not in ("frontier", "valley", "city") or not 0 <= seed < 2**64:
+            raise ValueError("--seed needs --template frontier, valley or city and an unsigned 64-bit integer")
         config["world_seed"] = seed
     check_title(title)
     config["title"] = title
@@ -139,6 +139,8 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
 
 
 def export(name, target):
+    if target == "vulkan" and sys.platform != "linux":
+        raise ValueError("Vulkan builds require Linux")
     if target == "windows" and not WINDOWS:
         raise ValueError("Build Windows packages on Windows x64 with PowerShell 7 and MSVC")
     if WINDOWS and target != "html":
@@ -150,6 +152,8 @@ def export(name, target):
     subprocess.run(cmd, cwd=ROOT, check=True)
     if target in ("html", "both"):
         print(f"dist-web/{name}.html")
+    if target == "vulkan":
+        print(f"dist-native/{name}-vulkan/")
     if target in ("native", "windows", "both"):
         print(f"dist-native/{name}/")
 
@@ -182,7 +186,7 @@ def main(argv):
     source.add_argument("--model", type=Path, help="copy an OBJ and start a Prism viewer project")
     new.add_argument("--paged", action="store_true", help="use the streamed Quarry OBJ template")
     new.add_argument("--hierarchy", action="store_true", help="use the three-level Facets OBJ viewer")
-    new.add_argument("--seed", type=int, help="64-bit world seed for the frontier or valley template")
+    new.add_argument("--seed", type=int, help="64-bit world seed for the frontier, valley or city template")
     new.add_argument("--title", help="HTML title (default: project name)")
     test = commands.add_parser("test", help="check, lint and run native Blood tests")
     run = commands.add_parser("run", help="build and launch the desktop game")
@@ -190,7 +194,7 @@ def main(argv):
     build = commands.add_parser("build", help="export HTML, a desktop package or both")
     for command in (new, test, run, build):
         command.add_argument("game", help="project name under native/samples")
-    build.add_argument("target", choices=("html", "native", "windows", "both"))
+    build.add_argument("target", choices=("html", "native", "windows", "both", "vulkan"))
     args = parser.parse_args(argv)
     if args.action == "examples":
         print(json.dumps(examples(args.query)))

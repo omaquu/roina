@@ -4,6 +4,7 @@ namespace roina
 // another frame. Material response and display transfer are shared with PBR.
 pub fn fragment_shader() -> str {
     let source = pbr_inputs()
+    source.push(sun_extension())
     source.push(r#"
 layout(std140) uniform Lighting {
     vec4 counts;       // light count, shape count, shadow mode, sun slope
@@ -69,6 +70,9 @@ vec3 litLobe(vec3 n,vec3 v,vec3 l,vec3 base,vec4 m) {
 "#)
     source.push(pbr_lobe())
     source.push(r#"
+#ifdef ROINA_SUN_MAP
+    direct=coatDirect(direct,nv,nl,nh,vh);
+#endif
     return direct*nl;
 }
 
@@ -78,10 +82,17 @@ vec3 litSurface(vec3 n,vec3 v,vec3 sunDir,vec3 base,vec4 m) {
     vec3 envF=f0+(max(vec3(1.0-max(m.x,0.045)),f0)-f0)*fifth(1.0-nv);
     vec3 indirect=(1.0-envF)*(1.0-m.y)*base*atmosphere(n,sunDir,1.0)
                  +envF*atmosphere(reflect(-v,n),sunDir,m.x);
+#ifdef ROINA_SUN_MAP
+    indirect=coatEnvironment(indirect,reflect(-v,n),sunDir,nv);
+#endif
     vec3 radiance=m.w*base+air.rgb*m.z*indirect;
     vec3 start=world+n*air.w;
     if (sun.w>0.0 && dot(n,sunDir)>0.0) {
+#ifdef ROINA_SUN_MAP
+        float shade=mapVisibility(world,n,sunDir);
+#else
         float shade=transmittance(start,sunDir,100000.0,counts.w);
+#endif
         radiance+=litLobe(n,v,sunDir,base,m)*shade*sun.w*warmth;
     }
     int count=int(counts.x);

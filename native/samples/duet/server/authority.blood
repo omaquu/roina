@@ -1,0 +1,51 @@
+namespace roina
+
+@repr(C)
+pub struct Room {
+    first:netplay.Link = netplay.Link {role:1}
+    second:netplay.Link = netplay.Link {role:1}
+}
+
+@export("roina_room_size")
+pub fn room_size() -> u32 { std.mem.size_of<Room>().to_u32() }
+
+@export("roina_room_open")
+pub fn room_open(mut room:Room) -> () { room = Room {} }
+
+// A replacement connection starts with zero held buttons and its own
+// sequence space. Both peer and dedicated authorities run duet_tick.
+pub fn room_tick(mut room:Room,changed:i32,one:[i32;8],two:[i32;8]) {
+    if (changed & 1) != 0 {
+        room.first = netplay.Link {role:1,data:room.first.data}
+    }
+    if (changed & 2) != 0 { room.second = netplay.Link {role:1} }
+    let _a = netplay.receive(mut room.first,one)
+    let _b = netplay.receive(mut room.second,two)
+    let u = netplay.consume(mut room.first)
+    let v = netplay.consume(mut room.second)
+    room.first.data[1] = netplay.next(room.first.data[1])
+    duet_tick(mut room.first.data,u,v)
+}
+
+@export("roina_room_step")
+pub fn room_step(mut room:Room,changed:i32,commands:[i32],mut out:[i32]) -> i32 {
+    if commands.len() != 16 || out.len() != 8 { return 0 }
+    let a:[i32;8] = [0;8]
+    let b:[i32;8] = [0;8]
+    for i in 0u64..8 { a[i] = commands[i]; b[i] = commands[i+8] }
+    room_tick(mut room,changed,a,b)
+    for i in 0u64..8 { out[i] = room.first.data[i] }
+    1
+}
+
+test "server commands have separate sequence spaces and reconnect clears a release" {
+    let room = Room {}
+    for i in 1i32..41 {
+        room_tick(mut room,0,netplay.input_packet(i,1),netplay.input_packet(i,2))
+    }
+    assert room.first.data[6] == 1 && room.first.data[3] == 260 && room.first.data[5] == 740
+    room_tick(mut room,2,netplay.input_packet(39,2),netplay.input_packet(1,1))
+    assert room.first.data[3] == 254 && room.first.data[5] == 734
+    room_tick(mut room,3,[0;8],[0;8])
+    assert room.first.data[3] == 254 && room.first.data[5] == 734
+}

@@ -12,6 +12,7 @@ on:
       - 'engine/**/build.json'
       - 'tools/*blood*'
       - 'tools/*lathe*'
+      - 'tools/duet-server.py'
       - 'tools/mesh_hierarchy.py'
       - 'tools/atlas-*.blood'
       - 'tools/qa-water.mjs'
@@ -24,7 +25,7 @@ on:
       - '.github/workflows/blood.yml'
   push:
     branches: [develop, main]
-    paths: ['roina', 'roina.cmd', 'hub/catalog.json', 'native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/*lathe*', 'tools/mesh_hierarchy.py', 'tools/atlas-*.blood', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
+    paths: ['roina', 'roina.cmd', 'hub/catalog.json', 'native/**', 'engine/**/*.blood', 'tools/*blood*', 'tools/*lathe*', 'tools/duet-server.py', 'tools/mesh_hierarchy.py', 'tools/atlas-*.blood', 'tools/qa-water.mjs', 'tools/qa-audio.mjs', 'tools/*modules.py', 'tools/qa-jobs.py', 'tools/qa-profile*', 'tools/qa-terrain.py', 'tools/qa-stream-host.c', '.github/workflows/blood.yml']
 permissions:
   contents: read
 
@@ -51,6 +52,130 @@ jobs:
         with:
           name: roina-windows-x64
           path: dist-native/
+          if-no-files-found: error
+          retention-days: 14
+
+  multiplayer:
+    name: Linux match server, Duet and 64-player Squad
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      BLOOD_CPU: generic
+      BLOOD_THREADS: '4'
+      BLOOD_NO_VERDICT_CACHE: '1'
+      SDL_AUDIODRIVER: dummy
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Install Blood 0.0.28 and native dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 libclang-rt-19-dev libsdl2-dev libgl1-mesa-dri xvfb xauth python3-venv
+          mkdir -p "$RUNNER_TEMP/tool"
+          cd "$RUNNER_TEMP/tool"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o compiler.tar.gz
+          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  compiler.tar.gz" | sha256sum -c -
+          tar xzf compiler.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"
+      - name: Build Blood clients and headless server
+        run: |
+          python3 -m venv "$RUNNER_TEMP/net"
+          source "$RUNNER_TEMP/net/bin/activate"
+          python -m pip install websockets==16.0
+          ./roina new copilot --template duet
+          ./roina test copilot
+          ./roina build duet both
+          dist-native/duet/Roina --self-test
+          ./roina build squad both
+          python tools/qa-blood-net-native.py
+          python tools/duet-server.py --package dist-server/duet
+      - name: Verify the packaged server and direct data channels
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          source "$RUNNER_TEMP/net/bin/activate"
+          python dist-server/duet/server.py > "$RUNNER_TEMP/duet.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; cat "$RUNNER_TEMP/duet.log"' EXIT
+          for i in {1..100}; do
+            grep -q '^Duet ready' "$RUNNER_TEMP/duet.log" && break
+            sleep 0.1
+          done
+          grep -q '^Duet ready' "$RUNNER_TEMP/duet.log"
+          xvfb-run -a python tools/qa-blood-room.py
+          node tools/qa-blood-netplay.mjs --server
+          node tools/qa-blood-netplay.mjs --loopback
+          node tools/qa-blood-netplay.mjs --rooms --loopback
+      - name: Fill the Squad match and check two WebSocket players
+        run: |
+          source "$RUNNER_TEMP/net/bin/activate"
+          python dist-server/duet/server.py --players 64 > "$RUNNER_TEMP/squad.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; cat "$RUNNER_TEMP/squad.log"' EXIT
+          for i in {1..100}; do
+            grep -q '^Squad ready' "$RUNNER_TEMP/squad.log" && break
+            sleep 0.1
+          done
+          grep -q '^Squad ready' "$RUNNER_TEMP/squad.log"
+          xvfb-run -a python tools/qa-blood-squad.py
+          node tools/qa-blood-squad.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-duet-server-linux-x64
+          path: dist-server/duet/
+          if-no-files-found: error
+          retention-days: 14
+
+  vulkan:
+    name: Vulkan 1.1 and OpenGL parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BLOOD_CPU: generic
+      BLOOD_THREADS: '4'
+      BLOOD_NO_VERDICT_CACHE: '1'
+      SDL_AUDIODRIVER: dummy
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Blood 0.0.28 and native dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 libclang-rt-19-dev libsdl2-dev libgl1-mesa-dri xvfb xauth libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers glslang-tools
+          mkdir -p "$RUNNER_TEMP/tool"
+          cd "$RUNNER_TEMP/tool"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o compiler.tar.gz
+          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  compiler.tar.gz" | sha256sum -c -
+          tar xzf compiler.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"
+      - name: Verify the swapchain and offscreen targets with lavapipe
+        run: |
+          export VK_DRIVER_FILES=$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)
+          test -f "$VK_DRIVER_FILES"
+          test -f /usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json
+          for game in relay lantern squad helio; do
+            ./roina build "$game" vulkan
+            dist-native/"$game-vulkan"/Roina --self-test
+            cp "$RUNNER_TEMP/tool/THIRD-PARTY-NOTICES.md" "$RUNNER_TEMP/tool/UNICODE-LICENSE.txt" dist-native/"$game-vulkan"/
+          done
+          ./roina build relay native
+          ./roina build lantern native
+          ./roina build helio native
+          xvfb-run -a python3 tools/qa-blood-vulkan.py
+          tar -C dist-native -czf roina-vulkan-linux-x64.tar.gz relay-vulkan lantern-vulkan squad-vulkan helio-vulkan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: roina-vulkan-linux-x64
+          path: roina-vulkan-linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 14
 
@@ -119,7 +244,7 @@ jobs:
           python3 tools/qa-terrain.py
           BLOOD_THREADS=1 python3 tools/blood.py test sand
           BLOOD_THREADS=1 python3 tools/blood.py test probe
-          for game in sund probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz; do
+          for game in sund duet squad probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern helio valley city frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -141,6 +266,9 @@ jobs:
           xvfb-run -a python3 tools/qa-profile.py
           # Redirect only the game's stdout. Keep Xvfb and SDL diagnostics in the job log.
           xvfb-run -a sh -c 'dist-native/relay/Roina --benchmark > checks/relay.jsonl'
+          xvfb-run -a sh -c 'dist-native/city/Roina --benchmark > checks/city.jsonl'
+          xvfb-run -a python3 tools/qa-blood-city.py
+          xvfb-run -a sh -c 'dist-native/helio/Roina --benchmark > checks/helio.jsonl'
           xvfb-run -a sh -c 'dist-native/valley/Roina --benchmark > checks/valley.jsonl'
           xvfb-run -a sh -c 'dist-native/prism/Roina --benchmark > checks/prism.jsonl'
           xvfb-run -a sh -c 'dist-native/arcana/Roina --benchmark > checks/arcana.jsonl'
@@ -169,7 +297,7 @@ jobs:
           xvfb-run -a python3 tools/qa-blood-gpu-hiz.py
           xvfb-run -a sh -c 'MESA_GL_VERSION_OVERRIDE=3.3 ROINA_GPU=1 dist-native/prism/Roina --benchmark > checks/fallback.jsonl'
           grep -q '"type":"asset"' checks/fallback.jsonl
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund duet squad probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern helio valley city frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci
@@ -185,6 +313,7 @@ jobs:
           node tools/qa-blood-dynamics.mjs
           node tools/qa-blood-dispatch.mjs
           python3 tools/qa-blood-dispatch.py --compare
+          node tools/qa-blood-city.mjs
           node tools/qa-blood-valley.mjs
           node tools/qa-blood-frontier.mjs
           python3 tools/qa-blood-frontier.py --compare
@@ -199,6 +328,8 @@ jobs:
           node tools/qa-blood-crowd.mjs
           cp "$RUNNER_TEMP/lantern.ppm" dist-native/lantern/roina.ppm
           node tools/qa-blood-lighting.mjs
+          cp "$RUNNER_TEMP/helio.ppm" dist-native/helio/roina.ppm
+          node tools/qa-blood-shadowmap.mjs
           xvfb-run -a python3 tools/test-blood-meshtree.py --render
           node tools/qa-blood-touch.mjs
           node tools/qa-water.mjs
@@ -225,6 +356,10 @@ jobs:
             checks/terrace.png
             checks/partition.png
             checks/yieldway.png
+            checks/city-mobile.png
+            checks/city.jsonl
+            checks/helio*.png
+            checks/helio.jsonl
             checks/valley-web.png
             checks/valley.jsonl
             checks/patrol.png

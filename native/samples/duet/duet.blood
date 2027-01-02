@@ -1,0 +1,170 @@
+namespace roina
+
+@repr(C)
+pub struct Scene {
+    link: netplay.Link = netplay.Link {}
+    last_score:i32 = 0
+    spark:i32 = -1
+    hud_score:i32 = -1
+    hud_mode:i32 = -1
+    width:i32 = 0
+    height:i32 = 0
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    duet_step(mut s.link,keys)
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    let d = s.link.data
+    let pos = d[2].to_f64()+1001.0*(d[3].to_f64()+1001.0*(d[4].to_f64()+1001.0*d[5].to_f64()))
+    d[6].to_f64()+std.f64.min(0.999999999,pos/1004006004001.0)
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    let k:[i32;11] = [0;11]
+    k[3] = 1
+    for _ in 0..40 { game_tick(mut s,k) }
+    s.link.data[6] == 1 && s.link.data[1] == 40
+}
+
+priv fn cockpit(w:i32,h:i32,role:i32,score:i32,paused:i32,left:bool,right:bool,view:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(w/505,h/305))
+    let screen = Hud {
+        dx:2.0f32*scale.to_f32()/w.to_f32(), dy:2.0f32*scale.to_f32()/h.to_f32(),
+        vertices:Vec.with_capacity<f32>(48000)
+    }
+    let width = w/scale
+    let height = h/scale
+    let gold = 0xffaa52u32
+    let blue = 0x54f6ffu32
+    let pale = 0xe9ebffu32
+    let mode = if role == 0 { "P1 / MIRROR" } else if role == 1 || role == 3 { "P1 / CYAN" } else { "P2 / AMBER" }
+    let accent = if role == 2 || role == 4 { gold } else { blue }
+    let name = if paused != 0 { "PAUSED" } else { "DUET" }
+    screen.rect(10,9,3,28,accent)
+    screen.label(19,10,2,name,pale)
+    screen.label(19,29,1,mode,accent)
+    let word = "$score"
+    let x = width-12-word.len().to_i32()*12
+    screen.label(x,10,2,word,IVORY)
+    screen.label(width-41,29,1,if score==1 { "LINK" } else { "LINKS" },gold)
+    for i in 0i32..8 {
+        screen.rect(width-74+i*8,40,6,2,if i<score%8 { gold } else { 0x555579 })
+    }
+    let y = height-22
+    if width > 205 && height > 130 {
+        let prompt = if left && !right { "P1 READY / WAIT FOR P2" } else if !left && right { "P2 READY / WAIT FOR P1" }
+            else if view==0 {
+                if width<490 { "MATCH BOTH RINGS" } else { "WASD / MATCH BOTH RINGS     C / GUIDES" }
+            }
+            else if view==1 { "C / GUIDES OFF" } else { "C / STRONG GUIDES" }
+        let start = (width-prompt.len().to_i32()*6)/2
+        screen.label(start,y,1,prompt,pale)
+        screen.rect(start-15,y,7,7,if left { IVORY } else { blue })
+        screen.rect(width-start+7,y,7,7,if right { IVORY } else { gold })
+    }
+    screen.vertices
+}
+
+priv fn pilot(mut q:Queue,id:i32,x0:i32,z0:i32,x1:i32,z1:i32,clock:f64,view:i32,axes:[f64;2]) -> bool {
+    let x = axes[0]*(x0-500).to_f64()
+    let z = axes[1]*(z0-500).to_f64()
+    let dx = axes[0]*(x1-x0).to_f64()
+    let dz = axes[1]*(z1-z0).to_f64()
+    let len = std.f64.sqrt(dx*dx+dz*dz)
+    let locked = docked(x1-x0,z1-z0)
+    let theta = if locked { if id==3 { 0.0f64 } else { CYCLE/2.0 } } else { std.f64.atan2(dx,-dz) }
+    let spin = if id == 3 { clock*0.55 } else { -clock*0.55 }
+    let pulse = std.f64.sin(clock*4.0)
+    let reach = if locked { 1.16f64 } else { 1.0+0.035*pulse }
+    q.add(id+2,transform(x+dx,-11.0,z+dz,spin,reach),112.0)
+    q.add(id+3,transform(x+dx,-5.0,z+dz,-spin,0.84+0.14*pulse),36.0)
+    if view != 1 && len>165.0 && !locked {
+        let n = std.f64.min(28.0,std.f64.floor((len-125.0)/27.0)).to_i32()
+        let phase = clock-std.f64.floor(clock)
+        for i in 0i32..n {
+            let f = (70.0+(len-160.0)*(i.to_f64()+phase)/n.to_f64())/len
+            let scale = if view == 0 { 0.86f64 } else { 1.7 }
+            q.add(id+4,transform(x+dx*f,-22.0,z+dz*f,theta,scale),10.0)
+        }
+    }
+    let engine = transform(x-37.0*std.f64.sin(theta),6.0,z+37.0*std.f64.cos(theta),theta,1.0)
+    let exhaust = if locked { 0.15f32 } else { (0.75+0.24*std.f64.sin(clock*23.0)).to_f32() }
+    engine[8] *= exhaust
+    engine[10] *= exhaust
+    q.add(id+1,engine,58.0)
+    q.add(id,transform(x,10.0,z,theta,1.0),66.0)
+    locked
+}
+
+priv fn celebration(mut q:Queue,index:i32,age:i32,axes:[f64;2]) {
+    let t = age.to_f64()/27.0
+    let last = duet_targets((index+255)&255)
+    for k in 0u64..2 {
+        let base = k.to_i32()*5+7
+        let x = (last[2*k]-500).to_f64()*axes[0]
+        let z = axes[1]*(last[2*k+1]-500).to_f64()
+        for i in 0i32..20 {
+            let a = CYCLE*i.to_f64()/20.0+t*0.35
+            let r = 62.0+(1.0-(1.0-t)*(1.0-t))*(95.0+30.0*(i%3).to_f64())
+            q.add(base,transform(x+r*std.f64.cos(a),30.0,z+r*std.f64.sin(a),a,(1.0-t)*2.1),12.0)
+        }
+    }
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    let aspect = width.to_f64()/height.to_f64()
+    // Give portrait screens the long side of the arena without turning
+    // either pilot's controls or changing the shared simulation.
+    let upright = aspect < 1.0
+    let axes:[f64;2] = if upright { [1.0,1.36] } else { [1.36,1.0] }
+    let turn = if upright { CYCLE/4.0 } else { 0.0 }
+    let lens = if upright { std.f64.max(0.279,0.192/aspect) } else { std.f64.max(0.209,0.254/aspect) }
+    let camera:[f64;10] = [0.0,3200.0,0.0,0.0,0.0,0.0,lens,aspect,500.0,4600.0]
+    let frame:[f32;48] = [0.0;48]
+    frame[20] = -0.5
+    frame[21] = 0.75
+    frame[22] = -0.44
+    frame[23] = 3.2
+    for i in 0i32..6 {
+        let mat = if i==0 { Material { roughness:0.34,metallic:0.33 } }
+            else if i==1 { Material { roughness:0.22,metallic:0.76 } }
+            else if i==2 { Material { roughness:0.28,metallic:0.37,emission:0.35 } }
+            else { Material { ao:0.0,emission:1.0 } }
+        if !set_material(mut frame,i,mat) { return false }
+    }
+    let d = s.link.data
+    let t = (d[1]%216000).to_f64()/60.0
+    let q = Queue {}
+    q.add(0,transform(0.0,0.0,0.0,turn,1.0),12005.0)
+    q.add(1,transform(0.0,-35.0,0.0,turn,1.0),940.0)
+    if upright {
+        q.add(2,transform(189.0,-76.0,-984.0,-0.43,1.24),243.0)
+        q.add(14,transform(-295.0,-76.0,978.0,0.0,0.74),89.0)
+    } else {
+        q.add(2,transform(-991.0,-76.0,-259.0,-0.43,1.37),270.0)
+        q.add(14,transform(949.0,-76.0,360.0,0.0,0.74),89.0)
+    }
+    let goal = duet_targets(d[7])
+    let left = pilot(mut q,3,d[2],d[3],goal[0],goal[1],t,view,axes)
+    let right = pilot(mut q,8,d[4],d[5],goal[2],goal[3],t,view,axes)
+    if d[6] != s.last_score {
+        s.last_score = d[6]
+        s.spark = if d[6] > 0 { d[1] } else { -1 }
+    }
+    if s.spark >= 0 && d[1] >= s.spark && d[1]-s.spark < 27 { celebration(mut q,d[7],d[1]-s.spark,axes) }
+    if !submit(q,camera,mut frame) { return false }
+    let ready = if left { 1i32 } else if right { 2 } else { 0 }
+    let mode = ready+4*paused+8*view+24*s.link.role
+    if s.hud_mode!=mode || s.hud_score!=d[6] || s.width!=width || s.height!=height {
+        if Host.mesh(13,cockpit(width,height,s.link.role,d[6],paused,left,right,view)) != 1 { return false }
+        s.hud_mode = mode
+        s.hud_score = d[6]
+        s.width = width
+        s.height = height
+    }
+    Host.draw(13,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}

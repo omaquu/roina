@@ -1,0 +1,191 @@
+namespace roina
+
+priv const CYCLE:f64 = 6.283185307179586
+priv const ICE:u32 = 0x23edff
+priv const FIRE:u32 = 0xff882f
+priv const IVORY:u32 = 0xfffada
+
+// Opaque ribbons and gradients use the emissive slot. Downward normals
+// keep the sun from brightening the distant sky or the luminous paint.
+priv fn paint(mut mesh:Vec<f32>,x:f64,z:f64,h:f64,color:u32) {
+    mesh.push(x.to_f32())
+    mesh.push(h.to_f32())
+    mesh.push(z.to_f32())
+    mesh.push(0.0)
+    mesh.push(-1.0)
+    mesh.push(0.0)
+    for shift in [16u32,8u32,0u32] {
+        let v = ((color>>shift)&255).to_f32()/255.0f32
+        mesh.push(v*v*v*0.88f32)
+    }
+    mesh.push(5.0)
+}
+
+priv fn stroke(mut m:Vec<f32>,ax:f64,az:f64,bx:f64,bz:f64,y:f64,w:f64,color:u32) {
+    let dx = bx-ax
+    let dz = bz-az
+    let length = std.f64.sqrt(dx*dx+dz*dz)
+    if length < 0.00001 { return }
+    let u = w*dz/(2.0*length)
+    let v = -w*dx/(2.0*length)
+    paint(mut m,ax+u,az+v,y,color)
+    paint(mut m,bx+u,bz+v,y,color)
+    paint(mut m,bx-u,bz-v,y,color)
+    paint(mut m,ax+u,az+v,y,color)
+    paint(mut m,bx-u,bz-v,y,color)
+    paint(mut m,ax-u,az-v,y,color)
+}
+
+// Angles run clockwise from the positive X axis. Width may cover the
+// whole disc, as for the glowing cores of the two beacons.
+priv fn arc(mut m:Vec<f32>,x:f64,z:f64,y:f64,r:f64,w:f64,a:f64,b:f64,n:i32,c:u32) {
+    let u = std.f64.cos(a)
+    let v = std.f64.sin(a)
+    for i in 1i32..n+1 {
+        let angle = a+(b-a)*i.to_f64()/n.to_f64()
+        let p = std.f64.cos(angle)
+        let q = std.f64.sin(angle)
+        paint(mut m,x+u*r,z+v*r,y,c)
+        paint(mut m,x+p*r,z+q*r,y,c)
+        paint(mut m,x+p*(r-w),z+q*(r-w),y,c)
+        if w < r {
+            paint(mut m,x+u*r,z+v*r,y,c)
+            paint(mut m,x+p*(r-w),z+q*(r-w),y,c)
+            paint(mut m,x+u*(r-w),z+v*(r-w),y,c)
+        }
+        u = p
+        v = q
+    }
+}
+
+priv fn halo(mut m:Vec<f32>,x:f64,z:f64,y:f64,r:f64,center:u32,edge:u32,n:i32) {
+    let u = r
+    let v = 0.0f64
+    for i in 1i32..n+1 {
+        let a = CYCLE*i.to_f64()/n.to_f64()
+        paint(mut m,x,z,y,center)
+        paint(mut m,x+u,z+v,y,edge)
+        u = r*std.f64.cos(a)
+        v = r*std.f64.sin(a)
+        paint(mut m,x+u,z+v,y,edge)
+    }
+}
+
+priv fn spread(mut seed:u32) -> f64 {
+    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223)
+    (seed>>8).to_f64()/16777216.0
+}
+
+priv fn stars() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(190000)
+    let seed = 78612u32
+    let deep = 0x201c42u32
+    halo(mut m,0.0,0.0,-160.0,12000.0,deep,0x0b0925,12)
+    halo(mut m,-775.0,-245.0,-145.0,615.0,0x653a92,deep,40)
+    halo(mut m,825.0,375.0,-140.0,520.0,0x1d6592,deep,40)
+    for i in 0i32..1300 {
+        let x = 4200.0*spread(mut seed)-2100.0
+        let z = 3600.0*spread(mut seed)-1800.0
+        let size = spread(mut seed)
+        let w = 0.7+size*size*2.7
+        let tint = if i%7==0 { 0x54f3ffu32 } else if i%3==0 { 0xffc7afu32 } else { 0x9ca8ffu32 }
+        if i%19 == 0 {
+            halo(mut m,x,z,-119.0,w*4.5,0xa0c4ff,deep,8)
+            stroke(mut m,x-w*3.0,z,x+w*3.0,z,-118.0,1.3,IVORY)
+            stroke(mut m,x,z-w*4.0,x,z+w*4.0,-118.0,1.3,IVORY)
+        } else {
+            stroke(mut m,x-w*0.5,z,x+w*0.5,z,-120.0,w,tint)
+        }
+    }
+    move m
+}
+
+// A banded planet, tilted by its instance transform. The orbit passes
+// behind the north hemisphere and in front of the south hemisphere.
+priv fn giant() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(40000)
+    let stripes:[u32;12] = [
+        0xffdf8f,0xffbb81,0xfb9268,0xf26a69,0xf98375,0xf25978,
+        0xbc436b,0x8e416c,0x8b3670,0x672b68,0x592459,0x421f54
+    ]
+    for i in 0i32..56 {
+        let a = -1.0+i.to_f64()/28.0
+        let b = -1.0+(i+1).to_f64()/28.0
+        let u = 100.0*std.f64.sqrt(std.f64.max(0.0,1.0-a*a))
+        let v = 100.0*std.f64.sqrt(std.f64.max(0.0,1.0-b*b))
+        let c = stripes[((i*12)/56).to_u64()]
+        let shade = 0x311d55u32
+        paint(mut m,-u,100.0*a,0.0,c)
+        paint(mut m,u,100.0*a,0.0,shade)
+        paint(mut m,v,100.0*b,0.0,shade)
+        paint(mut m,-u,100.0*a,0.0,c)
+        paint(mut m,v,100.0*b,0.0,shade)
+        paint(mut m,-v,100.0*b,0.0,c)
+    }
+    for i in 0i32..96 {
+        let a = CYCLE*i.to_f64()/96.0
+        let b = CYCLE*(i+1).to_f64()/96.0
+        let h = if i < 48 { 1.0f64 } else { -1.0 }
+        let color = if i < 24 { 0xe7a1bbu32 } else { 0xffcc98u32 }
+        stroke(mut m,167.0*std.f64.cos(a),30.0*std.f64.sin(a),167.0*std.f64.cos(b),30.0*std.f64.sin(b),h,6.0,color)
+        stroke(mut m,182.0*std.f64.cos(a),35.0*std.f64.sin(a),182.0*std.f64.cos(b),35.0*std.f64.sin(b),h,1.7,color)
+    }
+    move m
+}
+
+priv fn chart() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(100000)
+    // The cockpit computer draws a grid of tiny navigation fixes.
+    for i in -10i32..11 {
+        for j in -7i32..8 {
+            let x = i.to_f64()*68.0
+            let z = j.to_f64()*66.0
+            let s = if i%5==0 || j==0 { 3.0f64 } else { 1.4 }
+            stroke(mut m,x-s,z,x+s,z,0.0,2.2,0x455890)
+            stroke(mut m,x,z-s,x,z+s,0.0,2.2,0x455890)
+        }
+    }
+    for i in 0i32..4 {
+        let sx = if i%2==0 { 1.0f64 } else { -1.0 }
+        let sz = if i<2 { 1.0f64 } else { -1.0 }
+        let tint = if sx < 0.0 { ICE } else { FIRE }
+        stroke(mut m,sx*32.0,sz*529.0,sx*686.0,sz*529.0,1.0,3.3,0x655a95)
+        stroke(mut m,sx*736.0,sz*40.0,sx*736.0,sz*479.0,1.0,3.3,0x655a95)
+        stroke(mut m,sx*736.0,sz*479.0,sx*686.0,sz*529.0,1.0,4.0,tint)
+        stroke(mut m,sx*736.0,sz*430.0,sx*736.0,sz*480.0,1.0,4.0,tint)
+        stroke(mut m,sx*640.0,sz*529.0,sx*687.0,sz*529.0,1.0,4.0,tint)
+        for k in 0i32..4 {
+            let a = sx*(707.0-10.0*k.to_f64())
+            stroke(mut m,a,sz*513.0,a+sx*15.0,sz*498.0,1.0,3.0,tint)
+        }
+    }
+    for k in 1i32..4 {
+        let r = k.to_f64()*137.0
+        arc(mut m,0.0,0.0,1.0,r,1.9,0.0,CYCLE,120,0x343b68)
+    }
+    for k in 0i32..4 {
+        let a = CYCLE*k.to_f64()/4.0
+        arc(mut m,0.0,0.0,1.5,39.0,2.0,a+0.2,a+1.37,12,0x7082b3)
+    }
+    arc(mut m,0.0,0.0,2.0,14.0,4.0,0.0,CYCLE,4,0xab9ee7)
+    move m
+}
+
+// A small ice moon opposite the giant. The offset nested discs make a
+// crescent. Crater rims share the direction of the distant light.
+priv fn moon() -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(19000)
+    halo(mut m,0.0,0.0,0.0,104.0,0x2d67b2,0x709bff,56)
+    halo(mut m,0.0,0.0,1.0,100.0,0x16478a,0x42c8ee,56)
+    halo(mut m,17.0,6.0,2.0,90.0,0x232e67,0x372b69,56)
+    let pits:[f64;18] = [-41.0,-22.0,17.0,14.0,36.0,26.0,40.0,-45.0,11.0,
+        -33.0,48.0,8.0,66.0,-9.0,13.0,-17.0,-49.0,7.0]
+    for i in 0u64..6 {
+        let x = pits[i*3]
+        let z = pits[3*i+1]
+        let r = pits[3*i+2]
+        halo(mut m,x,z,3.0,r,0x1e1f4a,0x252253,16)
+        arc(mut m,x,z,4.0,r+1.5,2.7,-0.5,2.0,18,0x55559b)
+    }
+    move m
+}

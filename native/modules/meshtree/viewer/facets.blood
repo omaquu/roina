@@ -1,13 +1,13 @@
 namespace roina
 
 @repr(C)
-@derive(Copy)
 pub struct Scene {
     orbit:i32 = 0
     zoom:i32 = 0
     width:i32 = 0
     height:i32 = 0
     hud_key:i32 = -1
+    cache:meshtree.Cache = meshtree.Cache {}
 }
 
 pub fn game_tick(mut s:Scene,keys:[i32]) {
@@ -76,17 +76,11 @@ pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut wo
         if !set_material(mut frame,i,surface) { return false }
     }
     if !submit(q,camera,mut frame) { return false }
-    let pages = tree_directory()
-    let roots = pages.len()/21
-    let ready:[bool;168] = [true;168]
-    if view == 1 { for i in roots..pages.len() { ready[i] = false } }
-    if view == 2 { ready[5*roots] = false }
-    let tolerance = if view == 2 { 0.001f64 } else { 22.0 }
-    let cut = meshtree.device_cut(pages,ready[..pages.len()],camera,height,tolerance,16384,128)
-    if !submit_tree(8,cut,work.enabled) { return false }
-    let key = (view+3*paused)*20000+cut.triangles
+    let triangles = stream_tree(mut s.cache,8,camera,height,view,work)
+    if triangles < 0 { return false }
+    let key = (view+3*paused)*20000+triangles
     if key != s.hud_key || width != s.width || height != s.height {
-        if Host.mesh(1,overlay(width,height,view,paused,cut.triangles)) != 1 { return false }
+        if Host.mesh(1,overlay(width,height,view,paused,triangles)) != 1 { return false }
         s.hud_key = key
         s.width = width
         s.height = height

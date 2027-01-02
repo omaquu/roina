@@ -1,0 +1,78 @@
+namespace roina
+
+// Paired landing points reflected around the centre. The route crosses
+// the midpoint and changes direction. No step overlaps its predecessor.
+pub fn duet_targets(index:i32) -> [i32;4] {
+    let path:[i32;32] = [
+        250,210, 510,160, 815,370, 735,770,
+        360,815, 125,535, 370,410, 640,635,
+        890,265, 470,310, 170,765, 500,885,
+        830,590, 625,120, 110,370, 395,635
+    ]
+    let i = (index & 15).to_u64()*2
+    [path[i],path[i+1],1000-path[i],1000-path[i+1]]
+}
+
+priv fn docked(x:i32,y:i32) -> bool { x*x+y*y <= 2500 }
+
+priv fn steer(mut data:[i32;8],at:u64,keys:i32) {
+    let dx = ((keys>>3)&1)-((keys>>2)&1)
+    let dy = ((keys>>1)&1)-(keys&1)
+    let speed = if dx != 0 && dy != 0 { 4i32 } else { 6 }
+    data[at] = std.num.max(0,std.num.min(1000,data[at]+dx*speed))
+    data[at+1] = std.num.max(0,std.num.min(1000,data[at+1]+dy*speed))
+}
+
+// The authority owns the clock and protocol header. Both ships move
+// before evaluating either dock, so delivery order cannot grant a point.
+pub fn duet_tick(mut data:[i32;8],one:i32,two:i32) {
+    steer(mut data,2,one)
+    steer(mut data,4,two)
+    let goal = duet_targets(data[7])
+    if docked(data[2]-goal[0],data[3]-goal[1]) &&
+        docked(data[4]-goal[2],data[5]-goal[3]) {
+        data[6] = std.num.min(999999,data[6]+1)
+        data[7] = (data[7]+1)&255
+    }
+}
+
+test "both captains must occupy their own dock at the same tick" {
+    let d:[i32;8] = [719,606,250,500,750,500,0,0]
+    for _ in 0..40 { duet_tick(mut d,1,0) }
+    assert d[3] == 260 && d[5] == 500 && d[6] == 0
+    for _ in 0..39 { duet_tick(mut d,0,2) }
+    assert d[6] == 0
+    duet_tick(mut d,0,2)
+    assert d[6] == 1 && d[7] == 1 && d[0] == 719 && d[1] == 606
+    duet_tick(mut d,0,0)
+    assert d[6] == 1
+}
+
+test "all route transitions including wrap require fresh input" {
+    for index in 0i32..256 {
+        let t = duet_targets(index)
+        assert t[2]+t[0] == 1000 && t[3]+t[1] == 1000
+        let d:[i32;8] = [0,1,t[2],t[3],t[0],t[1],999998,index]
+        duet_tick(mut d,0,0)
+        assert d[6] == 999998
+        for i in 0u64..4 { d[2+i] = t[i] }
+        duet_tick(mut d,0,0)
+        assert d[6] == 999999 && d[7] == (index+1)%256
+        duet_tick(mut d,0,0)
+        assert d[7] == (index+1)%256
+        let next = duet_targets(d[7])
+        for i in 0u64..4 { d[2+i] = next[i] }
+        duet_tick(mut d,0,0)
+        assert d[6] == 999999 && d[7] == (index+2)%256
+    }
+}
+
+test "opposite inputs cancel and diagonal steering stays in bounds" {
+    let d:[i32;8] = [0,0,3,7,997,993,0,0]
+    duet_tick(mut d,15,0)
+    assert d[2] == 3 && d[3] == 7
+    duet_tick(mut d,5,10)
+    assert d[2] == 0 && d[3] == 3 && d[4] == 1000 && d[5] == 997
+    duet_tick(mut d,1,2)
+    assert d[3] == 0 && d[5] == 1000
+}

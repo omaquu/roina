@@ -54,9 +54,9 @@ class HeadlessModules(unittest.TestCase):
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
-                             ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"),
-                             ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
-                             ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
+                             ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"), ("city", "district"),
+                             ("shadowmap", "projection"), ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
+                             ("rendezvous", "rooms"), ("netplay", "link"), ("squad", "session64"), ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
                              ("meshtree", "hierarchy"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
@@ -70,12 +70,12 @@ class HeadlessModules(unittest.TestCase):
                     files.add("navgraph.blood")
                     self.assertEqual((dest / "navgraph.blood").read_bytes(),
                                      (blood.SRC / "modules/navmesh/navgraph.blood").read_bytes())
-                if name == "partition":
+                if name in ("city", "partition"):
                     files.add("world_grid.blood")
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
                 if name == "meshtree":
-                    files.update({"imported.blood", "cut.blood"})
+                    files.update({"imported.blood", "cut.blood", "cache.blood"})
                 if name in ("clusterlod", "meshtree"):
                     files.add("frame.blood")
                     self.assertEqual((dest / "frame.blood").read_bytes(),
@@ -98,6 +98,16 @@ class HeadlessModules(unittest.TestCase):
             self.assertTrue((blood.ROOT / spec["source"]).is_file())
             defaults = [entry["default"] for entry in spec["inputs"].values()]
             self.assertEqual(defaults, modules.arguments(name, {}))
+
+    def test_city_shared_roads(self):
+        north = self.invoke("city", x=-7, z=-1, corner=2)
+        south = self.invoke("city", x=-7)
+        self.assertEqual(int(north["roads"]) & 2, (int(south["roads"]) & 1) << 1)
+        self.assertEqual(int(south["roads"]) & 12, 12)
+        self.assertLess(north["radius_m"], 4)
+        for args in ({"corner": 4}, {"x": -1000000001}, {"z": 1.5}, {"seed": -1}):
+            with self.assertRaises(ValueError):
+                modules.arguments("city", args)
 
     def test_landscape_seams_and_districts(self):
         town = self.invoke("landscape", sector=0, m=32)
@@ -262,6 +272,26 @@ class HeadlessModules(unittest.TestCase):
         local = self.invoke("spatial")
         self.assertEqual((local["hits"], local["tested"], local["nearest_id"]), (13, 64, 2079))
         self.assertEqual(self.invoke("spatial", radius=256)["hits"], 4096)
+
+    def test_directional_depth(self):
+        self.assertEqual(self.invoke("shadowmap"), dict(u=.5, v=.5, depth=.5, inside=1))
+        self.assertEqual(self.invoke("shadowmap", x=-8, y=4, z=8), dict(u=0, v=0, depth=.25, inside=1))
+        self.assertEqual(self.invoke("shadowmap", x=8.01)["inside"], 0)
+        with self.assertRaises(ValueError):
+            modules.arguments("shadowmap", {"sun_y": 0})
+
+    def test_one_time_room(self):
+        self.assertEqual(list(self.invoke("rendezvous").values()), [1, 1, 1, -1, -1])
+        self.assertEqual(self.invoke("rendezvous", join_delay=90)["joined"], -1)
+        self.assertEqual(self.invoke("rendezvous", sender=3)["answered"], -1)
+
+    def test_network_input_order_and_silence(self):
+        self.assertEqual(self.invoke("squad")["x"], 515)
+        self.assertEqual(self.invoke("squad", z=100, ticks=64, buttons=1)["z"], 0)
+        self.assertEqual(self.invoke("netplay", silent=11)["held"], 8)
+        self.assertEqual(self.invoke("netplay", silent=12)["held"], 0)
+        self.assertEqual(self.invoke("netplay", latest=2, sequence=1)["accepted"], 0)
+        self.assertEqual(self.invoke("netplay", latest=2147483647, sequence=1)["accepted"], 1)
 
     def test_finite_physics_queries(self):
         hit = self.invoke("queries")

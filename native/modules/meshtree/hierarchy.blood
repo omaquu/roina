@@ -94,22 +94,31 @@ pub fn Asset.indices(a:Asset,id:i32) -> Vec<u16> {
     a.pages[id.to_u64()].view_of().to_vec()
 }
 
+priv fn append_indices(mut data:Vec<u16>,bytes:[u8],expected:u32,vertices:u64) -> bool {
+    let hash = 2166136261u32
+    for b in bytes { hash = (hash ^ b.to_u32()).wrapping_mul(16777619) }
+    if hash != expected { return false }
+    for i in 0u64..bytes.len()/2 {
+        let index = std.bytes.load_u16_le(bytes,2*i)
+        if index.to_u64() >= vertices { return false }
+        data.push(index)
+    }
+    true
+}
+
 pub fn Asset.offer(mut a:Asset,id:i32,bytes:[u8]) -> bool {
     if id < 0 || id >= a.count() { return false }
     let k = id.to_u64()
     if bytes.len() != 6*a.nodes[k].triangles.to_u64() { return false }
-    let hash = 2166136261u32
-    for b in bytes { hash = (hash ^ b.to_u32()).wrapping_mul(16777619) }
-    if hash != a.checks[k] { return false }
     let data = Vec.with_capacity<u16>(bytes.len()/2)
-    for i in 0u64..bytes.len()/2 {
-        let index = std.bytes.load_u16_le(bytes,2*i)
-        if index.to_u64() >= a.vertices { return false }
-        data.push(index)
-    }
+    if !append_indices(mut data,bytes,a.checks[k],a.vertices) { return false }
     // Publication follows validation so a stale, truncated or damaged
     // packet cannot evict this page or modify a previously selected cut.
-    if !a.nodes[k].ready { a.bytes += bytes.len() }
+    if a.nodes[k].ready {
+        if k < a.roots { return a.pages[k] == data }
+        if !a.evict(id) { return false }
+    }
+    a.bytes += bytes.len()
     a.pages[k] = move data
     a.nodes[k].ready = true
     true
@@ -186,23 +195,28 @@ pub fn Asset.draw(a:Asset,camera:[f64],height:i32,tolerance:f64,budget:i32,max_d
 // The device bank owns the indices after validated upload. Use this path
 // with that same immutable directory to avoid decoding or gathering them
 // again per frame. The mask can withhold safely resident comparison pages.
-pub fn device_cut(directory:[Page],ready:[bool],camera:[f64],height:i32,
-                  tolerance:f64,budget:i32,max_draws:i32) -> Draw {
+priv fn device_select(directory:[Page],ready:[bool],camera:[f64],height:i32,
+                  tolerance:f64,budget:i32,max_draws:i32) -> clusterlod.Cut {
     let count = directory.len()
-    if count == 0 || count%21 != 0 || count > 168 || ready.len() != count { return Draw {} }
+    if count == 0 || count%21 != 0 || count > 168 || ready.len() != count { return clusterlod.Cut {} }
     let roots = count/21
     let nodes = [clusterlod.Node { parent:-1,triangles:1,error_m:0.0 };168]
     let bounds:[f64;672] = [0.0;672]
     for i in 0u64..count {
         if i < roots {
-            if !ready[i] { return Draw {} }
+            if !ready[i] { return clusterlod.Cut {} }
         } else { nodes[i].parent = ((i-roots)/4).to_i32() }
         nodes[i].ready = ready[i]
         nodes[i].triangles = directory[i].triangles
         nodes[i].error_m = directory[i].error_m
         for k in 0u64..4 { bounds[4*i+k] = directory[i].sphere[k] }
     }
-    ordered(clusterlod.select(nodes[..count],bounds[..count*4],camera,height,tolerance,budget,max_draws),roots)
+    clusterlod.select(nodes[..count],bounds[..count*4],camera,height,tolerance,budget,max_draws)
+}
+
+pub fn device_cut(directory:[Page],ready:[bool],camera:[f64],height:i32,
+                  tolerance:f64,budget:i32,max_draws:i32) -> Draw {
+    ordered(device_select(directory,ready,camera,height,tolerance,budget,max_draws),directory.len()/21)
 }
 
 test "directory validation checks bounds, error monotonicity and leaf limits" {

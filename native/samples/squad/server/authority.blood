@@ -1,0 +1,106 @@
+namespace roina
+
+// Thirteen authoritative samples cover up to 200 ms including interpolation.
+// Only transport-owned generations in the first 64 words assign seats.
+@repr(C)
+pub struct Room {
+    live:[i32;322] = [0;322]
+    past:[[i32;322];13] = [[0;322];13]
+    ready:[i32;64] = [0;64]
+}
+
+@export("roina_room_size")
+pub fn room_size() -> u32 { std.mem.size_of<Room>().to_u32() }
+
+@export("roina_room_open")
+pub fn room_open(mut room:Room) -> () { room = Room {} }
+
+priv fn hit(room:Room,id:i32,cmd:[i32],offset:u64) -> bool {
+    let seen = cmd[offset+3]
+    let target = cmd[offset+4]
+    let now = room.live[1]
+    if seen < 1 || seen > now || now-seen > 12 || target < 0 || target >= 64 ||
+        id == target || room.ready[id.to_u64()] > now { return false }
+    let ring = (seen%13).to_u64()
+    let me = squad.slot(id)
+    let other = squad.slot(target)
+    let g = cmd[offset+5]
+    if room.past[ring][1] != seen || g <= 0 || room.live[other] != g ||
+        room.past[ring][other] != g || room.past[ring][me] != room.live[me] { return false }
+    in_pulse(room.past[ring][me+1],room.past[ring][me+2],room.past[ring][other+1],room.past[ring][other+2])
+}
+
+@export("roina_room_step")
+pub fn room_step(mut room:Room,count:i32,cmd:[i32],mut out:[i32]) -> i32 {
+    if cmd.len() != 576 || out.len() != 322 || count < 4 || count > 64 || room.live[1] >= squad.LIMIT { return 0 }
+    room.live[0] = squad.STATE
+    for id in 0i32..64 {
+        let i = id.to_u64()
+        let j = squad.slot(id)
+        let g = if id < count { cmd[i] } else { 0 }
+        if room.live[j] != g {
+            let start = spawn_at(id)
+            room.live[j] = g
+            room.live[j+1] = start[0]
+            room.live[j+2] = start[1]
+            room.live[j+3] = 0
+            room.live[j+4] = 0
+            room.ready[i] = 0
+        }
+    }
+    for id in 0i32..count {
+        let i = id.to_u64()
+        let j = squad.slot(id)
+        let k = 64+8*i
+        let seq = cmd[k+1]
+        if room.live[j] == 0 || cmd[k] != squad.INPUT || seq <= room.live[j+4] || seq > squad.LIMIT ||
+            (cmd[k+2] & ~15) != 0 || cmd[k+6] != 0 || cmd[k+7] != 0 { continue }
+        room.live[j+4] = seq
+        let p = squad.steer(room.live[j+1],room.live[j+2],cmd[k+2])
+        room.live[j+1] = p[0]
+        room.live[j+2] = p[1]
+        if hit(room,id,cmd,k) {
+            room.live[j+3] = std.num.min(999999,room.live[j+3]+1)
+            room.ready[i] = room.live[1]+30
+        }
+    }
+    room.live[1] += 1
+    room.past[(room.live[1]%13).to_u64()] = room.live
+    for i in 0u64..322 { out[i] = room.live[i] }
+    1
+}
+
+test "rewind validates both identities and positions and never accepts a future or expired pulse" {
+    let r = Room {}
+    let c:[i32;576] = [0;576]
+    let state:[i32;322] = [0;322]
+    c[0] = 5
+    c[1] = 6
+    assert room_step(mut r,64,c,mut state) == 1
+    c[72] = squad.INPUT
+    c[74] = 8
+    for i in 1i32..13 {
+        c[73] = i
+        assert room_step(mut r,64,c,mut state) == 1
+    }
+    assert state[8] == 260 && !in_pulse(state[3],state[4],state[8],state[9])
+    c[64] = squad.INPUT
+    c[65] = 1
+    c[67] = 14
+    c[68] = 1
+    c[69] = 6
+    assert !hit(r,0,c,64)
+    c[67] = 1
+    assert hit(r,0,c,64)
+    r.live[7] = 8
+    assert !hit(r,0,c,64)
+    r.live[7] = 6
+    assert room_step(mut r,64,c,mut state) == 1 && state[5] == 1
+    r.ready[0] = 0
+    assert !hit(r,0,c,64)
+    c[67] = 2
+    assert room_step(mut r,64,c,mut state) == 1 && state[5] == 1
+    c[0] = 10
+    c[64] = 0
+    assert room_step(mut r,64,c,mut state) == 1 && state[5] == 0 && state[6] == 0
+}
