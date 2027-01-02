@@ -87,7 +87,8 @@ pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host } {
         let raw = std.sys.Fs.read("input.obj")?
         let size = std.sys.Fs.read("limit.txt")?
-        let tree = std.bytes.starts_with(size,"tree:")
+        let stream = std.bytes.starts_with(size,"pack:")
+        let tree = stream || std.bytes.starts_with(size,"tree:")
         let at = if tree { 5u64 } else { 0 }
         let limit = std.num.parse_i64_bytes(size.view_of()[at..]) ?? 0
         if limit < 1 || limit > 256 { return 1 }
@@ -110,7 +111,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.write_out("Too few triangles to fill the final sibling group. Increase tree_limit.\n")?
             return 1
         }
-        let source = if tree { cook_tree(data,limit.to_u64()) } else { cook(data,limit.to_i32()) }
+        let source = if tree { cook_hierarchy(data,limit.to_u64(),stream) } else { cook(data,limit.to_i32()) }
         if source.is_empty() {
             std.sys.Stdio.write_out("Model too far from its origin. Recenter the mesh before exporting.\n")?
             return 1

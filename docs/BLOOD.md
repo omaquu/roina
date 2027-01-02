@@ -94,6 +94,7 @@ python3 tools/modules.py call occlusion '{"patch":118,"eye_y":1.9}'
 python3 tools/modules.py call occlusion '{"patch":118,"eye_y":33}'
 python3 tools/modules.py call clusterpages '{"resident_mask":3,"wanted_mask":14,"priority":0}'
 python3 tools/modules.py call clusterlod '{"distance_m":32,"budget":2048}'
+python3 tools/modules.py call meshbudget '{"bytes":35000}'
 python3 tools/modules.py call svt '{"udim":1002,"v":0.5}'
 python3 tools/modules.py call partition '{"distance":9,"tick":300}'
 python3 tools/modules.py call world '{"seed":17,"cx":-1,"x":32}'
@@ -104,7 +105,7 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 python3 tools/modules.py call audio '{"kind":0,"gain":0.5,"pan":-1}'
 ```
 
-The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the 90 headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
+The [catalog](../tools/modules.py) lists the API version, reviewed source, parameter types, ranges, units, defaults and results of the 91 headless calls. It runs with Python alone. A call needs Blood 0.0.28, wasm-ld and Node. It validates one JSON object, builds a single [Blood wrapper](../native/api/) plus its kernel in a temporary directory, then invokes it through an import-free WASM instance. No display, sound device, game, network service or persistent state is involved. Each call writes one JSON result to stdout. Invalid arguments exit nonzero. The adapter only transports arguments and results. For a live game link the selected Blood modules directly and keep the state in the scene.
 
 The clusterpages probe uses a bit for each of the 32 sibling groups. A mask can contain up to 16 groups. The example starts with groups 0 and 1 resident and requests groups 1, 2 and 3. It retains group 1 and schedules 2 and 3 in one upload frame (24,576 bytes). Priority chooses the first group to consider, wrapping after 31. The estimate excludes read latency.
 

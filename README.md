@@ -2,7 +2,7 @@
 
 **0.2.0-alpha** · [Play the engine demos](https://omaquu.github.io/roina/) · [Build a game](docs/GAME-SDK.md) · [Guide for agents](docs/AGENT-GAME.md) · [Download builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This checkout includes 20 editable starters, 58 selectable modules and 90 headless calls for tools and agents.
+Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This checkout includes 20 editable starters, 58 selectable modules and 91 headless calls for tools and agents.
 
 ## New in 0.2.0-alpha
 
@@ -11,7 +11,7 @@ Write your game in **Blood**. Select the modules in `game.json` and build the sa
 | [![Illuminated city roads](https://omaquu.github.io/roina/images/city.webp)](https://omaquu.github.io/roina/games/city.html) | [![Ships in pulse range](https://omaquu.github.io/roina/images/squad.webp)](https://omaquu.github.io/roina/games/squad.html) | [![Moving sun shadows](https://omaquu.github.io/roina/images/helio.webp)](https://omaquu.github.io/roina/games/helio.html) |
 | Generate [city roads](docs/CITY.md) and save marked junctions. | Train offline or [host a Linux match](docs/SQUAD.md) with up to 64 seats. | Test [triangle shadows and clear coat](docs/SHADOWMAP.md) on moving models. |
 
-Use [Duet](docs/NETPLAY.md) for a direct browser connection between two players. See [Facets](docs/MESH-HIERARCHY.md) for a bounded GPU index cache and [Vulkan](docs/VULKAN.md) for the optional Windows and Linux renderer in this checkout. The [release notes](docs/RELEASE.md) cover downloads and checking your phone's gallery version.
+Use [Duet](docs/NETPLAY.md) for a direct browser connection between two players. See [Facets](docs/MESH-HIERARCHY.md) for streamed vertex and index data with a configurable GPU budget and [Vulkan](docs/VULKAN.md) for the optional Windows and Linux renderer in this checkout. The [release notes](docs/RELEASE.md) cover downloads and checking your phone's gallery version.
 
 ## Try a module before you build
 
@@ -76,7 +76,7 @@ python3 tools/modules.py call ocean '{"x":7.5,"z":-3,"t":5}'
 | Native | Compiled Blood with a small SDL2 and OpenGL 3.3 host. Optional OpenGL 4.3 compute for supported mesh builds. Select [Vulkan 1.1 on Windows and Linux](docs/VULKAN.md) for standard PBR triangles, analytical lighting or Helio shadow maps. |
 | HTML | Blood compiled to WebAssembly, with a JavaScript adapter for browser devices, workers and WebGL 2. Selected mesh builds also support [WebGPU](docs/WEBGPU.md). The gallery has no game logic. |
 
-GPU mesh selection is experimental. Quarry streams index pages over resident vertices. Its multi-surface depth test uses up to eight supplied opaque rectangles. World partition keeps edits in memory. City stores its own junctions locally. Frame generation and Steamworks integration remain outside this release. See [release coverage and limitations](docs/RELEASE.md) for device testing, download retention and package requirements.
+GPU mesh selection is experimental. Facets streams vertex and index groups on GL and WebGL. Its three-level hierarchy uses CPU traversal. Quarry streams index pages over resident vertices. Its multi-surface depth test uses up to eight supplied opaque rectangles. World partition keeps edits in memory. City stores its own junctions locally. Frame generation and Steamworks integration remain outside this release. See [release coverage and limitations](docs/RELEASE.md) for device testing, download retention and package requirements.
 
 ## Develop and release
 

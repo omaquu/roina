@@ -58,7 +58,7 @@ class HeadlessModules(unittest.TestCase):
                              ("shadowmap", "projection"), ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("rendezvous", "rooms"), ("netplay", "link"), ("squad", "session64"), ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
-                             ("meshtree", "hierarchy"), ("clusterlod", "cut"),
+                             ("meshtree", "hierarchy"), ("meshbudget", "hierarchy"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
@@ -74,9 +74,9 @@ class HeadlessModules(unittest.TestCase):
                     files.add("world_grid.blood")
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
-                if name == "meshtree":
-                    files.update({"imported.blood", "cut.blood", "cache.blood"})
-                if name in ("clusterlod", "meshtree"):
+                if name in ("meshtree", "meshbudget"):
+                    files.update({"imported.blood", "cut.blood", "cache.blood", "budget.blood"})
+                if name in ("clusterlod", "meshtree", "meshbudget"):
                     files.add("frame.blood")
                     self.assertEqual((dest / "frame.blood").read_bytes(),
                                      (blood.SRC / "engine/frame.blood").read_bytes())
@@ -120,6 +120,15 @@ class HeadlessModules(unittest.TestCase):
         for bounds in ({"seed": 2**53}, {"sector": -1000000001}, {"m": 32.1}, {"m": -1}):
             with self.assertRaises(ValueError):
                 modules.arguments("landscape", bounds)
+
+    def test_meshbudget_storage(self):
+        full = self.invoke("meshbudget")
+        self.assertEqual(full, dict(minimum=31812, roots=8, branches=2, leaves=4,
+                                    vertex_bytes=29400, index_bytes=8736))
+        low = self.invoke("meshbudget", bytes=31812)
+        self.assertEqual((low["roots"], low["branches"], low["leaves"]), (8, 0, 0))
+        self.assertEqual(low["vertex_bytes"] + low["index_bytes"], low["minimum"])
+        self.assertEqual(self.invoke("meshbudget", bytes=31811)["roots"], 0)
 
     def test_meshtree_sibling_fallback(self):
         result = self.invoke("meshtree", damaged=5)

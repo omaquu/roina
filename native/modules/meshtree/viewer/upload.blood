@@ -2,18 +2,23 @@ namespace roina
 
 pub fn upload_tree(first:i32) -> bool needs { Host } {
     let a = tree_open()
-    let x = meshtree.layout(tree_directory())
-    if a.count() <= 0 || x.roots == 0 || first < 0 || first > 255-x.roots-4*(x.branches+4) ||
+    let x = meshtree.fit(tree_directory(),tree_details(),tree_vertex_count(),TREE_CACHE_BYTES)
+    let slots = x.branches+x.leaves
+    if a.count() <= 0 || x.roots == 0 || first < 0 || first > 255-x.roots-4*slots ||
         a.resident_bytes() != x.pinned.to_u64() { return false }
     let v = std.enc.base64_decode_vec(std.bytes.of_str(tree_vertices()),.Standard) ?? []
     if v.len() != 40*tree_vertex_count() { return false }
-    let vertices = Vec.with_capacity<f32>(v.len()/4)
-    for i in 0u64..v.len()/4 {
-        let f = std.f32.from_bits(std.bytes.load_u32_le(v,4*i))
-        if !std.f32.is_finite(f) { return false }
-        vertices.push(f)
+    let vertices = meshtree.vertex_words(v,tree_vertex_digest())
+    if vertices.is_empty() { return false }
+    // Interleaved slot boundaries in u16 elements and 40-byte vertices.
+    // The device records these once. A later update can only name a slot.
+    let limits:[i32;14] = [0;14]
+    let n = slots.to_u64()+1
+    for i in 0u64..n {
+        limits[2*i] = x.offsets[i]/2
+        limits[2*i+1] = x.vertex_offsets[i]/40
     }
-    if Host.vertex_bank(vertices,x.capacity/2) != 1 { return false }
+    if Host.tree_bank(first,x.roots,vertices,limits[..2*n]) != 1 { return false }
     for i in 0i32..x.roots {
         if Host.indexed(first+i,a.indices(i)) != 1 { return false }
     }
@@ -23,6 +28,7 @@ pub fn upload_tree(first:i32) -> bool needs { Host } {
 @derive(Copy)
 priv struct Delivery {
     bytes:i32 = 0
+    vertex_bytes:i32 = 0
     evicted:i32 = -1
     loaded:i32 = -1
     stale:i32 = -1
@@ -30,7 +36,7 @@ priv struct Delivery {
 }
 
 priv fn refill(mut c:meshtree.Cache,x:meshtree.Layout,t:meshtree.Target,pages:[meshtree.Page],
-               first:i32,replay:i32) -> Delivery needs { Host } {
+               details:[meshtree.Detail],replay:i32) -> Delivery needs { Host } {
     let d = Delivery {}
     // Scene reset discards the old channel before reusing a ticket. A
     // change of camera can cancel a read without waiting for its bytes.
@@ -42,14 +48,15 @@ priv fn refill(mut c:meshtree.Cache,x:meshtree.Layout,t:meshtree.Target,pages:[m
     c.touch(t)
     let p = c.pending
     if p >= 0 {
-        let size = x.bytes(p)
+        let size = x.bytes(p)+x.vertex_bytes(p)
         let bytes = Vec.filled<u8>(size.to_u64(),0)
         let status = Host.tree_poll(c.ticket,mut bytes)
         if status == 0 { return d }
         c.pending = -1
-        let data = if status == 1 { meshtree.decode_group(pages,tree_vertex_count(),p,bytes) } else { [] }
         let slot = c.victim(x,t,p)
-        if slot < 0 || data.is_empty() {
+        let data = if status == 1 { meshtree.decode_detail(x,pages,details,p,slot,bytes) }
+            else { meshtree.Transfer {} }
+        if data.indices.is_empty() {
             c.bad[p.to_u64()] = true
             d.failed = p
             return d
@@ -58,8 +65,7 @@ priv fn refill(mut c:meshtree.Cache,x:meshtree.Layout,t:meshtree.Target,pages:[m
         let start = (x.roots+4*p).to_u64()
         let counts:[i32;4] = [0;4]
         for i in 0u64..4 { counts[i] = 3*pages[start+i].triangles }
-        let mesh = first+x.roots+4*slot
-        if Host.tree_page(mesh,x.offsets[k]/2,counts,data) != 1 {
+        if Host.tree_page(slot,counts,data.indices,data.vertices) != 1 {
             // A GL failure can invalidate this destination. Other slots and
             // the immutable roots are still safe to draw.
             c.owners[k] = -1
@@ -67,7 +73,8 @@ priv fn refill(mut c:meshtree.Cache,x:meshtree.Layout,t:meshtree.Target,pages:[m
             d.failed = p
             return d
         }
-        d.bytes = size
+        d.bytes = x.bytes(p)
+        d.vertex_bytes = x.vertex_bytes(p)
         d.evicted = c.owners[k]
         d.loaded = p
         c.owners[k] = p
@@ -76,7 +83,9 @@ priv fn refill(mut c:meshtree.Cache,x:meshtree.Layout,t:meshtree.Target,pages:[m
     let next = c.request(t)
     if next >= 0 {
         c.ticket = if c.ticket == 2147483647 { 1 } else { c.ticket+1 }
-        if Host.tree_submit(c.ticket,x.starts[next.to_u64()],x.bytes(next),replay) == 1 {
+        let start = x.starts[next.to_u64()]+x.vertex_starts[next.to_u64()]
+        let size = x.bytes(next)+x.vertex_bytes(next)
+        if Host.tree_submit(c.ticket,start,size,replay) == 1 {
             c.pending = next
         } else {
             c.bad[next.to_u64()] = true
@@ -91,13 +100,16 @@ priv fn refill(mut c:meshtree.Cache,x:meshtree.Layout,t:meshtree.Target,pages:[m
 pub fn stream_tree(mut c:meshtree.Cache,first:i32,camera:[f64],height:i32,
                    view:i32,work:Work) -> i32 needs { Host } {
     let pages = tree_directory()
-    let x = meshtree.layout(pages)
-    if x.roots == 0 || first < 0 || first > 255-x.roots-4*(x.branches+4) { return -1 }
+    let details = tree_details()
+    let x = meshtree.fit(pages,details,tree_vertex_count(),TREE_CACHE_BYTES)
+    if x.roots == 0 || first < 0 || first > 255-x.roots-4*(x.branches+x.leaves) { return -1 }
     let tolerance = if view == 2 { 0.001f64 } else { 22.0 }
     let missing = if view == 2 { 5*x.roots } else { -1 }
     let t = if view == 1 { meshtree.Target {} }
         else { c.target(x,pages,camera,height,tolerance,16384,128,missing) }
-    let d = refill(mut c,x,t,pages,first,work.replay)
+    let d = refill(mut c,x,t,pages,details,work.replay)
+    c.used = c.resident_bytes(x)+c.resident_vertex_bytes(x)
+    c.reserved = x.capacity+x.vertex_capacity
     let ready = c.mask(x,t)
     let cut = meshtree.device_cut(pages,ready[..pages.len()],camera,height,tolerance,16384,128)
     if !cut.valid || cut.ids.len() > 128 { return -1 }
@@ -115,6 +127,8 @@ pub fn stream_tree(mut c:meshtree.Cache,first:i32,camera:[f64],height:i32,
             row.push("${cut.ids[i]}")
         }
         row.push("],\"pinned\":${x.pinned},\"capacity\":${x.capacity},\"resident\":${c.resident_bytes(x)}")
+        row.push(",\"vertex_pinned\":${x.vertex_pinned},\"vertex_capacity\":${x.vertex_capacity}")
+        row.push(",\"vertex_resident\":${c.resident_vertex_bytes(x)},\"vertex_uploaded\":${d.vertex_bytes}")
         row.push(",\"uploaded\":${d.bytes},\"loaded\":${d.loaded},\"evicted\":${d.evicted},\"pending\":${c.pending}")
         row.push(",\"stale\":${d.stale},\"failed\":${d.failed}}")
         Host.trace(row)

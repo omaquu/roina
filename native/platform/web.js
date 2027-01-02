@@ -850,7 +850,7 @@ export function createHost(canvas, onTrace, freshCanvas) {
       }
       return 1;
     },
-    roina_vertex_bank(ptr, n, capacity) {
+    roina_vertex_bank(ptr, n, capacity, vertices = n / 10) {
       if (capacity <= 0 || capacity > 0x3fffffff || capacity % 3) return 0;
       if (
         !gl ||
@@ -858,7 +858,8 @@ export function createHost(canvas, onTrace, freshCanvas) {
         vertexBank ||
         n <= 0 ||
         n % 10 ||
-        n / 10 > 65535 ||
+        n / 10 > vertices ||
+        vertices > 65535 ||
         ptr & 3 ||
         (ptr >>> 0) + n * 4 > memory.buffer.byteLength
       )
@@ -870,7 +871,13 @@ export function createHost(canvas, onTrace, freshCanvas) {
       if (buffer && vao && elements) {
         gl.bindVertexArray(vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, floats(), gl.STATIC_DRAW, ptr >>> 2, n);
+        if (n / 10 < vertices) {
+          gl.bufferData(gl.ARRAY_BUFFER, vertices * 40, gl.DYNAMIC_DRAW);
+          const data = new Float32Array(memory.buffer, ptr >>> 0, n);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+        } else {
+          gl.bufferData(gl.ARRAY_BUFFER, floats(), gl.STATIC_DRAW, ptr >>> 2, n);
+        }
         bindAttributes();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, capacity * 2, gl.STATIC_DRAW);
@@ -885,7 +892,7 @@ export function createHost(canvas, onTrace, freshCanvas) {
         buffer,
         elements,
         vao,
-        vertices: n / 10,
+        vertices,
         capacity,
         used: 0,
         multi: gl.getExtension("WEBGL_multi_draw"),

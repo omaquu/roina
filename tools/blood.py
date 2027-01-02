@@ -61,7 +61,8 @@ def source_set(name):
         quarry = config
         sample = SRC / "modules/meshtree/viewer"
         config = json.loads((sample / "game.json").read_text(encoding="utf-8"))
-        config.update(tree_model=quarry["model"], tree_limit=quarry["cluster_triangles"])
+        # Use all eight roots to exercise real eviction during an orbit.
+        config.update(tree_model=quarry["model"], tree_limit=11)
     if name == "frontier-partition":
         config["title"] = "Frontier · Outposts"
         config["modules"].append("partition")
@@ -97,6 +98,7 @@ def source_set(name):
             files.extend(extra)
     if config.get("tree_stream"):
         files.append(SRC / "modules/meshtree/stream/cache.blood")
+        files.append(SRC / "modules/meshtree/stream/budget.blood")
     if "netplay" in config["modules"]:
         if "squad" in config["modules"]:
             raise ValueError("Choose one network protocol")
@@ -141,6 +143,10 @@ def model_options(config):
         raise ValueError("meshtree needs clusterlod")
     if type(config.get("tree_stream", False)) is not bool or config.get("tree_stream") and "meshtree" not in selected:
         raise ValueError("tree_stream must be a boolean and requires meshtree when enabled")
+    if "tree_cache_bytes" in config:
+        budget = config["tree_cache_bytes"]
+        if not config.get("tree_stream") or type(budget) is not int or not 0 <= budget <= 2**31-1:
+            raise ValueError("tree_cache_bytes requires tree_stream and a nonnegative i32 byte count")
     if "tree_model" in config or "tree_limit" in config:
         name = config.get("tree_model")
         limit = config.get("tree_limit", 128)
@@ -331,9 +337,17 @@ def stage(folder, name, target):
         if "tree_model" in config:
             import mesh_hierarchy
             obj = SRC / "samples" / sample_name(name) / config["tree_model"]
-            data = mesh_hierarchy.cook(model_bytes(obj), config.get("tree_limit", 128))
+            data = mesh_hierarchy.cook(model_bytes(obj), config.get("tree_limit", 128),
+                                       stream=config.get("tree_stream", False))
             if config.get("tree_stream"):
                 data, payload = mesh_hierarchy.split_packets(data)
+                budget = config.get("tree_cache_bytes", 0)
+                minimum = re.search(rb"fn tree_min_bytes\(\) -> i32 \{ (\d+) \}", data)
+                if minimum is None:
+                    raise ValueError("Missing tree root byte count")
+                if 0 < budget < int(minimum[1]):
+                    raise ValueError(f"tree_cache_bytes must cover the roots ({int(minimum[1])} bytes)")
+                data += f"\npriv const TREE_CACHE_BYTES: i32 = {budget}\n".encode()
                 (folder / "model.rtree").write_bytes(payload)
             (folder / "imported.blood").write_bytes(data)
         if "walk_model" in config:

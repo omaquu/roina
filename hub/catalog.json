@@ -515,8 +515,8 @@
     "id": "quarry-tree",
     "category": "graphics",
     "title": "Facets",
-    "fi": "Kierrä mallia ja seuraa, miten tarkemmat osat latautuvat GPU:n välimuistiin.",
-    "en": "Orbit the model as three levels of detail stream into a bounded GPU index cache.",
+    "fi": "Kierrä mallia ja seuraa, kuinka paljon näyttömuistia tarkemmat osat vievät.",
+    "en": "Orbit the model and watch vertex and index pages share a fixed GPU memory budget.",
     "controlsFi": "A/D kiertää kameraa, W/S zoomaa ja C vaihtaa automaattisen, karkean ja puuttuvan osan näkymien välillä.",
     "controlsEn": "A/D orbits, W/S zooms and C cycles Auto, Root and Missing.",
     "modules": [

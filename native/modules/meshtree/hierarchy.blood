@@ -94,10 +94,14 @@ pub fn Asset.indices(a:Asset,id:i32) -> Vec<u16> {
     a.pages[id.to_u64()].view_of().to_vec()
 }
 
-priv fn append_indices(mut data:Vec<u16>,bytes:[u8],expected:u32,vertices:u64) -> bool {
+priv fn checksum(bytes:[u8]) -> u32 {
     let hash = 2166136261u32
     for b in bytes { hash = (hash ^ b.to_u32()).wrapping_mul(16777619) }
-    if hash != expected { return false }
+    hash
+}
+
+priv fn append_indices(mut data:Vec<u16>,bytes:[u8],expected:u32,vertices:u64) -> bool {
+    if checksum(bytes) != expected { return false }
     for i in 0u64..bytes.len()/2 {
         let index = std.bytes.load_u16_le(bytes,2*i)
         if index.to_u64() >= vertices { return false }

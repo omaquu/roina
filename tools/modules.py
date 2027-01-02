@@ -440,6 +440,17 @@ MODULES = {
             "bytes": "Total index bytes to transfer for all missing groups",
         },
     },
+    "meshbudget": {
+        "source": "native/modules/meshtree/hierarchy.blood",
+        "manifest": ["clusterlod", "meshtree"],
+        "description": "Plan combined GPU vertex and index storage for the 168-page Facets model.",
+        "inputs": {
+            "bytes": number(0, 0, 2**31-1, "Combined device budget in bytes. Zero selects full slots.", "integer"),
+        },
+        "outputs": {"minimum": "Pinned vertex and index bytes", "roots": "Zero if the budget is too small",
+                    "branches": "Branch group slots", "leaves": "Leaf group slots",
+                    "vertex_bytes": "Reserved vertex bytes", "index_bytes": "Reserved index bytes"},
+    },
     "meshtree": {
         "source": "native/modules/meshtree/hierarchy.blood",
         "manifest": ["clusterlod", "meshtree"],
@@ -635,13 +646,18 @@ def stage(folder, name):
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):
             shutil.copyfile(blood.SRC / "modules" / src, folder / Path(src).name)
-    if name == "meshtree":
+    if name in ("meshtree", "meshbudget"):
         import mesh_hierarchy
         mesh = blood.model_bytes(blood.SRC / "samples/quarry/quarry.obj")
-        (folder / "imported.blood").write_bytes(mesh_hierarchy.cook(mesh))
+        if name == "meshbudget":
+            source, _ = mesh_hierarchy.split_packets(mesh_hierarchy.cook(mesh, 11, stream=True))
+        else:
+            source = mesh_hierarchy.cook(mesh)
+        (folder / "imported.blood").write_bytes(source)
+        shutil.copyfile(blood.SRC / "modules/meshtree/stream/budget.blood", folder / "budget.blood")
         shutil.copyfile(blood.SRC / "modules/meshtree/stream/cache.blood", folder / "cache.blood")
         shutil.copyfile(blood.SRC / "modules/clusterlod/cut.blood", folder / "cut.blood")
-    if name in ("clusterlod", "meshtree"):
+    if name in ("clusterlod", "meshtree", "meshbudget"):
         shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")
     if name == "clusterpages":
         shutil.copyfile(blood.SRC / "modules/clusterpages/indices.blood", folder / "indices.blood")

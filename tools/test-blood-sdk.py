@@ -182,6 +182,12 @@ class Projects(unittest.TestCase):
         for bad in (True, 1.0, "64", 0, 257):
             with self.assertRaises(ValueError):
                 sdk.blood.model_options(dict(config, tree_limit=bad))
+        for bad in (True, 1.0, "64", -1, 2**31):
+            with self.assertRaises(ValueError):
+                sdk.blood.model_options(dict(config, tree_stream=True, tree_cache_bytes=bad))
+        with self.assertRaises(ValueError):
+            sdk.blood.model_options(dict(config, tree_cache_bytes=8192))
+        sdk.blood.model_options(dict(config, tree_stream=True, tree_cache_bytes=65536))
         for group in ([], ["meshtree"], ["clusterlod"], spec["modules"] + ["meshasset"],
                       spec["modules"] + ["vtlive"], spec["modules"] + ["clusterpages"]):
             with self.assertRaises(ValueError):

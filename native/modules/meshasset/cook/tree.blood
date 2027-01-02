@@ -46,7 +46,7 @@ priv fn parent_bounds(children:[f64], errors:[f64], mut cut:Cut) -> Vec<f64> {
     move spheres
 }
 
-priv fn emit_tier(mut source:str,mut packets:str,base:u64,indices:[u8],ends:[i32],spheres:[f64],errors:[f64]) {
+priv fn emit_tier(mut source:str,mut packets:str,embedded:bool,base:u64,indices:[u8],ends:[i32],spheres:[f64],errors:[f64]) {
     let start = 0u64
     for i in 0u64..ends.len() {
         let stop = 6*ends[i].to_u64()
@@ -55,9 +55,11 @@ priv fn emit_tier(mut source:str,mut packets:str,base:u64,indices:[u8],ends:[i32
         source.push("    meshtree.Page { triangles:${bytes.len()/6},digest:${checksum(bytes)}u32,sphere:[")
         constants(mut source,spheres[4*i..4*i+4])
         source.push("],error_m:std.f64.from_bits(${error.to_bits()}u64) },\n")
-        packets.push("        ${base+i} => \"")
-        packets.push(std.enc.base64_str(bytes,.Standard))
-        packets.push("\"\n")
+        if embedded {
+            packets.push("        ${base+i} => \"")
+            packets.push(std.enc.base64_str(bytes,.Standard))
+            packets.push("\"\n")
+        }
         start = stop
     }
 }
@@ -66,7 +68,9 @@ priv fn leaf_count(triangles:u64,limit:u64) -> u64 {
     16*((triangles+16*limit-1)/(16*limit))
 }
 
-priv fn cook_tree(data:[f32],limit:u64) -> str {
+priv fn cook_tree(data:[f32],limit:u64) -> str { cook_hierarchy(data,limit,false) }
+
+priv fn cook_hierarchy(data:[f32],limit:u64,stream:bool) -> str {
     if limit < 1 || limit > 256 { return "" }
     let leaves = leaf_count(data.len()/30,limit)
     let p = partition_count(data,leaves)
@@ -81,6 +85,17 @@ priv fn cook_tree(data:[f32],limit:u64) -> str {
     let mid_bounds = parent_bounds(p.spheres,[],mut mid)
     let roots = parent_cut(bank.vertices,mid.indices,mid.ends)
     let root_bounds = parent_bounds(mid_bounds,mid.errors,mut roots)
+    let payload:Vec<u8> = []
+    let groups = ""
+    if stream {
+        let ids = Vec.filled<i32>(bank.vertices.len()/40,-1)
+        let pinned = local_bank(bank.vertices,roots.indices,mut ids,0)
+        let base = pinned.vertices.len()/40
+        mid.indices = detail_tier(mut groups,mut payload,bank.vertices,mut ids,base,mid.indices,mid.ends)
+        bank.indices = detail_tier(mut groups,mut payload,bank.vertices,mut ids,base,bank.indices,p.ends)
+        roots.indices = move pinned.indices
+        bank.vertices = move pinned.vertices
+    }
     let total = roots.ends.len()+mid.ends.len()+leaves
     let source = "namespace roina\n\npub fn tree_extent() -> [f64;4] { ["
     constants(mut source,extent)
@@ -88,14 +103,23 @@ priv fn cook_tree(data:[f32],limit:u64) -> str {
     source.push(std.enc.base64_str(bank.vertices,.Standard))
     source.push("\" }\npub fn tree_directory() -> [meshtree.Page;$total] { [\n")
     let packets = "pub fn tree_packet(id:i32) -> Vec<u8> {\n    let encoded = match id {\n"
-    emit_tier(mut source,mut packets,0,roots.indices,roots.ends,root_bounds,roots.errors)
-    emit_tier(mut source,mut packets,roots.ends.len(),mid.indices,mid.ends,mid_bounds,mid.errors)
-    emit_tier(mut source,mut packets,roots.ends.len()+mid.ends.len(),bank.indices,p.ends,p.spheres,[])
+    emit_tier(mut source,mut packets,true,0,roots.indices,roots.ends,root_bounds,roots.errors)
+    emit_tier(mut source,mut packets,!stream,roots.ends.len(),mid.indices,mid.ends,mid_bounds,mid.errors)
+    emit_tier(mut source,mut packets,!stream,roots.ends.len()+mid.ends.len(),bank.indices,p.ends,p.spheres,[])
     source.push("] }\n")
     source.push(packets)
     source.push("        _ => \"\"\n    }\n    std.enc.base64_decode_vec(std.bytes.of_str(encoded),.Standard) ?? []\n}\n")
     source.push("pub fn tree_open() -> meshtree.Asset {\n    let asset = meshtree.open(tree_directory(),tree_vertex_count())\n")
     source.push("    for i in 0i32..${roots.ends.len()} { if !asset.offer(i,tree_packet(i)) { return meshtree.open([],0) } }\n    move asset\n}\n")
+    if stream {
+        source.push("pub fn tree_min_bytes() -> i32 { ${roots.indices.len()+bank.vertices.len()} }\n")
+        source.push("pub fn tree_vertex_digest() -> u32 { ${checksum(bank.vertices)}u32 }\n")
+        source.push("pub fn tree_details() -> [meshtree.Detail;${5*roots.ends.len()}] { [\n")
+        source.push(groups)
+        source.push("] }\n// rtree ")
+        source.push(std.enc.base64_str(payload,.Standard))
+        source.push("\n")
+    }
     source
 }
 

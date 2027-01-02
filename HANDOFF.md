@@ -1,15 +1,17 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-057 · [Windows x64 Vulkan](docs/VULKAN.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-056 · [Streamed vertex and index groups](docs/MESH-HIERARCHY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
-## Next task: R-056 — bound vertex residency for streamed models
+## Next task: R-058 — save world changes and stable entities
 
 ## Acceptance
 
-- Extend the [Facets](docs/MESH-HIERARCHY.md) packet with local vertex ranges. Pin a complete fallback and publish a detail slot only after validating both vertex and index data.
-- Preserve the existing 96-frame reference and test corrupt and late arrivals, reset and device loss. Report resident bytes and frame timings separately on real hardware. Keep player simulation independent of mesh residency.
+- Give a game independent save slots per project and seed. Preserve signed world coordinates, player position and simulation time.
+- Test native and HTML reload, corrupted input, replay isolation and a real partitioned world.
 
 ## Verified
+
+Linux GL and offline Chromium matched both original 96-frame selections from f9f412c. Readbacks compared the 40-byte attributes of 301,080 and 288,024 indexed vertices per device. The eight-root bank reserves 38,136 bytes across both buffers. Windows Vulkan run [53311894607](https://github.com/omaquu/roina/actions/runs/53311894607) passed the offscreen capture job.
 
 The SDK Windows command and platform-specific Vulkan linker tests passed. The shared renderer passed offscreen captures for Relay, Lantern, Squad and Helio on Linux software Vulkan. The 96-frame Linux parity comparisons passed including the moving shadow mask. The first Windows run built four executables but failed to select the software device through the worker’s loader. The Windows workflow now uses SwiftShader directly in disposable copies of the packaged binaries.
 
@@ -41,6 +43,8 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+The three-level selector runs on the CPU. Per-group vertices can duplicate attributes across slots. Small meshes may use more space than a flat bank. See the [measurements](docs/MESH-HIERARCHY.md).
+
 Offscreen Windows captures use a software device. Verify presentation, window resize and the installed driver on physical Windows hardware. Indexed models still require the regular GL or WebGL builds.
 
 Vulkan shadow sampling requires sampled D32 support. One opaque directional map is available. The indexed virtual mesh path still uses GL and WebGL.
@@ -53,7 +57,7 @@ One directional map covers a local volume of opaque casters. There are no cascad
 
 City persists up to 64 beacons per project and seed. It has no cloud sync or generic NPC save format. A storage failure leaves current edits in memory.
 
-Facets still traverses three levels on the CPU and keeps all vertices resident. HTML retains an embedded source payload in addition to the GPU cache.
+The original index-only Facets viewer kept all vertices resident. R-056 replaces that path. HTML retains an embedded source payload in addition to the GPU cache.
 
 Squad covers one private Linux host. The 64-seat test uses mostly synthetic inputs. Real internet jitter, mobile devices and 64 simultaneous renderers still need measurement.
 
@@ -61,13 +65,15 @@ Duet is a two-player prototype for trusted private networks. Direct peer links a
 
 Collision queries scan a supplied snapshot once. Use the spatial index to narrow large sets before casting. The 0.6-second Kinetic preview assumes constant motion and frozen obstacles. It excludes later impacts and acceleration.
 
-Facets selects pages in Blood on the CPU and preloads all indices on the GPU. The viewer models one missing page. The agent probe validates actual partial CPU residency. GPU traversal, dynamic replacement and asynchronous hierarchy reads are open.
+The first Facets implementation preloaded all indices on the GPU. Later versions support asynchronous reads and dynamic replacement.
 
 Valley is a seeded river corridor with a six-sector geometry window and bounded coordinates. Its water shading and mirrored meshes belong to this example. The reusable module supplies cross sections and district selection. It does not simulate general drainage networks, branching roads or permanent world edits.
 
 Touch controls are part of new HTML builds. The original published alpha predates this input adapter. Touch emulation cannot verify real device performance, audio unlock policies or physical cutouts. Physical GPU performance, controller and device audio checks remain open. The browser build needs a device adapter. The optional GPU depth path accepts specific occluders and the world edit store is in memory. Keep authored scope and per-scene budgets explicit.
 
 ## Rollback
+
+Use tree_cache_bytes equal to the root byte count for a coarse-only build. To revert the stream format, rebuild with the old viewer, cooker and adapters as a unit.
 
 Rebuild with the native target to get the regular OpenGL package. Keep Vulkan and OpenGL build directories separate.
 
@@ -81,7 +87,7 @@ Use lighting without shadowmap for the analytic path or use C in Helio to disabl
 
 Disable citysave and use the pure city.Marks API for a session-only game. Keep player save files intact when rolling back.
 
-Disable tree_stream in the Facets manifest and rebuild both exports to return to resident indices.
+Restore the matching cooker, viewer, platform adapters and asset pack together to return to index-only streaming.
 
 Stop the Linux match, clear ROINA_SERVER and reopen Squad offline. To remove the protocol revert R-050 together with its fleet extraction.
 
@@ -96,6 +102,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-056** Stream both geometry buffers and expose a configurable memory budget. Facets now demonstrates eight roots on OpenGL and WebGL.
 
 - **R-057** Extend the optional Vulkan 1.1 export to Windows x64 and verify the four example packages in a dedicated Windows job. Baseline develop f9f412c.
 

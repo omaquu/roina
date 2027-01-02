@@ -1,7 +1,6 @@
-"""Cook a three-tier Blood index tree from a triangulated OBJ."""
+"""Cook a three-tier Blood geometry tree from a triangulated OBJ."""
 import argparse
 import base64
-import re
 from functools import lru_cache
 from pathlib import Path
 import sys
@@ -10,26 +9,22 @@ import blood
 
 
 @lru_cache(maxsize=1)
-def cook(data, limit=96):
+def cook(data, limit=96, stream=False):
     if type(limit) is not int or not 1 <= limit <= 256:
         raise ValueError("Expected 1 to 256 triangles per leaf")
-    return blood.run_obj_cooker(data, blood.prepare_mesh_cooker, "model.blood", f"tree:{limit}")
+    mode = "pack" if stream else "tree"
+    return blood.run_obj_cooker(data, blood.prepare_mesh_cooker, "model.blood", f"{mode}:{limit}")
 
 
 def split_packets(source):
-    """Leave roots in the executable and pack the rest in directory order."""
-    packets = list(re.finditer(rb'^        (\d+) => "([A-Za-z0-9+/=]+)"\n', source, re.M))
-    count = len(packets)
-    if not count or count % 21 or count > 168:
-        raise ValueError("Invalid tree packet count")
-    for i, record in enumerate(packets):
-        if int(record[1]) != i or (i and packets[i-1].end() != record.start()):
-            raise ValueError("Invalid tree packet order")
-    first = count // 21
-    data = b"".join(base64.b64decode(record[2], validate=True) for record in packets[first:])
-    if len(data) > 2 * 16384 * 6 or len(data) % 6:
+    """The Blood cooker emits one stream of index and private vertex bytes."""
+    source, marker, encoded = source.partition(b"// rtree ")
+    if not marker:
+        raise ValueError("Missing tree pack")
+    data = base64.b64decode(encoded.rstrip(b"\n"), validate=True)
+    if not data or len(data) > 2 * 16384 * 126 or len(data) % 2:
         raise ValueError("Invalid tree pack size")
-    return source[:packets[first].start()] + source[packets[-1].end():], data
+    return source, data
 
 
 def main():
