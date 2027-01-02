@@ -1,18 +1,17 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-050 · [Dedicated multiplayer](docs/SQUAD.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-025 · [Streamed model indices](docs/MESH-HIERARCHY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
-## Next task: R-025 — stream the three-level model to the device
-
-Use the [Facets hierarchy](docs/MESH-HIERARCHY.md) with a bounded GPU index cache and asynchronous delivery. Pin coarse pages, update finer ranges only on the owner thread and reject stale transfers. Keep the new [GPU and CPU depth comparisons](docs/GPU-HIZ.md) and make sure the active bounds include all descendant geometry.
+## Next task: R-051 — add directional shadows and material layers
 
 ## Acceptance
 
-- Prove complete nonoverlapping coverage and crack-free boundaries across mixed LODs. A missing, corrupt or delayed page must preserve a resident fallback and leave unrelated slots intact.
-- Compare visible pixels and actual gathered indices against the CPU cut on the same recorded inputs. Include camera jumps, depth ties and a lost graphics device. Publish resident bytes, transfers and timings separately.
-- Retain the single-file export, desktop and browser CPU paths, regular Quarry, resident Prism, Ridge Pass and both [Frontier recordings](docs/FRONTIER-QA.md). Keep NPC movement independent of draw selection.
+- Verify a depth pass on desktop and in the offline HTML export. Exercise soft, hard and disabled shadows and a moving occluder.
+- Compare recorded frames and verify that Lantern and the existing PBR games still work without the extra pass.
 
 ## Verified
+
+Facets passed the Blood, Linux and offline Chromium checks. For the one-root and eight-root models, the GL and WebGL readbacks each matched 301,080 and 288,024 indices over 96 frames. The eight-root example reserved 8,736 of 21,336 index bytes.
 
 Squad and its SDK clone each passed 18 Blood tests. The Linux room test checked rewind, stale generations, replacement and 64 active connections including the packaged client. Two offline-file Chromium clients joined, tagged and disconnected. A new browser connection resets session state even if the same seat is reassigned between polls. Duet passed the dedicated and direct browser checks.
 
@@ -30,6 +29,8 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+Facets still traverses three levels on the CPU and keeps all vertices resident. HTML retains an embedded source payload in addition to the GPU cache.
+
 Squad covers one private Linux host. The 64-seat test uses mostly synthetic inputs. Real internet jitter, mobile devices and 64 simultaneous renderers still need measurement.
 
 Duet is a two-player prototype for trusted private networks. Direct peer links are browser-only. The sample Linux process has one dedicated match and 64 temporary introductions. Clients need matching game rules. No TURN relay, public authentication, host migration, prediction, voice or third-party wire compatibility is provided. A real WAN and physical phone still need testing.
@@ -44,6 +45,8 @@ Touch controls are part of new HTML builds. The original published alpha predate
 
 ## Rollback
 
+Disable tree_stream in the Facets manifest and rebuild both exports to return to resident indices.
+
 Stop the Linux match, clear ROINA_SERVER and reopen Squad offline. To remove the protocol revert R-050 together with its fleet extraction.
 
 Leave Multiplayer disconnected and unset ROINA_SERVER for offline play. Stop the optional Linux service separately. Games without netplay omit its socket adapters and keep the original device imports.
@@ -57,6 +60,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-025** streams the [Facets hierarchy](docs/MESH-HIERARCHY.md) from [#39](https://github.com/omaquu/roina/pull/39).
 
 - **R-050** adds [Squad](docs/SQUAD.md) on top of [Duet #42](https://github.com/omaquu/roina/pull/42).
 

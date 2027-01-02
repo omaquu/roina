@@ -40,7 +40,7 @@ Edit the copy in `native/samples/regatta/`. Start with a small rule such as a bo
 | Two players | [Duet](docs/NETPLAY.md) supports a browser host, peer guest, [short room codes](docs/RENDEZVOUS.md) and a separate [Linux server](docs/DUET-SERVER.md) for native TCP and browser WebSocket clients. Offline play remains the default. |
 | Physics | Ocean sampling, sand deformation, [rigid bodies and contacts](docs/SYMPLECT.md), [raycasts, overlaps and swept spheres](docs/QUERIES.md), [hair strands](docs/STRANDS.md) and [spring motion](docs/WOBBLE.md). |
 | Materials and lighting | [PBR materials](docs/GAME-SDK.md#pbr-materials), [moving lights and analytic shadows](docs/LIGHTING.md), [streaming virtual textures and UDIM](docs/BLOOD-SVT.md) with tile feedback and fallback. |
-| Geometry and visibility | [Hierarchical terrain](docs/ATLAS.md), [mesh simplification](docs/LOD-COOK.md), [paged indices](docs/MESH-PAGES.md), [three-level OBJ models](docs/MESH-HIERARCHY.md), frustum tests, [CPU depth culling](docs/HIZ.md) and optional [GPU depth and indirect draws](docs/MULTI-HIZ.md). |
+| Geometry and visibility | [Hierarchical terrain](docs/ATLAS.md), [mesh simplification](docs/LOD-COOK.md), [paged indices](docs/MESH-PAGES.md), [streamed three-level OBJ models](docs/MESH-HIERARCHY.md), frustum tests, [CPU depth culling](docs/HIZ.md) and optional [GPU depth and indirect draws](docs/MULTI-HIZ.md). |
 | Art and animation | [OBJ import](docs/MESH-ASSETS.md), [Bloodlathe skinned GLB workflow](docs/LATHE-AGENT.md) and [searchable effects](docs/EFFECTS.md) for materials, combat, magic and environments. |
 | Audio | Generated stereo sound, gain, panning and a shared [Blood mixer and host contract](docs/BLOOD.md) on both targets. |
 

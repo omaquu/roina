@@ -42,14 +42,24 @@ The digest covers the little-endian index bytes actually selected. Resident byte
 
 The [Blood importer](../native/modules/meshasset/cook/tree.blood) welds one vertex bank, partitions the model spatially, then simplifies groups of four twice. Exterior and attribute seams stay locked. Each parent sphere encloses all its child spheres. Its error bound adds that reduction's maximum displacement to the largest child bound. Leaves have zero error. With R roots, page IDs run through R roots, 4R branches, then 16R leaves. The four children of page i start at R + 4i. There are at most 168 pages and 49,152 welded vertices.
 
-For a standalone Blood build, generate the same source with `python3 tools/mesh_hierarchy.py model.obj --limit 128 > imported.blood`. Skip that step when the SDK stages `tree_model`. In both cases the generated file provides the extent, directory, vertex bank, individual index packets and root loader.
+### Stream index ranges on the device
+
+The SDK's `--hierarchy` template selects `"tree_stream": true`. Keep `model.rtree` next to the native executable. HTML embeds the same bytes and opens offline. Each pack contains the non-root little-endian u16 indices in directory order. The executable keeps the vertex data, root indices, page bounds, lengths and checksums. Rebuild the pack and executable together when an asset changes.
+
+1. Reserve up to 32 consecutive mesh IDs below 255 and give the device a single `meshtree.Cache` in the scene. The [viewer](../native/modules/meshtree/viewer/facets.blood) reserves IDs starting at 8. Use [upload.blood](../native/modules/meshtree/viewer/upload.blood) from the generated project. During setup, call `upload_tree(8)` and stop on failure. Only the vertex bank and validated roots upload at setup.
+2. After submitting the scene camera, call `stream_tree(mut scene.cache,8,camera,height,view,work)` on the owner thread. The camera is in model space and height is in drawable pixels. Keep the same first mesh ID. The return value is the submitted triangle count or −1 on a fatal error. View 0 uses a 22-pixel target, view 1 keeps the roots and view 2 withholds the first leaf.
+3. The [Blood cache](../native/modules/meshtree/stream/cache.blood) ranks visible splits by projected error. It admits up to two branch groups and four leaf groups, preserving each leaf's ancestors. All four siblings share a slot. The oldest slot outside the current target in that tier is reusable. The draw mask includes only selected whole groups already on the device. While a read is pending, the [selector](../native/modules/clusterlod/cut.blood) retains the nearest available ancestor. A group is published only after all four lengths, FNV-1a checksums and vertex ranges pass and one GL update succeeds.
+4. The owner can request one group and upload one completed group per frame. A branch transfer is at most 24,576 bytes and a leaf transfer at most 6,144. The static prefix stays pinned. Within each tier, the largest group sets the slot stride. Only actual indices are uploaded and drawn. A failed transfer quarantines that split until reset. A camera change cancels obsolete reads. R clears the cache, cancels outstanding work and retries failed groups.
+
+Live play and interactive profiling use an [SDL reader](../native/platform/tree.h) or [browser FileReader](../native/platform/tree.js). The worker never writes the scene or device. Reset invalidates its generation even if the new scene reuses the same ticket. Device shutdown joins the SDL thread or aborts the browser read. The fixed replay, and the fallback when the asynchronous reader is unavailable, read synchronously and publish no earlier than the following frame. The HTML source pack and full vertex bank remain resident. Traversal runs on the CPU. See [Quarry](MESH-PAGES.md) and [Prism](WEBGPU.md) for the separate compute paths.
+
+### Use the CPU API without a device
+
+For a standalone Blood build, generate complete packet sources with `python3 tools/mesh_hierarchy.py model.obj --limit 128 > imported.blood`. An SDK client can omit `tree_stream` and use `tree_model` with its own CPU hooks. This keeps every packet available through `tree_packet(id)`. The streaming template keeps only the root packets in that function.
 
 1. Call `tree_open()` once. Reject an asset with zero pages. Roots stay pinned. Pass the camera in model space using the engine's ten-value layout, plus viewport height, positive pixel tolerance, triangle budget and draw limit.
-2. Call `asset.requests(camera,height,tolerance,budget,max_draws)`. The result lists missing IDs in refinement order. Serve a prefix within the transfer budget. Call `asset.offer(id,tree_packet(id))` on delivery. Length, FNV-1a checksum and every index are checked before replacement. Treat the compiled directory as trusted metadata. The checksum detects accidental corruption.
-3. Call `asset.draw(camera,height,tolerance,budget,max_draws)`. Check `valid` first. An impossible root budget fails the entire selection. A fully culled model can yield a valid empty draw. The returned IDs and gathered indices follow spatial leaf order. The [selector](../native/modules/clusterlod/cut.blood) splits only with all four children resident and submits only the visible children. A missing sibling retains the parent for the whole group. Call `asset.evict(id)` for a non-root page to reclaim its decoded data.
-4. For fixed GPU storage, see [upload.blood](../native/modules/meshtree/viewer/upload.blood). Reserve consecutive mesh IDs below 255 and call `upload_tree(first)` at setup. Use `meshtree.device_cut` with that same validated directory and its availability mask. Pass the result to `submit_tree` with the same first ID. It draws indexed ranges directly without assembling an index copy every frame.
-
-The packaged viewer embeds all packets and uploads the complete bank once. MISSING simulates availability on that bank. The agent probe exercises actual partial residency on the CPU. Dynamic GPU page replacement, asynchronous disk reads and GPU traversal of this hierarchy remain future work. See the [two-level page cache](MESH-PAGES.md) for a bounded device cache and the [compute viewer](WEBGPU.md) for GPU culling.
+2. Call `asset.requests(camera,height,tolerance,budget,max_draws)`. The result lists missing IDs in refinement order. Serve a prefix within the transfer budget. Call `asset.offer(id,tree_packet(id))` on delivery. Treat the compiled directory as trusted metadata. The checksum detects accidental corruption.
+3. Call `asset.draw(camera,height,tolerance,budget,max_draws)`. Check `valid` first. An impossible root budget fails the entire selection. A fully culled model can yield a valid empty draw. The returned IDs and gathered indices follow spatial leaf order. Call `asset.evict(id)` for a non-root page to reclaim its decoded data.
 
 ## Verify
 
@@ -58,4 +68,24 @@ python3 tools/test-blood-mesh.py
 python3 tools/test-blood-meshtree.py
 ```
 
-For packaged Linux and offline Chromium verification, install the project's Playwright browser and run `xvfb-run -a python3 tools/test-blood-meshtree.py --render` in place of the second command. It adds a temporary viewer, checks the native self-test and compares 96 native and web selections, every WebGL draw's index data, changes in the model pixels and the image after context loss and restart. The core suite checks directed seams, nested bounds, native guard and UBSan tests, seeded arrivals and 65 WASM cuts.
+For packaged Linux and offline Chromium verification, install the project's Playwright browser and run `xvfb-run -a python3 tools/test-blood-meshtree.py --render` in place of the second command. The core suite checks directed seams, nested bounds, native guard and UBSan tests, seeded arrivals and 65 WASM cuts. The render suite compares every index read back from OpenGL and WebGL with the CPU cut over 96 frames on each of two imports. It also checks live asynchronous delivery, delayed and damaged packets, missing files, replacement while orbiting, model pixels, reset and recovery from context loss.
+
+### Recorded checks
+
+The 1,400-triangle Quarry OBJ produced the following results on 2027-01-02. Capacity includes the pinned roots and every reserved slot. Full bytes sum all index payloads. Both exclude vertices, source bytes and driver overhead.
+
+| Leaf limit | Roots | Pinned bytes | Capacity | Full bytes | Indices verified per device |
+|---:|---:|---:|---:|---:|---:|
+| 96 | 1 | 5,100 | 20,184 | 20,184 | 301,080 |
+| 11 | 8 | 5,772 | 8,736 | 21,336 | 288,024 |
+
+The single-root tape uploaded 6,684 bytes on frame 2, then 2,100 bytes on each of frames 17, 20, 23 and 24. The 168-page import exercised 19 slot replacements during one interactive browser orbit. Live replacement counts depend on input and delivery timing.
+
+A separate 640 × 360 replay of the single-root import ran without readback instrumentation on a shared Linux host. The game profiler reported these elapsed times in microseconds. Browser submission can return before the GPU completes. These software measurements establish a reproducible test case, with no hardware FPS estimate.
+
+| Backend | Startup | Frame p50 | Frame p95 | Frame p99 |
+|---|---:|---:|---:|---:|
+| SDL offscreen, Mesa llvmpipe 25.0.7, GL 3.3 | 69,192 | 3,209 | 15,039 | 78,399 |
+| Chromium 158, SwiftShader WebGL 2 | 42,900 | 200 | 2,600 | 12,600 |
+
+To measure a local build run `dist-native/quarry-tree/Roina --benchmark` or open `dist-web/quarry-tree.html?benchmark`. Use `--profile` or `?profile` to exercise asynchronous delivery. Each `meshtree` row reports logical draw IDs and index bytes (`pinned`, `capacity`, `resident`, `uploaded`). The fields `loaded`, `pending`, `evicted`, `stale` and `failed` use the parent ID of a sibling group, with −1 for none. Normal frame upload totals also include HUD updates.

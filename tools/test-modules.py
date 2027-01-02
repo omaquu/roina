@@ -75,7 +75,7 @@ class HeadlessModules(unittest.TestCase):
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
                 if name == "meshtree":
-                    files.update({"imported.blood", "cut.blood"})
+                    files.update({"imported.blood", "cut.blood", "cache.blood"})
                 if name in ("clusterlod", "meshtree"):
                     files.add("frame.blood")
                     self.assertEqual((dest / "frame.blood").read_bytes(),

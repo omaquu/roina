@@ -95,6 +95,8 @@ def source_set(name):
             if not extra:
                 raise SystemExit(f"Missing module {module}")
             files.extend(extra)
+    if config.get("tree_stream"):
+        files.append(SRC / "modules/meshtree/stream/cache.blood")
     if "netplay" in config["modules"]:
         if "squad" in config["modules"]:
             raise ValueError("Choose one network protocol")
@@ -135,6 +137,8 @@ def model_options(config):
     selected = set(config["modules"])
     if "meshtree" in selected and "clusterlod" not in selected:
         raise ValueError("meshtree needs clusterlod")
+    if type(config.get("tree_stream", False)) is not bool or config.get("tree_stream") and "meshtree" not in selected:
+        raise ValueError("tree_stream must be a boolean and requires meshtree when enabled")
     if "tree_model" in config or "tree_limit" in config:
         name = config.get("tree_model")
         limit = config.get("tree_limit", 128)
@@ -279,10 +283,15 @@ def stage(folder, name, target):
     config, files = source_set(name)
     try:
         model = model_options(config)
+        if config.get("tree_stream") and "tree_model" not in config:
+            raise ValueError("tree_stream requires tree_model")
         if "tree_model" in config:
             import mesh_hierarchy
             obj = SRC / "samples" / sample_name(name) / config["tree_model"]
             data = mesh_hierarchy.cook(model_bytes(obj), config.get("tree_limit", 128))
+            if config.get("tree_stream"):
+                data, payload = mesh_hierarchy.split_packets(data)
+                (folder / "model.rtree").write_bytes(payload)
             (folder / "imported.blood").write_bytes(data)
         if "walk_model" in config:
             obj = SRC / "samples" / sample_name(name) / config["walk_model"]
@@ -357,6 +366,13 @@ def stage(folder, name, target):
             shutil.copyfile(path, dest)
     if {"netplay", "squad"}.intersection(config["modules"]):
         network_stage(folder, native, "squad" in config["modules"])
+    if native and config.get("tree_stream"):
+        shutil.copyfile(HOST / "tree.h", folder / "tree.h")
+        host = folder / "host.c"
+        source = substitute(host.read_text(encoding="utf-8"), [
+            ("void roina_close(void) {", "static void tree_close(void);\nvoid roina_close(void) {\n    tree_close();"),
+        ])
+        host.write_text(source + '\n#include "tree.h"\n', encoding="utf-8")
     if native and model and supports_webgpu(config):
         shutil.copyfile(HOST / "mesh-compute.h", folder / "mesh-compute.h")
         host = folder / "host.c"
@@ -415,13 +431,22 @@ def cook(entry, module, output, secondary=None, ridge=None):
         return (result, (folder / secondary).read_bytes()) if secondary else result
 
 
-def web_host(pack, pages=None, webgpu=False):
+def web_host(pack, pages=None, webgpu=False, tree=None):
     source = (HOST / "web.js").read_text(encoding="utf-8")
     if webgpu:
         marker = "// MESH_DEVICE"
         if source.count(marker) != 1:
             raise SystemExit("Missing WebGPU adapter hook")
         source = source.replace(marker, (HOST / "mesh-gpu.js").read_text(encoding="utf-8"))
+    if tree is not None:
+        if pack is not None or webgpu or source.count("// VT_RELEASE") != 2:
+            raise SystemExit("Tree streaming requires an exclusive device")
+        encoded = base64.b64encode(tree).decode("ascii")
+        device = (HOST / "tree.js").read_text(encoding="utf-8")
+        return substitute(source, [
+            ("// VT_DEVICE", f'const treeEncoded = "{encoded}";\n' + device),
+            ("// VT_IMPORTS", "...treeImports,"),
+        ]).replace("// VT_RELEASE", "treeClose();")
     if pack is None:
         return source
     encoded = base64.b64encode(pack).decode("ascii")
@@ -471,6 +496,10 @@ def build(name, target, test, pack=None):
                 shutil.copyfile(folder / "model.rgeo", dest / "model.rgeo")
             else:
                 (dest / "model.rgeo").unlink(missing_ok=True)
+            if config.get("tree_stream"):
+                shutil.copyfile(folder / "model.rtree", dest / "model.rtree")
+            else:
+                (dest / "model.rtree").unlink(missing_ok=True)
             if pack is not None:
                 (dest / "atlas.rsvt").write_bytes(pack)
             if pages is not None:
@@ -496,7 +525,8 @@ def build(name, target, test, pack=None):
             for key, value in {
                 "TITLE": html.escape(config["title"]),
                 "NOTICE": html.escape(NOTICE.read_text(encoding="utf-8")),
-                "HOST": web_host(pack, pages, supports_webgpu(config)),
+                "HOST": web_host(pack, pages, supports_webgpu(config),
+                                 (folder / "model.rtree").read_bytes() if config.get("tree_stream") else None),
                 "WASM": base64.b64encode(wasm.read_bytes()).decode("ascii"),
             }.items():
                 token = "{{" + key + "}}"

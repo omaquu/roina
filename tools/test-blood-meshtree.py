@@ -4,12 +4,15 @@ import base64
 from collections import Counter
 import json
 import math
+import os
 from pathlib import Path
 import re
+import select
 import struct
 import shutil
 import subprocess
 import tempfile
+import time
 from unittest.mock import patch
 
 import blood
@@ -92,7 +95,57 @@ def wasm(folder, pages):
     probe(budget=1113)
 
 
-def render(root, source, pages):
+def qa_host(src):
+    # This temporary host is never packaged for a user. Capture the bytes
+    # consumed by glMultiDrawElements, independent of the Blood ID trace.
+    platform = src / "platform"
+    shutil.copytree(blood.HOST, platform)
+    host = platform / "host.c"
+    marker = "    pMultiDrawElements(GL_TRIANGLES, sizes, GL_UNSIGNED_SHORT, offsets, (GLsizei)count);"
+    capture = r"""
+    if (getenv("ROINA_TREE_READBACK")) {
+        PFNGLGETBUFFERSUBDATAPROC read = (PFNGLGETBUFFERSUBDATAPROC)SDL_GL_GetProcAddress("glGetBufferSubData");
+        FILE *out = fopen("elements.bin", "ab");
+        if (!read || !out) abort();
+        for (size_t j = 0; j < count; ++j) {
+            uint16_t data[12288];
+            if (sizes[j] < 3 || sizes[j] > 12288) abort();
+            read(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)offsets[j], sizes[j]*2, data);
+            if (!gl_ok("read indices") || fwrite(data, 2, sizes[j], out) != (size_t)sizes[j]) abort();
+        }
+        fclose(out);
+    }
+"""
+    host.write_text(blood.substitute(host.read_text(), [(marker, marker + capture)]))
+    return platform
+
+
+def live_native(program):
+    # Exercise SDL asynchronous delivery separately from deterministic replay.
+    with subprocess.Popen([program, "--profile"], cwd=program.parent,
+                          stdout=subprocess.PIPE, bufsize=0) as game:
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                left = deadline - time.monotonic()
+                assert left > 0 and select.select([game.stdout], [], [], left)[0], "no Facets frames"
+                row = json.loads(game.stdout.readline())
+                if row["type"] == "meshtree":
+                    assert row["failed"] == -1
+                    if row["loaded"] == 0:
+                        assert row["uploaded"] == 6684
+                        break
+        finally:
+            game.terminate()
+            try:
+                game.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                game.kill()
+                game.wait(timeout=2)
+
+
+def render(root, limit, pages):
+    roots = len(pages) // 21
     # Keep generated source and packages outside the creator's sample list.
     src = root / "native"
     for item in ("modules", "engine", "vendor"):
@@ -101,16 +154,49 @@ def render(root, source, pages):
             (src / item).symlink_to(blood.SRC / item, target_is_directory=True)
     sample = src / "samples/facets"
     shutil.copytree(blood.SRC / "modules/meshtree/viewer", sample)
-    (sample / "imported.blood").write_bytes(source)
-    with patch.object(blood, "ROOT", root), patch.object(blood, "SRC", src):
-        blood.build("facets", "native", True)
+    shutil.copyfile(blood.SRC / "samples/quarry/quarry.obj", sample / "model.obj")
+    spec = sample / "game.json"
+    config = json.loads(spec.read_text())
+    config.update(tree_model="model.obj", tree_limit=limit)
+    spec.write_text(json.dumps(config))
+    with patch.object(blood, "ROOT", root), patch.object(blood, "SRC", src), patch.object(blood, "HOST", qa_host(src)):
+        if roots == 1:
+            blood.build("facets", "native", True)
         blood.build("facets", "native", False)
         blood.build("facets", "html", False)
     program = root / "dist-native/facets/Roina"
+    pack = program.with_name("model.rtree")
+    payload = pack.read_bytes()
+    assert payload == b"".join(pages[roots:])
     subprocess.run([program, "--self-test"], check=True, cwd=program.parent)
     tape = root / "trace.jsonl"
     with tape.open("wb") as out:
-        subprocess.run([program, "--benchmark"], check=True, cwd=program.parent, stdout=out)
+        subprocess.run([program, "--benchmark"], check=True, cwd=program.parent, stdout=out,
+                       env=dict(os.environ, ROINA_TREE_READBACK="1"))
+    cuts = [row for row in map(json.loads, tape.read_text().splitlines()) if row["type"] == "meshtree"]
+    actual = program.with_name("elements.bin").read_bytes()
+    assert actual == b"".join(pages[i] for row in cuts for i in row["ids"])
+    if roots == 1:
+        live_native(program)
+        pack.write_bytes(payload[:-1])
+
+        def damaged():
+            data = subprocess.check_output([program, "--benchmark"], cwd=program.parent)
+            return [r for r in map(json.loads, data.splitlines()) if r["type"] == "meshtree"]
+
+        short = damaged()
+        assert any(r["failed"] == 4 for r in short)
+        assert all(r["resident"] <= 20184 - 2100 and max(r["ids"]) < 17 for r in short)
+        damaged_pack = bytearray(payload)
+        damaged_pack[6684] ^= 1
+        pack.write_bytes(damaged_pack)
+        corrupt = damaged()
+        assert any(r["failed"] == 1 for r in corrupt)
+        assert any(r["ids"] == [1, *range(9, 21)] for r in corrupt)
+        pack.unlink()
+        missing = damaged()
+        assert len(missing) == 96 and all(r["ids"] == [0] and r["resident"] == 5100 for r in missing)
+        pack.write_bytes(payload)
     expected = root / "pages.json"
     expected.write_text(json.dumps([[v[0] for v in struct.iter_unpack("<H", p)] for p in pages]))
     subprocess.run(["node", str(Path(__file__).with_name("qa-blood-meshtree.mjs")),
@@ -139,11 +225,14 @@ def main():
             "--release", "-o", "module.wasm")
         wasm(folder, pages)
         if options.render:
-            render(folder, (folder / "imported.blood").read_bytes(), pages)
+            render(folder, 96, pages)
 
     quarry = blood.model_bytes(blood.SRC / "samples/quarry/quarry.obj")
     dense = inspect(mesh_hierarchy.cook(quarry, 11), 8)
     assert sum(map(len, dense[40:])) == 1400 * 6
+    if options.render:
+        with tempfile.TemporaryDirectory() as name:
+            render(Path(name), 11, dense)
     print("Verified 65 WASM cuts, up to 168 pages, seam preservation and nested bounds.")
 
 
