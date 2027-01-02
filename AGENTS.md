@@ -24,6 +24,7 @@ Roina is a Blood game engine. Read [the current handoff](HANDOFF.md) and [the ar
 
 | Change | Regression coverage |
 | --- | --- |
+| Dedicated multiplayer | [Squad](docs/SQUAD.md) uses a private 64-seat loopback test and a separate two-browser test. Retain the Duet regressions. |
 | Multiplayer | [Duet](docs/NETPLAY.md), [peer setup](docs/PEER.md), [room registry](docs/RENDEZVOUS.md) and [Linux dedicated server](docs/DUET-SERVER.md). Use a new local server for tests, run the two-player checks, and keep the offline replay free of connections. |
 | Navigation and simulation | [Crossing](docs/NAVIGATION.md), [simulation LOD](docs/SIMLOD.md), [Terrace](docs/WALKMESH.md) and [Patrol](docs/PATROL.md). Compare routes, arrivals and culled actors. |
 | Crowd steering | [Yieldway](docs/AVOIDANCE.md). Check swept pairs, stable IDs and separate floors. |

@@ -2,11 +2,11 @@
 
 **0.1.0-alpha** · [Play the engine demos](https://omaquu.github.io/roina/) · [Build a game](docs/GAME-SDK.md) · [Guide for agents](docs/AGENT-GAME.md) · [Download builds](https://github.com/omaquu/roina/actions/workflows/blood.yml?query=branch%3Amain)
 
-Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This checkout includes 17 editable starters, 53 selectable modules and 87 headless calls for tools and agents.
+Write your game in **Blood**. Select the modules in `game.json` and build the same simulation for **Windows x64**, **Linux x64** or a **single offline HTML file**. Roina is a source SDK. This checkout includes 18 editable starters, 55 selectable modules and 88 headless calls for tools and agents.
 
 ## Try a module before you build
 
-The [Finnish and English gallery](https://omaquu.github.io/roina/) follows main. This checkout builds 25 playable examples and nine comparison builds. Each preview comes from the compiled game. Search for a module such as `ocean` or a topic such as `vesi`. Play with a keyboard or controller. HTML built from this checkout also has [touch controls](docs/TOUCH.md). Open a source link below to see how a game uses the engine.
+The [Finnish and English gallery](https://omaquu.github.io/roina/) follows main. This checkout builds 26 playable examples and nine comparison builds. Each preview comes from the compiled game. Search for a module such as `ocean` or a topic such as `vesi`. Play with a keyboard or controller. HTML built from this checkout also has [touch controls](docs/TOUCH.md). Open a source link below to see how a game uses the engine.
 
 | Water and buoyancy | Deformable sand | Positional sound |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ Edit the copy in `native/samples/regatta/`. Start with a small rule such as a bo
 | Procedural landscapes | [Valley](docs/VALLEY.md) builds a river, roads, villages and groves from a shared seed. Use `./roina new myriver --template valley --seed 731` for a new canoe game. |
 | Worlds | [Frontier](docs/FRONTIER.md) generates terrain from a seed with bounded residency. [World partition](docs/PARTITION.md) separates active, preloaded and retained cells. Patrols can resume from elapsed ticks after eviction. |
 | NPCs | [Spatial queries](docs/SPATIAL.md), [NavMesh and A*](docs/NAVIGATION.md), [3D walkable faces](docs/WALKMESH.md), [local avoidance](docs/AVOIDANCE.md) and [simulation LOD](docs/SIMLOD.md). Hidden actors in [Patrol](docs/PATROL.md) keep moving when their draws are culled. |
+| Up to 64 players | [Squad](docs/SQUAD.md) includes a Linux match server, local prediction and reconciliation, remote interpolation and 200 ms of bounded hit history. |
 | Two players | [Duet](docs/NETPLAY.md) supports a browser host, peer guest, [short room codes](docs/RENDEZVOUS.md) and a separate [Linux server](docs/DUET-SERVER.md) for native TCP and browser WebSocket clients. Offline play remains the default. |
 | Physics | Ocean sampling, sand deformation, [rigid bodies and contacts](docs/SYMPLECT.md), [raycasts, overlaps and swept spheres](docs/QUERIES.md), [hair strands](docs/STRANDS.md) and [spring motion](docs/WOBBLE.md). |
 | Materials and lighting | [PBR materials](docs/GAME-SDK.md#pbr-materials), [moving lights and analytic shadows](docs/LIGHTING.md), [streaming virtual textures and UDIM](docs/BLOOD-SVT.md) with tile feedback and fallback. |

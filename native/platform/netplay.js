@@ -75,6 +75,14 @@ const netDevice = (() => {
   const size = new ResizeObserver(() => {
     panel.style.setProperty("--net-height", screen.clientHeight + "px");
   });
+  const rxWords = squadMode ? 322 : 8;
+  if (squadMode) {
+    for (const child of el("start").children) {
+      if (!child.contains(el("url")) && child !== el("connect")) child.style.display = "none";
+    }
+    el("connect").textContent = "Join Squad server";
+    el("url").value = "ws://127.0.0.1:8797";
+  }
   let active;
   function reset(message = "") {
     const s = active;
@@ -115,7 +123,7 @@ const netDevice = (() => {
     clearTimeout(s.timer);
     s.role = role;
     s.signal?.close();
-    el("role").textContent = ["", "Host · P1", "Guest · P2", "Server · P1", "Server · P2"][role];
+    el("role").textContent = role >= 3 ? "Server · P" + (role - 2) : role === 1 ? "Host · P1" : "Guest · P2";
     info.textContent = "Connected. Disconnect to return to offline play.";
     incoming.value = outgoing.value = el("room").value = "";
     el("inbox").hidden = el("outbox").hidden = true;
@@ -140,9 +148,9 @@ const netDevice = (() => {
       if (data instanceof ArrayBuffer) {
         if (!peerRole && !s.role && data.byteLength === 1) {
           const role = new Uint8Array(data)[0];
-          if (role === 3 || role === 4) return ready(s, role);
+          if (role >= 3 && role <= (squadMode ? 66 : 4)) return ready(s, role);
         }
-        if (s.role && data.byteLength === 32) {
+        if (s.role && data.byteLength === rxWords * 4) {
           s.pending = data;
           return;
         }
@@ -346,6 +354,7 @@ const netDevice = (() => {
     const id = event.target.id;
     if (id === "net-leave") return reset();
     if (id === "net-connect" && !active) return server();
+    if (squadMode) return;
     if (id === "net-copy" && outgoing.value) {
       const current = active;
       outgoing.focus();
@@ -389,11 +398,11 @@ const netDevice = (() => {
     }
   });
 
-  function words(ptr, n) {
+  function words(ptr, n, expected = 8) {
     ptr >>>= 0;
     const buffer = wasm?.memory.buffer;
-    if (n !== 8 || !buffer || ptr & 3 || ptr + 32 > buffer.byteLength) return null;
-    return new Int32Array(buffer, ptr, 8);
+    if (n !== expected || !buffer || ptr & 3 || ptr + 4 * n > buffer.byteLength) return null;
+    return new Int32Array(buffer, ptr, n);
   }
 
   return {
@@ -411,7 +420,7 @@ const netDevice = (() => {
     },
     imports: {
       roina_net_poll(ptr, n) {
-        const dst = words(ptr, n);
+        const dst = words(ptr, n, rxWords);
         if (!dst) return 0;
         if (active?.pending) {
           dst.set(new Int32Array(active.pending));

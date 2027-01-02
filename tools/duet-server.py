@@ -1,7 +1,8 @@
-"""One private two-slot Duet room. Python owns sockets and timing, Blood owns the match."""
+"""One private Duet or Squad room. Python owns sockets and timing, Blood owns the match."""
 import argparse
 import asyncio
 import ctypes as C
+from collections import deque
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 import shutil
@@ -20,7 +21,6 @@ PACKAGED = False
 ROOT = Path(__file__).resolve().parents[1]
 I32 = C.c_int32
 WORDS = C.POINTER(I32)
-QUIET = bytes(32)
 
 
 def build(folder, game):
@@ -31,6 +31,8 @@ def build(folder, game):
     for name, sources in [
         ("roina", ["modules/netplay/link.blood", f"samples/{game}/world.blood",
                    "samples/duet/server/authority.blood"]),
+        ("squad", ["modules/squad/session64.blood", "samples/squad/world.blood",
+                   "samples/squad/server/authority.blood"]),
         ("rendezvous", ["modules/rendezvous/rooms.blood", "modules/rendezvous/server/bridge.blood"]),
     ]:
         with tempfile.TemporaryDirectory(prefix="roina-build-") as tmp:
@@ -44,8 +46,8 @@ def build(folder, game):
                 subprocess.run(["blood", *cmd], check=True, cwd=src)
 
 
-def load_room(folder):
-    lib = C.CDLL(str(folder / "roina.so"))
+def load_room(folder, players=None):
+    lib = C.CDLL(str(folder / ("squad.so" if players else "roina.so")))
     lib.roina_room_size.argtypes = []
     lib.roina_room_size.restype = C.c_uint32
     lib.roina_room_open.argtypes = [C.c_void_p]
@@ -56,10 +58,12 @@ def load_room(folder):
 
 
 class Room:
-    def __init__(self, lib):
+    def __init__(self, lib, players=None):
         self.lib = lib
         self.state = C.create_string_buffer(lib.roina_room_size())
-        self.peers = [None, None]
+        self.players = players
+        self.serial = 0
+        self.peers = [None] * (players or 2)
         self.changed = 0
 
     async def session(self, read, send):
@@ -69,7 +73,8 @@ class Room:
             self.lib.roina_room_open(self.state)
         slot = self.peers.index(None)
         queue = asyncio.Queue(1)
-        peer = self.peers[slot] = [QUIET, queue]
+        self.serial = self.serial % 2_000_000_000 + 1
+        peer = self.peers[slot] = [deque(maxlen=12 if self.players else 1), queue, self.serial]
         self.changed |= 1 << slot
 
         async def receive():
@@ -77,7 +82,7 @@ class Room:
                 data = await asyncio.wait_for(read(), 10)
                 if not isinstance(data, bytes) or len(data) != 32:
                     return
-                peer[0] = data
+                peer[0].append(data)
                 await asyncio.sleep(0)
 
         async def transmit():
@@ -121,18 +126,30 @@ class Room:
                 deadline = clock()
             if not any(self.peers):
                 continue
-            inputs = (I32 * 16).from_buffer_copy(b''.join(p[0] if p else QUIET for p in self.peers))
-            output = (I32 * 8)()
-            if self.lib.roina_room_step(self.state, self.changed, inputs, 16, output, 8) != 1:
+            words = 322 if self.players else 8
+            inputs = (I32 * (576 if self.players else 16))()
+            for seat, peer in enumerate(self.peers):
+                if not peer:
+                    continue
+                if self.players:
+                    inputs[seat] = peer[2]
+                if peer[0]:
+                    start = (64 if self.players else 0) + 8 * seat
+                    inputs[start:start + 8] = (I32 * 8).from_buffer_copy(peer[0].popleft())
+            output = (I32 * words)()
+            if self.lib.roina_room_step(self.state, self.players or self.changed,
+                                        inputs, len(inputs), output, words) != 1:
                 raise RuntimeError("Blood rejected the room buffers")
             self.changed = 0
+            if self.players and output[1] % 3:
+                continue
+            snapshot = bytes(output)
             for peer in self.peers:
                 if peer:
-                    peer[0] = QUIET
                     queue = peer[1]
                     if queue.full():
                         queue.get_nowait()
-                    queue.put_nowait(bytes(output))
+                    queue.put_nowait(snapshot)
 
 
 class Directory:
@@ -233,11 +250,11 @@ def description(data, kind):
 
 
 async def main(folder, args):
-    room = Room(load_room(folder))
-    directory = Directory(folder)
+    room = Room(load_room(folder, args.players), args.players)
+    directory = None if args.players else Directory(folder)
 
     async def handle(ws):
-        if ws.request.path == "/rooms":
+        if ws.request.path == "/rooms" and directory:
             await directory.session(ws)
         elif ws.request.path == "/":
             await room.websocket(ws)
@@ -249,7 +266,7 @@ async def main(folder, args):
     async with serve(handle, host, args.ws_port, origins=origins, max_size=33792, max_queue=4,
                      compression=None, close_timeout=1, open_timeout=5) as ws:
         async with await asyncio.start_server(room.tcp, host, args.tcp_port, limit=1024) as tcp:
-            print("Duet ready", host, ws.sockets[0].getsockname()[1], tcp.sockets[0].getsockname()[1],
+            print("Squad ready" if args.players else "Duet ready", host, ws.sockets[0].getsockname()[1], tcp.sockets[0].getsockname()[1],
                   flush=True)
             await room.run()
 
@@ -261,19 +278,27 @@ def package(dest, game):
     (dest / "server.py").write_text(source.replace("PACKAGED = False", "PACKAGED = True", 1))
     (dest / "requirements.txt").write_text("websockets==16.0\n")
     shutil.copyfile(ROOT / "docs/DUET-SERVER.md", dest / "README.md")
+    shutil.copyfile(ROOT / "docs/SQUAD.md", dest / "SQUAD.md")
     shutil.copyfile(ROOT / "engine/voxel/LICENSE-Blood", dest / "LICENSE-Blood.txt")
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--bind", type=IPv4Address, default="127.0.0.1")
-    cli.add_argument("--ws-port", type=int, default=8787)
-    cli.add_argument("--tcp-port", type=int, default=8788)
+    cli.add_argument("--ws-port", type=int, default=None)
+    cli.add_argument("--tcp-port", type=int, default=None)
+    cli.add_argument("--players", type=int, help="host Squad with 4 to 64 seats instead of Duet")
     cli.add_argument("--origin", action="append", help="allowed web origin, defaults to null for file pages")
     if not PACKAGED:
         cli.add_argument("--game", default="duet", help="Duet-compatible game folder")
         cli.add_argument("--package", type=Path, help="build a new standalone Linux server directory and exit")
     args = cli.parse_args()
+    if args.players is not None and not 4 <= args.players <= 64:
+        cli.error("--players must be in 4..64")
+    if args.tcp_port is None:
+        args.tcp_port = 8798 if args.players else 8788
+    if args.ws_port is None:
+        args.ws_port = 8797 if args.players else 8787
     if sys.platform != "linux" or sys.byteorder != "little":
         cli.error("Use a little-endian Linux host for this sample server")
     private_networks = ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")

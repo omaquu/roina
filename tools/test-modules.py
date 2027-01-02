@@ -56,7 +56,7 @@ class HeadlessModules(unittest.TestCase):
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
                              ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
-                             ("rendezvous", "rooms"), ("netplay", "link"), ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
+                             ("rendezvous", "rooms"), ("netplay", "link"), ("squad", "session64"), ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
                              ("meshtree", "hierarchy"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
@@ -269,6 +269,8 @@ class HeadlessModules(unittest.TestCase):
         self.assertEqual(self.invoke("rendezvous", sender=3)["answered"], -1)
 
     def test_network_input_order_and_silence(self):
+        self.assertEqual(self.invoke("squad")["x"], 515)
+        self.assertEqual(self.invoke("squad", z=100, ticks=64, buttons=1)["z"], 0)
         self.assertEqual(self.invoke("netplay", silent=11)["held"], 8)
         self.assertEqual(self.invoke("netplay", silent=12)["held"], 0)
         self.assertEqual(self.invoke("netplay", latest=2, sequence=1)["accepted"], 0)

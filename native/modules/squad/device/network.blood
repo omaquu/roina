@@ -1,0 +1,36 @@
+namespace roina
+
+extern service NetDevice {
+    fn poll(mut packet:[i32]) -> i32 = "roina_net_poll"
+    fn send(packet:[i32]) -> i32 = "roina_net_send"
+}
+
+pub fn network_read(mut app:Runtime,mut keys:[i32;10]) needs { NetDevice } {
+    let packet:[i32;322] = [0;322]
+    let role = NetDevice.poll(mut packet)
+    let seat = if role >= 3 && role <= 66 { role-3 } else { -1 }
+    if seat != app.scene.link.seat { app.scene = Scene {link:squad.Client {seat:seat}} }
+    if seat < 0 { return }
+    app.paused = 0
+    keys[7] = 0
+    keys[8] = 0
+    let _accepted = squad.accept(mut app.scene.link,packet)
+}
+
+pub fn network_write(mut link:squad.Client) needs { NetDevice } {
+    if link.seat < 0 { return }
+    link.sent = std.num.max(link.sent,link.issued-8)
+    while link.sent < link.issued {
+        if NetDevice.send(link.commands[((link.sent+1)&63).to_u64()]) == 0 { return }
+        link.sent += 1
+    }
+}
+
+@export("roina_net_inspect")
+pub fn network_readback(app:Runtime,index:i32) -> i32 {
+    if index == 322 { return app.scene.link.seat }
+    if index == 323 { return app.scene.link.predicted[0] }
+    if index == 324 { return app.scene.link.issued }
+    if index < 0 || index >= 322 { return -1 }
+    app.scene.link.current[index.to_u64()]
+}
