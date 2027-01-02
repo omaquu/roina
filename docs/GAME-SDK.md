@@ -106,7 +106,7 @@ The [Relay template](../native/samples/relay/) is a seven-gate flight course. Us
 
 [pbr](../native/modules/pbr/pbr.blood) exposes six opaque palette slots. Each vertex contains ten f32 words in order, local XYZ, normal XYZ, linear base RGB and a material index shared by all three triangle vertices. Use a rotation with a positive uniform scale. Zero normals are reserved for the sky and screen-space HUD (slot 4).
 
-The 48-word frame carries the view projection at 0–15, eye and time at 16–19, direction toward the sun and its intensity at 20–23 and six groups of four words at 24–47. set_material checks all inputs before changing a slot. Roughness, metallic and ambient occlusion range from zero to one. Emission scales base colour from zero to 65504. Direct illumination uses GGX, correlated Smith visibility and Schlick Fresnel. The analytic sky approximates indirect light. Output uses a filmic curve and sRGB encoding. Per-texel maps, environment probes and shadow maps remain future work.
+The 48-word frame carries the view projection at 0–15, eye and time at 16–19, direction toward the sun and its intensity at 20–23 and six groups of four words at 24–47. set_material checks all inputs before changing a slot. Roughness, metallic and ambient occlusion range from zero to one. Emission scales base colour from zero to 65504. Direct illumination uses GGX, correlated Smith visibility and Schlick Fresnel. The analytic sky approximates indirect light. Output uses a filmic curve and sRGB encoding. Select `pbr`, `lighting` and `shadowmap` for [directional shadows and clear coat](SHADOWMAP.md). Create a working example with `./roina new garden --template helio`. Per-texel maps and environment probes remain future work.
 
 ## Virtual mesh pages
 

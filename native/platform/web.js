@@ -484,6 +484,7 @@ export function createHost(canvas, onTrace, freshCanvas) {
     planeW = 0,
     planeH = 0;
   function close() {
+    // SHADOW_RELEASE
     if (plane && !lost && gl) gl.deleteTexture(plane);
     plane = null;
     planeW = planeH = 0;
@@ -518,7 +519,7 @@ export function createHost(canvas, onTrace, freshCanvas) {
     gl.deleteProgram(program ?? null);
     gl = program = frame = lights = model = null;
   }
-  function compile(kind, ptr, n) {
+  function compile(kind, ptr, n, target = program) {
     const source = text(ptr, n).replace(
       "#version 330 core",
       "#version 300 es\nprecision highp float;\nprecision highp int;",
@@ -530,7 +531,7 @@ export function createHost(canvas, onTrace, freshCanvas) {
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
         throw Error(gl.getShaderInfoLog(shader));
-      gl.attachShader(program, shader);
+      gl.attachShader(target, shader);
     } finally {
       gl.deleteShader(shader);
     }
@@ -621,8 +622,10 @@ export function createHost(canvas, onTrace, freshCanvas) {
       options,
     );
   }
+  // SHADOW_DEVICE
   // VT_DEVICE
   const imports = {
+    // SHADOW_IMPORTS
     // VT_IMPORTS
     roina_job_result: () => 0, // Workers alone can publish a result.
     roina_live_submit(revision, count, ptr, n) {

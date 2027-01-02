@@ -1,0 +1,208 @@
+namespace roina
+
+@repr(C)
+@derive(Copy)
+pub struct Scene {
+    x: i32 = 0
+    z: i32 = 0
+    yaw: f64 = 0.0
+    tick: i32 = 0
+    pads: i32 = 0
+    hud_key: i32 = -1
+    width: i32 = 0
+    height: i32 = 0
+}
+
+// Coordinates count 5 cm grid steps. Only the next amber pad can score.
+priv fn pad_position(i:i32) -> [i32;2] {
+    if i==0 { return [48,0] }
+    if i==1 { return [-46,-23] }
+    [0,34]
+}
+
+pub fn game_tick(mut s:Scene,keys:[i32]) {
+    let dx = keys[6]-keys[5]
+    let dz = keys[4]-keys[3]
+    s.x = std.num.clamp(s.x+dx,-66,66)
+    s.z = std.num.clamp(s.z+dz,-37,37)
+    if dx!=0 || dz!=0 { s.yaw=std.f64.atan2(dx.to_f64(),-dz.to_f64()) }
+    s.tick = (s.tick+1)%1440
+    if s.pads==3 { return }
+    let p = pad_position(s.pads)
+    let x = s.x-p[0]
+    let z = s.z-p[1]
+    if x*x+z*z<=81 { s.pads+=1 }
+}
+
+pub fn game_metric(s:Scene) -> f64 {
+    (s.pads*100000+(s.x+80)*100+s.z+50).to_f64()
+}
+
+priv fn fly(mut s:Scene,key:u64,ticks:i32) {
+    let keys:[i32;11]=[0;11]
+    keys[key]=1
+    for _ in 0i32..ticks { game_tick(mut s,keys) }
+}
+
+pub fn game_test() -> bool {
+    let s = Scene {}
+    fly(mut s,6,38)
+    if s.pads!=0 { return false }
+    fly(mut s,6,10)
+    if s.pads!=1 { return false }
+    fly(mut s,3,23)
+    fly(mut s,5,94)
+    if s.pads!=2 { return false }
+    fly(mut s,6,46)
+    fly(mut s,4,57)
+    let dark = lighting.probe(0.0,0.0,-2.0,0.24,-1.0,0.5,0.0)
+    s.pads==3 && game_metric(s)==308084.0 && dark[0]==0.0
+}
+
+test "all three pads have to light in sequence" {
+    assert game_test()
+    let s = Scene {}
+    fly(mut s,4,1440)
+    assert s.pads==0 && s.z==37 && s.tick==0
+}
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    open_sun_map(1024) && Host.mesh(9,sky_cube())==1 &&
+    Host.mesh(0,lagoon())==1 && Host.mesh(1,court())==1 && Host.mesh(2,towers())==1 &&
+    Host.mesh(3,pinwheel())==1 && Host.mesh(4,scarab())==1 && Host.mesh(5,wing(-1.0))==1 &&
+    Host.mesh(6,wing(1.0))==1 && Host.mesh(7,beacon())==1
+}
+
+priv fn display(width:i32,height:i32,paused:i32,view:i32,pads:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/430,height/270))
+    let hud = Hud {
+        dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(36000)
+    }
+    let peach:u32 = 0xffc767
+    let white:u32 = 0xfff3d9
+    let mint:u32 = 0x7affed
+    hud.panel(10,10,112,39)
+    hud.label(20,17,2,if paused!=0 { "PAUSED" } else if pads==3 { "SUNRISE" } else { "HELIO" },white)
+    hud.label(20,35,1,"SUN PADS",peach)
+    for i in 0i32..3 {
+        hud.rect(77+i*12,35,8,7,if i<pads { mint } else if i==pads { peach } else { 0x3e6170 })
+    }
+    let right = width/scale-120
+    if right>128 {
+        hud.panel(right,10,110,39)
+        hud.label(right+10,18,1,"SUN SHADOWS",mint)
+        hud.label(right+10,30,2,if view==0 { "SOFT" } else if view==1 { "HARD" } else { "OFF" },white)
+        hud.key(right+79,28,"C","")
+    }
+    let x = (width/scale-296)/2
+    let y = height/scale-32
+    if x>0 && y>70 {
+        hud.panel(x,y,296,23)
+        hud.key(x+8,y+4,"WASD","FLY TO AMBER")
+        hud.key(x+132,y+4,"P","PAUSE")
+        hud.key(x+189,y+4,"C","SUN")
+        hud.key(x+236,y+4,"R","RESET")
+    }
+    hud.vertices
+}
+
+// Rotate the vane plane from XZ into XY, then spin around the hub.
+priv fn rotor(x:f64,angle:f64) -> [f32;16] {
+    let c = std.f64.cos(angle).to_f32()
+    let s = std.f64.sin(angle).to_f32()
+    [c,s,0.0,0.0, 0.0,0.0,1.0,0.0, s,-c,0.0,0.0, x.to_f32(),1.72,-3.02,1.0]
+}
+
+// Roll each rigid wing around its own hinge before turning with the body.
+priv fn hinge(x:f64,y:f64,z:f64,yaw:f64,sign:f64,roll:f64) -> [f32;16] {
+    let h = turn([0.185*sign,0.07,-0.13],std.f64.cos(yaw),std.f64.sin(yaw))
+    let m = transform(x+h[0],y+h[1],z+h[2],yaw,1.0)
+    let c = std.f64.cos(roll).to_f32()
+    let s = std.f64.sin(roll*sign).to_f32()
+    for i in 0u64..3 {
+        let v = m[i]
+        m[i]=v*c+m[i+4]*s
+        m[i+4]=m[i+4]*c-v*s
+    }
+    m
+}
+
+priv fn finishes(mut frame:[f32],mut map:SunMap) -> bool {
+    set_material(mut frame,0,Material { roughness:0.8 }) &&
+    set_material(mut frame,1,Material { roughness:0.38,metallic:0.81,emission:0.045 }) &&
+    set_material(mut frame,2,Material { roughness:0.29,metallic:0.37 }) &&
+    set_material(mut frame,3,Material { roughness:0.51,emission:0.26 }) &&
+    set_material(mut frame,4,Material { roughness:0.33,emission:3.0 }) &&
+    set_material(mut frame,5,Material { roughness:0.37,emission:1.9 }) &&
+    map.coat(2,1.0,0.16) && map.coat(3,0.8,0.35)
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host } {
+    let aspect = width.to_f64()/height.to_f64()
+    let tilt = std.f64.clamp(2.0*(1.0-aspect),0.0,1.0)
+    let camera:[f64;10] = [0.0,7.85+1.6*tilt,8.85-4.0*tilt,0.0,0.41,0.0,
+                          0.4/std.f64.min(1.0,aspect/1.49),aspect,0.1,100.0]
+    let a = TAU*s.tick.to_f64()/1440.0
+    let x = s.x.to_f64()*0.05
+    let z = s.z.to_f64()*0.05
+    let y = 0.87+0.084*std.f64.sin(17.0*a)
+    let frame:[f32;48]=[0.0;48]
+    frame[20] = (0.83*std.f64.cos(2.0*a+0.57)).to_f32()
+    frame[21] = 1.0
+    frame[22] = -1.1
+    frame[23] = 3.21
+    let mode:Shadows = if view==0 { .Soft } else if view==1 { .Hard } else { .Off }
+    let map = SunMap { extent:6.4, mode:mode }
+    let rig = LightRig {}
+    if !finishes(mut frame,mut map) ||
+       !rig.point([x,y+0.82,z-0.18],[0.12,0.82,1.0],1.4,2.1,0.23) { return false }
+    // A compact analytic proxy set for the local lamps only.
+    if !rig.sphere([x,y,z],0.24) { return false }
+    let identity = transform(0.0,0.0,0.0,0.0,1.0)
+    let q = Queue {}
+    q.add(1,identity,5.4)
+    q.add(2,identity,5.4)
+    for i in 0i32..3 {
+        if !rig.box([(i-1).to_f64()*3.24,0.4,-3.27],[0.14,1.3,0.14]) { return false }
+        let speed = if i==1 { -4.0f64 } else { 3.0f64 }
+        q.add(3,rotor((i-1).to_f64()*3.24,speed*a+0.31*i.to_f64()),1.24)
+    }
+    q.add(4,transform(x,y,z,s.yaw,1.0),0.72)
+    let roll = 0.22+0.45*std.f64.sin(96.0*a)
+    q.add(5,hinge(x,y,z,s.yaw,-1.0,roll),0.83)
+    q.add(6,hinge(x,y,z,s.yaw,1.0,roll),0.83)
+    // Only opaque casters enter the light pass. Their full draw commands
+    // are reused unchanged by the camera, including both articulated wings.
+    let casts = map.cast(frame,q)
+    if casts<0 { return false }
+    q.add(0,identity,200.0)
+    q.add(9,transform(camera[0],camera[1],camera[2],0.0,1.0),2.0)
+    for i in 0i32..3 {
+        if i>s.pads { break }
+        let p = pad_position(i)
+        let px = p[0].to_f64()*0.05
+        let pz = p[1].to_f64()*0.05
+        if i==s.pads {
+            q.add(7,transform(px,0.061,pz,4.0*a,0.96+0.075*std.f64.sin(18.0*a)),0.9)
+            if !rig.point([px,0.43,pz],AMBER,2.54,1.79,0.32) { return false }
+        } else {
+            if !rig.point([px,0.44,pz],LAGOON,1.94,1.24,0.28) { return false }
+        }
+    }
+    if !rig.bind([0.48,0.59,0.94],0.0,0.002,.Soft) || !submit(q,camera,mut frame) { return false }
+    if work.enabled!=0 {
+        let sun = frame[20]
+        let local = rig.visibility(0,[x,0.0,z],[0.0,1.0,0.0])
+        Host.trace("{\"type\":\"sunmap\",\"sun\":$sun,\"x\":$x,\"z\":$z,\"roll\":$roll,\"mode\":$view,\"local\":$local,\"casts\":$casts,\"pads\":${s.pads}}")
+    }
+    let key = view+3*paused+6*s.pads
+    if key!=s.hud_key || width!=s.width || height!=s.height {
+        if Host.mesh(8,display(width,height,paused,view,s.pads))!=1 { return false }
+        s.hud_key=key
+        s.width=width
+        s.height=height
+    }
+    Host.draw(8,identity)
+    true
+}

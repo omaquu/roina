@@ -118,6 +118,21 @@
     ]
   },
   {
+    "id": "helio",
+    "category": "graphics",
+    "title": "Helio · Sun Catcher",
+    "fi": "Lennä kuoriaisella kolmelle hohtavalle tasolle. Seuraa siipien ja tuulipyörien varjoja sekä kiiltävän kuoren heijastuksia.",
+    "en": "Fly a scarab to three amber pads. Watch the moving wings and wind wheels cast shadows across the garden.",
+    "controlsFi": "Lennä nuolilla tai WASD:llä. C vaihtaa pehmeät ja terävät varjot tai poistaa ne. Vertaa myös tauolla.",
+    "controlsEn": "Fly with arrows or WASD. C switches between soft, hard and disabled shadows, even while paused.",
+    "modules": [
+      "pbr",
+      "lighting",
+      "shadowmap",
+      "hud"
+    ]
+  },
+  {
     "id": "frontier",
     "category": "world",
     "title": "Frontier",

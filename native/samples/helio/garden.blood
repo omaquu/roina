@@ -1,0 +1,274 @@
+namespace roina
+
+priv const TAU:f64 = 6.283185307179586
+priv const GOLD:[f64;3] = [1.0,0.54,0.12]
+priv const BRONZE:[f64;3] = [0.39,0.13,0.031]
+priv const NIGHT:[f64;3] = [0.014,0.041,0.073]
+priv const JADE:[f64;3] = [0.009,0.31,0.26]
+priv const LAGOON:[f64;3] = [0.02,0.7,0.96]
+priv const CORAL:[f64;3] = [0.95,0.084,0.048]
+priv const AMBER:[f64;3] = [1.0,0.39,0.026]
+priv const QUAD:[i32;6] = [0,1,3,3,2,0]
+
+priv struct Figure {
+    v: Vec<f32> = []
+}
+
+priv fn Figure.vertex(mut f:Figure,p:[f64;3],n:[f64;3],rgb:[f64;3],slot:i32) {
+    for x in p { f.v.push(x.to_f32()) }
+    for x in n { f.v.push(x.to_f32()) }
+    for x in rgb { f.v.push(x.to_f32()) }
+    f.v.push(slot.to_f32())
+}
+
+priv fn turn(p:[f64;3],c:f64,s:f64) -> [f64;3] {
+    [c*p[0]-s*p[2],p[1],s*p[0]+c*p[2]]
+}
+
+priv fn add3(a:[f64;3],b:[f64;3]) -> [f64;3] {
+    [a[0]+b[0],a[1]+b[1],a[2]+b[2]]
+}
+
+// Rings lie in the local XZ plane. Rotors turn the whole model upright.
+priv fn Figure.ring(mut f:Figure,center:[f64;3],outer:f64,inner:f64,tint:[f64;3],slot:i32) {
+    for i in 0i32..48 {
+        for k in QUAD {
+            let a = TAU*((i+k%2)%48).to_f64()/48.0
+            let r = if k<2 { inner } else { outer }
+            let p = [r*std.f64.cos(a),0.0,r*std.f64.sin(a)]
+            f.vertex(add3(center,p),[0.0,1.0,0.0],tint,slot)
+        }
+    }
+}
+
+priv fn Figure.block(mut f:Figure,center:[f64;3],size:[f64;3],yaw:f64,tint:[f64;3],slot:i32) {
+    let c = std.f64.cos(yaw)
+    let s = std.f64.sin(yaw)
+    for axis in 0u64..3 {
+        for sign in [-1.0f64,1.0] {
+            let n:[f64;3] = [0.0;3]
+            n[axis] = sign
+            for k in QUAD {
+                let p:[f64;3] = [0.0;3]
+                let u = (axis+1)%3
+                let v = (axis+2)%3
+                p[axis] = sign*size[axis]
+                p[u] = (if k%2==0 { -sign } else { sign })*size[u]
+                p[v] = if k<2 { -size[v] } else { size[v] }
+                f.vertex(add3(center,turn(p,c,s)),turn(n,c,s),tint,slot)
+            }
+        }
+    }
+}
+
+priv fn Figure.oval(mut f:Figure,center:[f64;3],radius:[f64;3],yaw:f64,tint:[f64;3],slot:i32,rings:i32) {
+    let c = std.f64.cos(yaw)
+    let s = std.f64.sin(yaw)
+    for i in 0i32..2*rings {
+        for j in 0i32..rings {
+            for k in QUAD {
+                let a = TAU*((i+k%2)%(2*rings)).to_f64()/(2*rings).to_f64()
+                let b = TAU*((j+k/2).to_f64()/(2*rings).to_f64()-0.25)
+                let v = [std.f64.cos(a)*std.f64.cos(b),std.f64.sin(b),std.f64.sin(a)*std.f64.cos(b)]
+                let p = [v[0]*radius[0],v[1]*radius[1],v[2]*radius[2]]
+                let n = [v[0]/radius[0],v[1]/radius[1],v[2]/radius[2]]
+                let len = std.f64.sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2])
+                for index in 0u64..3 { n[index]/=len }
+                f.vertex(add3(center,turn(p,c,s)),turn(n,c,s),tint,slot)
+            }
+        }
+    }
+}
+
+priv fn court() -> Vec<f32> {
+    let f = Figure {}
+    f.block([0.0,-0.27,0.0],[4.4,0.22,2.95],0.0,NIGHT,2)
+    f.block([0.0,-0.42,0.0],[4.42,0.044,2.97],0.0,GOLD,1)
+    f.block([0.0,-0.089,0.0],[4.415,0.066,2.965],0.0,GOLD,1)
+    // Sun-bleached limestone and brass corner inlays.
+    for i in 0i32..8 {
+        for j in 0i32..5 {
+            let x = i.to_f64()-3.5
+            let z = j.to_f64()-2.0
+            let t = 0.62+0.052*std.f64.sin((i*3+j*13).to_f64())
+            f.block([x,-0.04,z],[0.494,0.04,0.494],0.0,[t,t*0.79,t*0.57],0)
+            if i<7 && j<4 {
+                f.block([x+0.5,0.001,z+0.5],[0.092,0.002,0.092],TAU/8.0,BRONZE,1)
+                f.block([x+0.5,0.004,z+0.5],[0.046,0.002,0.046],TAU/8.0,GOLD,1)
+            }
+        }
+    }
+    for sign in [-1.0f64,1.0] {
+        f.block([0.0,-0.03,sign*2.72],[4.38,0.05,0.183],0.0,NIGHT,0)
+        f.block([sign*4.2,-0.03,0.0],[0.17,0.05,2.53],0.0,NIGHT,0)
+        for i in -16i32..17 {
+            let x = i.to_f64()*0.25
+            f.block([x,0.023,sign*2.72],[0.047,0.005,0.047],TAU/8.0,if i%4==0 { GOLD } else { JADE },1)
+            if i>= -9 && i<=9 {
+                f.block([sign*4.2,0.023,x],[0.047,0.005,0.047],TAU/8.0,GOLD,1)
+            }
+        }
+    }
+    f.ring([0.0,0.006,0.0],0.928,0.906,BRONZE,1)
+    f.ring([0.0,0.006,0.0],0.884,0.871,BRONZE,1)
+    for i in 0i32..32 {
+        let a = TAU*i.to_f64()/32.0
+        let r = if i%4==0 { 0.094f64 } else { 0.027f64 }
+        f.block([0.811*std.f64.cos(a),0.007,0.811*std.f64.sin(a)],[r,0.002,0.016],a,BRONZE,1)
+    }
+    for i in 0i32..3 {
+        let p = pad_position(i)
+        let x = p[0].to_f64()*0.05
+        let z = p[1].to_f64()*0.05
+        f.ring([x,0.01,z],0.63,0.0,NIGHT,0)
+        f.ring([x,0.014,z],0.62,0.584,GOLD,1)
+        f.ring([x,0.015,z],0.45,0.437,GOLD,1)
+        f.ring([x,0.016,z],0.31,0.0,JADE,3)
+    }
+    f.v
+}
+
+// The terrace floats above a dark, shallow lagoon. A pair of rows of
+// terracotta towers frame the warm playing surface.
+priv fn lagoon() -> Vec<f32> {
+    let f = Figure {}
+    // A broad, low-frequency pattern keeps the oblique sun reflection
+    // readable even at reduced resolution.
+    for i in -28i32..28 {
+        for j in -45i32..20 {
+            for k in QUAD {
+                let ix = i+k%2
+                let iz = j+k/2
+                let x = ix.to_f64()*0.5
+                let z = iz.to_f64()*0.35
+                let fade = std.f64.clamp((z+15.0)*0.14,0.0,1.0)
+                let d = 0.5+0.25*fade*(std.f64.sin(z*1.76+x*0.81)+std.f64.cos(x*0.98-z*0.67))
+                let v = 0.5+0.5*fade*std.f64.cos(x*0.94-z*7.7+1.55*std.f64.sin(z*1.17+x*1.76))
+                let tint:[f64;3] = [0.007,0.051+d*0.094+v*0.031,0.123+v*0.025+d*0.081]
+                // Stretch the outermost strip into the far plane on wide
+                // displays. Portrait framing can see the sky above it.
+                if ix== -28 || ix==28 { x*=9.0 }
+                if iz== -45 || iz==20 { z*=9.0 }
+                f.vertex([x,-0.61,z],[0.09*v-0.07,1.0,0.12*d-0.161],tint,0)
+            }
+        }
+    }
+    for sign in [-1.0f64,1.0] {
+        for i in 0i32..7 {
+            let h = 0.56+0.51*std.f64.sin(4.52*i.to_f64())
+            let x = (6.43+0.57*std.f64.sin(2.42*i.to_f64()))*sign
+            let z = -7.6+1.59*i.to_f64()
+            f.ring([x,-0.588,z],0.56,0.535,[0.024,0.21,0.28],0)
+            f.ring([x,-0.582,z],0.491,0.0,NIGHT,0)
+            f.block([x,h-2.0,z],[0.32,2.0,0.32],0.0,[0.11,0.041,0.044],0)
+            for d in [-1.0f64,1.0] {
+                f.block([x+d*0.305,h-1.0,z+0.314],[0.033,0.9,0.033],0.0,GOLD,1)
+            }
+            f.block([x,h-0.18,z],[0.36,0.037,0.36],0.0,GOLD,1)
+            f.block([x,h,z],[0.39,0.09,0.39],0.0,NIGHT,0)
+            f.block([x,h+0.095,z],[0.31,0.02,0.31],0.0,GOLD,1)
+            f.oval([x,h+0.28,z],[0.161,0.22,0.161],0.0,AMBER,4,6)
+            for petal in 0i32..7 {
+                let a = TAU*petal.to_f64()/7.0
+                let center = [x+0.19*std.f64.cos(a),h+0.23,z+0.19*std.f64.sin(a)]
+                f.oval(center,[0.196,0.102,0.072],a,CORAL,3,4)
+            }
+        }
+    }
+    for i in 0i32..480 {
+        let a = i.to_f64()
+        let x = 10.1*std.f64.sin(a*4.66)
+        let z = 9.0*std.f64.cos(a*2.165)
+        let w = 0.14+0.092*std.f64.sin(a*3.0)
+        f.block([x,-0.605,z],[w,0.002,0.008],0.0,[0.018,0.24,0.32],if i%13==0 { 5 } else { 0 })
+    }
+    for i in 0i32..16 {
+        let a = TAU*i.to_f64()/16.0
+        let x = 5.38*std.f64.cos(a)
+        let z = 4.12*std.f64.sin(a)
+        f.ring([x,-0.578,z],0.38,0.0,JADE,0)
+        f.ring([x,-0.585,z],0.48,0.469,LAGOON,0)
+        for petal in 0i32..7 {
+            let angle = TAU*petal.to_f64()/7.0
+            let p = [x+0.134*std.f64.cos(angle),-0.49,z+0.134*std.f64.sin(angle)]
+            f.oval(p,[0.155,0.067,0.065],angle,[0.96,0.092,0.163],3,4)
+        }
+        f.oval([x,-0.395,z],[0.087;3],0.0,AMBER,4,4)
+    }
+    f.v
+}
+
+priv fn towers() -> Vec<f32> {
+    let f = Figure {}
+    for i in 0i32..3 {
+        let x = (i-1).to_f64()*3.24
+        let z = -3.27
+        f.block([x,0.4,z],[0.14,1.3,0.14],0.0,NIGHT,2)
+        f.block([x,0.0,z],[0.32,0.2,0.32],0.0,BRONZE,1)
+        f.block([x,0.24,z],[0.23,0.04,0.23],0.0,GOLD,1)
+        f.block([x,1.39,z],[0.19,0.04,0.19],0.0,GOLD,1)
+        f.block([x,0.86,z+0.14],[0.023,0.39,0.009],0.0,LAGOON,5)
+    }
+    f.v
+}
+
+priv fn pinwheel() -> Vec<f32> {
+    let f = Figure {}
+    for i in 0i32..8 {
+        let a = TAU*i.to_f64()/8.0
+        let c = std.f64.cos(a)
+        let s = std.f64.sin(a)
+        f.oval([0.69*c,0.0,0.69*s],[0.51,0.067,0.135],a+0.29,GOLD,1,7)
+        f.oval([0.69*c,0.018,0.69*s],[0.427,0.066,0.11],a+0.29,if i%2==0 { CORAL } else { JADE },3,7)
+        f.block([0.36*c,-0.014,0.36*s],[0.32,0.028,0.028],a,GOLD,1)
+    }
+    f.ring([0.0,-0.028,0.0],1.0,0.956,GOLD,1)
+    f.ring([0.0,0.08,0.0],0.312,0.27,GOLD,1)
+    f.ring([0.0,0.082,0.0],0.279,0.264,AMBER,4)
+    f.oval([0.0,0.03,0.0],[0.245,0.13,0.245],0.0,NIGHT,2,10)
+    f.oval([0.0,0.125,0.0],[0.131,0.08,0.131],0.0,AMBER,4,8)
+    f.v
+}
+
+priv fn scarab() -> Vec<f32> {
+    let f = Figure {}
+    f.oval([0.0,0.0,0.0],[0.28,0.22,0.427],0.0,NIGHT,2,15)
+    f.oval([0.0,0.0,-0.37],[0.21,0.146,0.185],0.0,GOLD,1,11)
+    f.oval([0.0,0.163,0.008],[0.041,0.083,0.401],0.0,GOLD,1,12)
+    for sign in [-1.0f64,1.0] {
+        f.oval([sign*0.126,0.1,0.068],[0.151,0.154,0.326],-0.06*sign,JADE,2,14)
+        f.oval([sign*0.196,0.086,-0.378],[0.056;3],0.0,LAGOON,5,7)
+        f.block([sign*0.154,0.04,-0.517],[0.014,0.015,0.133],0.58*sign,GOLD,1)
+        f.oval([sign*0.226,0.041,-0.63],[0.034;3],0.0,AMBER,4,5)
+        for j in -1i32..2 {
+            f.block([sign*0.26,-0.09,0.18*j.to_f64()],[0.117,0.024,0.023],0.27*sign*j.to_f64(),GOLD,1)
+        }
+    }
+    f.oval([0.0,0.179,-0.238],[0.234,0.085,0.134],0.0,GOLD,1,11)
+    f.oval([0.0,0.234,-0.22],[0.099,0.054,0.085],0.0,LAGOON,5,8)
+    f.v
+}
+
+priv fn wing(sign:f64) -> Vec<f32> {
+    let f = Figure {}
+    for i in 0i32..2 {
+        let a = (if i==0 { -0.215f64 } else { 0.478f64 })*sign
+        let d = if i==0 { 0.391f64 } else { 0.297f64 }
+        let p = [sign*d*std.f64.cos(a),0.0,sign*d*std.f64.sin(a)]
+        f.oval(p,[d,0.046,0.135],a,GOLD,1,10)
+        f.oval(add3(p,[0.0,0.019,0.0]),[d*0.904,0.041,0.11],a,if i==0 { LAGOON } else { JADE },2,9)
+        f.oval(add3(p,[0.0,0.042,0.0]),[d*0.68,0.021,0.018],a,LAGOON,5,6)
+    }
+    f.v
+}
+
+priv fn beacon() -> Vec<f32> {
+    let f = Figure {}
+    f.ring([0.0,0.0,0.0],0.54,0.48,AMBER,4)
+    for i in 0i32..10 {
+        let a = TAU*i.to_f64()/10.0
+        f.block([0.68*std.f64.cos(a),0.0,0.68*std.f64.sin(a)],[0.085,0.012,0.023],a,AMBER,4)
+    }
+    f.oval([0.0,0.17,0.0],[0.19;3],0.0,AMBER,4,9)
+    f.v
+}

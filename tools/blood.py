@@ -107,6 +107,8 @@ def source_set(name):
         files.append(SRC / "modules/navmesh/navgraph.blood")
     if "pbr" in config["modules"] and "lighting" not in config["modules"]:
         files.append(SRC / "modules/pbr/default/palette.blood")
+    if "lighting" in config["modules"] and "shadowmap" not in config["modules"]:
+        files.append(SRC / "modules/lighting/default/sun.blood")
     files.extend(sorted(sample.glob("*.blood")))
     if config.get("frontier_outposts"):
         hook = "outposts_active.blood" if "partition" in config["modules"] else "outposts_control.blood"
@@ -171,6 +173,8 @@ def model_options(config):
         raise ValueError("avoidance needs spatial")
     if "lighting" in config["modules"] and "pbr" not in config["modules"]:
         raise ValueError("lighting needs the pbr material module")
+    if "shadowmap" in selected and not {"pbr", "lighting"} <= selected:
+        raise ValueError("shadowmap needs pbr and lighting")
     if "meshpages" in config["modules"] and not supports_webgpu(config):
         raise ValueError("meshpages needs meshasset + pbr and an exclusive vertex bank")
     if "meshasset" not in config["modules"]:
@@ -419,6 +423,10 @@ def stage(folder, name, target):
         host.write_text(source + '\n#include "tree.h"\n', encoding="utf-8")
     if "citysave" in config["modules"]:
         city_storage_stage(folder, native)
+    if native and "shadowmap" in config["modules"]:
+        shutil.copyfile(HOST / "shadow.h", folder / "shadow.h")
+        host = folder / "host.c"
+        host.write_text("#define ROINA_SHADOW 1\n" + host.read_text(encoding="utf-8"), encoding="utf-8")
     if native and model and supports_webgpu(config):
         shutil.copyfile(HOST / "mesh-compute.h", folder / "mesh-compute.h")
         host = folder / "host.c"
@@ -477,8 +485,14 @@ def cook(entry, module, output, secondary=None, ridge=None):
         return (result, (folder / secondary).read_bytes()) if secondary else result
 
 
-def web_host(pack, pages=None, webgpu=False, tree=None):
+def web_host(pack, pages=None, webgpu=False, tree=None, shadowmap=False):
     source = (HOST / "web.js").read_text(encoding="utf-8")
+    if shadowmap:
+        source = substitute(source, [
+            ("// SHADOW_DEVICE", (HOST / "shadow.js").read_text(encoding="utf-8")),
+            ("// SHADOW_IMPORTS", "...shadowImports,"),
+            ("// SHADOW_RELEASE", "shadowClose();"),
+        ])
     if webgpu:
         marker = "// MESH_DEVICE"
         if source.count(marker) != 1:
@@ -575,7 +589,8 @@ def build(name, target, test, pack=None):
                 "TITLE": html.escape(config["title"]),
                 "NOTICE": html.escape(NOTICE.read_text(encoding="utf-8")),
                 "HOST": web_host(pack, pages, supports_webgpu(config),
-                                 (folder / "model.rtree").read_bytes() if config.get("tree_stream") else None),
+                                 (folder / "model.rtree").read_bytes() if config.get("tree_stream") else None,
+                                 shadowmap="shadowmap" in config["modules"]),
                 "WASM": base64.b64encode(wasm.read_bytes()).decode("ascii"),
             }.items():
                 token = "{{" + key + "}}"

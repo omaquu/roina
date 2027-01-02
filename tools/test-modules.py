@@ -55,7 +55,7 @@ class HeadlessModules(unittest.TestCase):
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
                              ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"), ("city", "district"),
-                             ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
+                             ("shadowmap", "projection"), ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("rendezvous", "rooms"), ("netplay", "link"), ("squad", "session64"), ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
                              ("meshtree", "hierarchy"), ("clusterlod", "cut"),
@@ -272,6 +272,13 @@ class HeadlessModules(unittest.TestCase):
         local = self.invoke("spatial")
         self.assertEqual((local["hits"], local["tested"], local["nearest_id"]), (13, 64, 2079))
         self.assertEqual(self.invoke("spatial", radius=256)["hits"], 4096)
+
+    def test_directional_depth(self):
+        self.assertEqual(self.invoke("shadowmap"), dict(u=.5, v=.5, depth=.5, inside=1))
+        self.assertEqual(self.invoke("shadowmap", x=-8, y=4, z=8), dict(u=0, v=0, depth=.25, inside=1))
+        self.assertEqual(self.invoke("shadowmap", x=8.01)["inside"], 0)
+        with self.assertRaises(ValueError):
+            modules.arguments("shadowmap", {"sun_y": 0})
 
     def test_one_time_room(self):
         self.assertEqual(list(self.invoke("rendezvous").values()), [1, 1, 1, -1, -1])

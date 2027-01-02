@@ -268,6 +268,9 @@ int32_t roina_draw_group(const int32_t *ids, size_t count, const float *model, s
     return 1;
 }
 
+#ifdef ROINA_SHADOW
+#include "shadow.h"
+#endif
 #ifdef ROINA_VT
 #include "vt.h"
 #endif
@@ -340,6 +343,9 @@ void roina_close(void) {
     if (host.plane) pDeleteTextures(1, &host.plane);
     if (host.audio) SDL_CloseAudioDevice(host.audio);
     if (host.pad) SDL_GameControllerClose(host.pad);
+#ifdef ROINA_SHADOW
+    shadow_close();
+#endif
 #ifdef ROINA_VT
     vt_close();
 #endif

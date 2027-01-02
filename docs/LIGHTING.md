@@ -72,8 +72,10 @@ approaches the receiver. This approximates a finite light source.
 
 The work scales with visible fragments × lights × proxies. Disabled
 shadows skip intersection tests. These bounds suit a small local light
-set. Detailed moving silhouettes need additional proxies or a future
-triangle shadow pass. There are no shadow maps or indirect bounces.
+set. For detailed moving silhouettes, select the optional
+[directional shadow map and clear coat](SHADOWMAP.md). It replaces
+the sun proxy tests with a triangle pass and retains the point lights.
+Neither path traces indirect bounces.
 
 | Lighting block at binding 1 | std140 vec4 indices |
 |---|---|

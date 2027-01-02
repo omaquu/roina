@@ -1,0 +1,73 @@
+namespace roina
+
+priv fn sun_extension() -> str {
+    r#"
+#define ROINA_SUN_MAP
+#ifdef GL_ES
+precision highp sampler2D;
+#endif
+uniform sampler2D sunDepth;
+uniform mat4 sunClip;
+uniform vec4 shadow; // filter mode, world width, normalized depth bias, reserved
+uniform vec2 coats[6];
+
+float compareDepth(ivec2 cell,int side,float depth) {
+    if (any(lessThan(cell,ivec2(0))) || any(greaterThanEqual(cell,ivec2(side)))) return 1.0;
+    return step(depth,texelFetch(sunDepth,cell,0).r);
+}
+
+float mapVisibility(vec3 position,vec3 n,vec3 l) {
+    if (shadow.x>1.5) return 1.0;
+    int side=textureSize(sunDepth,0).x;
+    float texel=shadow.y/float(side);
+    float nl=clamp(dot(n,l),0.0,1.0);
+    // Offset by the projected grazing slope in texels, plus a small
+    // constant depth bias in metres to handle nearly horizontal faces.
+    float slope=sqrt(max(0.0,1.0-nl*nl));
+    float scale=shadow.x>0.5 ? 0.75 : 2.15;
+    vec3 receiver=position+n*(scale*texel*slope);
+    vec3 p=(sunClip*vec4(receiver,1.0)).xyz*0.5+0.5;
+    if (any(lessThan(p,vec3(0.0))) || any(greaterThanEqual(p,vec3(1.0)))) return 1.0;
+    vec2 uv=p.xy*float(side);
+    ivec2 cell=ivec2(floor(uv));
+    float depth=p.z-shadow.z;
+    if (shadow.x>0.5) return compareDepth(cell,side,depth);
+    // A separable 3x3 tent over depth comparisons. A tap has zero
+    // weight when the footprint shifts past the edge of its support.
+    vec2 phase=fract(uv)-0.5;
+    float light=0.0;
+    float total=0.0;
+    for (int j=-1;j<=1;++j) {
+        for (int i=-1;i<=1;++i) {
+            vec2 tap=1.5-abs(vec2(i,j)-phase);
+            float weight=tap.x*tap.y;
+            light+=weight*compareDepth(cell+ivec2(i,j),side,depth);
+            total+=weight;
+        }
+    }
+    return light/total;
+}
+
+// A second dielectric GGX lobe over the base using the same normal.
+// Subtract the reflected fraction from the substrate at every angle.
+vec3 coatDirect(vec3 base,float nv,float nl,float nh,float vh) {
+    vec2 layer=coats[slot];
+    if (layer.x<=0.0) return base;
+    float rough=max(0.045,layer.y);
+    float a2=rough*rough*rough*rough;
+    float d=(1.0-nh*nh)+nh*nh*a2;
+    float distribution=a2/(PI*d*d);
+    float gv=nl*sqrt(nv*nv*(1.0-a2)+a2);
+    float gl=nv*sqrt(nl*nl*(1.0-a2)+a2);
+    float fresnel=layer.x*(0.04+0.96*fifth(1.0-vh));
+    return (1.0-fresnel)*base+vec3(fresnel*distribution*0.5/max(gv+gl,1e-6));
+}
+
+vec3 coatEnvironment(vec3 base,vec3 reflection,vec3 light,float nv) {
+    vec2 layer=coats[slot];
+    if (layer.x<=0.0) return base;
+    float fresnel=layer.x*(0.04+0.96*fifth(1.0-nv));
+    return mix(base,atmosphere(reflection,light,layer.y),fresnel);
+}
+"#
+}

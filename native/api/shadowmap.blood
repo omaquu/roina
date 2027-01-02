@@ -1,0 +1,16 @@
+namespace roina
+
+@export("roina_call")
+pub fn sample(args:[f64],mut output:[f64]) -> u32 {
+    if args.len()!=7 || output.len()!=4 { return 0 }
+    for i in 0u64..3 { if !(std.f64.abs(args[i])<=10000.0) { return 0 } }
+    let m:[f32;16] = [0.0;16]
+    if !shadowmap.projection([0.0;3],[args[3],args[4],args[5]],args[6],mut m) { return 0 }
+    let p = shadowmap.clip(m,[args[0],args[1],args[2]])
+    output[3] = 1.0
+    for i in 0u64..3 {
+        output[i] = p[i]*0.5+0.5
+        if std.f64.abs(p[i])>1.0 { output[3]=0.0 }
+    }
+    4
+}

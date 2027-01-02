@@ -1,15 +1,17 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-052 · [Procedural city and local saves](docs/CITY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-051 · [Directional shadows and clear coat](docs/SHADOWMAP.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
-## Next task: R-051 — add directional shadows and material layers
+## Next task: R-053 — offer native Vulkan on Linux
 
 ## Acceptance
 
-- Verify a depth pass on desktop and in the offline HTML export. Exercise soft, hard and disabled shadows and a moving occluder.
-- Compare recorded frames and verify that Lantern and the existing PBR games still work without the extra pass.
+- Reuse the Blood PBR and analytical lighting sources. Keep normal native and browser builds independent of the Vulkan SDK.
+- Check framebuffer contents, draw counts, upload bytes and recorded game results against OpenGL, including a real Vulkan swapchain on CI.
 
 ## Verified
+
+Helio passed 27 Blood tests, a packaged Linux capture and a 96-frame GL/WebGL comparison. The QA script detected changes between hard, soft and disabled shadows and tested touch, scoring and context recovery.
 
 Night Courier passed 26 Blood tests including MemFs. The Linux disk test persisted a beacon and reloaded the packaged player. Chromium matched all 96 native replay rows, traversed 24 strips and checked touch editing, reload and malformed storage.
 
@@ -31,6 +33,8 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+One directional map covers a local volume of opaque casters. There are no cascades or mapped shadows in the WebGPU path.
+
 City persists up to 64 beacons per project and seed. It has no cloud sync or generic NPC save format. A storage failure leaves current edits in memory.
 
 Facets still traverses three levels on the CPU and keeps all vertices resident. HTML retains an embedded source payload in addition to the GPU cache.
@@ -49,6 +53,8 @@ Touch controls are part of new HTML builds. The original published alpha predate
 
 ## Rollback
 
+Use lighting without shadowmap for the analytic path or use C in Helio to disable shadows.
+
 Disable citysave and use the pure city.Marks API for a session-only game. Keep player save files intact when rolling back.
 
 Disable tree_stream in the Facets manifest and rebuild both exports to return to resident indices.
@@ -66,6 +72,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-051** adds the [Helio lighting test](docs/SHADOWMAP.md) and a headless projection call.
 
 - **R-052** adds [Night Courier](docs/CITY.md) and a versioned save journal.
 

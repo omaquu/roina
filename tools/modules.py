@@ -267,6 +267,21 @@ MODULES = {
         "outputs": {"hits": "Entities inside", "tested": "Candidate centres", "buckets": "Cells visited",
                     "nearest_id": "Closest stable ID or -1", "distance": "Nearest metres or -1"},
     },
+    "shadowmap": {
+        "source": "native/modules/shadowmap/projection.blood",
+        "description": "Project a world point into a directional shadow map centred on the origin.",
+        "inputs": {
+            "x": number(0, -10000, 10000, "Receiver X (m)"),
+            "y": number(0, -10000, 10000, "Receiver Y (m)"),
+            "z": number(0, -10000, 10000, "Receiver Z (m)"),
+            "sun_x": number(0, -10000, 10000, "Toward sun X"),
+            "sun_y": number(1, -10000, 10000, "Toward sun Y"),
+            "sun_z": number(0, -10000, 10000, "Toward sun Z"),
+            "extent": number(8, .1, 10000, "Half-width (m)"),
+        },
+        "outputs": {"u": "Texture U", "v": "Texture V", "depth": "Near 0, far 1",
+                    "inside": "Inside the light volume (1 or 0)"},
+    },
     "lighting": {
         "source": "native/modules/lighting/radiance.blood",
         "description": "Sample GGX direct lighting and dynamic sphere shadow at a horizontal receiver.",
@@ -659,6 +674,8 @@ def arguments(name, payload):
         if "max_set_bits" in spec and value.bit_count() > spec["max_set_bits"]:
             raise ValueError(f"Expected at most {spec['max_set_bits']} set bits in {field}")
         values.append(value)
+    if name == "shadowmap" and sum(v*v for v in values[3:6]) < 1e-12:
+        raise ValueError("Expected a sun direction of length at least 0.000001")
     if name == "partition" and not values[2] <= values[3] <= values[4]:
         raise ValueError("Expected active <= load <= keep")
     if name == "adaptive":

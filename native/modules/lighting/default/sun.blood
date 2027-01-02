@@ -1,0 +1,4 @@
+namespace roina
+
+// Default to analytic sunlight from the existing LightRig.
+priv fn sun_extension() -> str { "" }
