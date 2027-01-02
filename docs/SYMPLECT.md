@@ -7,6 +7,11 @@ A light turns turquoise on the first direct hit. The purple marbles can
 bounce off the targets but cannot score. C cycles three cameras, P pauses
 and R restarts.
 
+The [queries module](QUERIES.md) predicts the first contact along the
+white marble's current trajectory for up to 0.6 seconds. Other bodies
+stay at their current positions for this prediction. The dotted ring
+is a visual aid. Only actual contact events change the score.
+
 ## Use in a game
 
 Add `symplect` to the modules in `game.json`. The game owns a fixed array

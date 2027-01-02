@@ -116,14 +116,15 @@
     "id": "kinetic",
     "category": "physics",
     "title": "Kinetic",
-    "fi": "Kimmota pallo kuuteen kohteeseen ja kokeile törmäysfysiikkaa.",
-    "en": "Bounce a ball into six targets to test rigid-body collisions.",
+    "fi": "Osu kuuteen kohteeseen. Valkoinen rengas ennustaa pallon seuraavan osuman.",
+    "en": "Hit six targets. The white ring predicts where the marble will make contact.",
     "controlsFi": "WASD ohjaa palloa, C vaihtaa kameraa.",
     "controlsEn": "WASD steers the ball, C switches cameras.",
     "modules": [
       "pbr",
       "hud",
-      "symplect"
+      "symplect",
+      "queries"
     ]
   },
   {

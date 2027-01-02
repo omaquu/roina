@@ -282,6 +282,27 @@ MODULES = {
         "outputs": {"visible": "Visible fraction", "irradiance": "Incident light",
                     "red": "Linear R", "green": "Linear G", "blue": "Linear B"},
     },
+    "queries": {
+        "source": "native/modules/queries/cast.blood",
+        "description": "First segment or swept-sphere hit against a sphere, box and floor. See docs/QUERIES.md.",
+        "inputs": {
+            "x0": number(-4, -1e8, 1e8, "Start X in metres"),
+            "y0": number(1, -1e8, 1e8, "Start Y in metres"),
+            "z0": number(0, -1e8, 1e8, "Start Z in metres"),
+            "x1": number(6, -1e8, 1e8, "End X in metres"),
+            "y1": number(1, -1e8, 1e8, "End Y in metres"),
+            "z1": number(0, -1e8, 1e8, "End Z in metres"),
+            "radius_mm": number(250, 0, 1000000, "Swept radius in mm, zero for a ray", "integer"),
+            "mask": number(7, 0, 7, "Layer bits, sphere 1, box 2, floor 4", "integer"),
+        },
+        "outputs": {
+            "id": "Sphere 10, box 20, floor 30 or -1 on miss",
+            "fraction": "Earliest fraction in [0,1]", "distance": "Centre travel in metres",
+            "x": "Centre X (m)", "y": "Centre Y (m)", "z": "Centre Z (m)",
+            "px": "Surface X (m)", "py": "Surface Y (m)", "pz": "Surface Z (m)",
+            "nx": "Outward normal X", "ny": "Outward normal Y", "nz": "Outward normal Z",
+        },
+    },
     "symplect": {
         "source": "native/modules/symplect/rigid.blood",
         "description": "Follow a 1 kg solid sphere of radius 0.25 m over a horizontal plane.",
