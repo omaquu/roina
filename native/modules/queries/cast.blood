@@ -1,0 +1,229 @@
+namespace queries
+
+// Static geometry in local metres. The negative side of a plane is solid.
+// IDs are stable scene IDs, independent of the order of the candidate slice.
+@derive(Copy)
+pub enum Shape {
+    Sphere { center:[f64;3], radius:f64 },
+    Plane { normal:[f64;3], offset:f64 },
+    Box { low:[f64;3], high:[f64;3] }
+}
+
+@derive(Copy)
+pub struct Collider {
+    id:i32
+    layers:u32 = 1
+    shape:Shape
+}
+
+pub struct Hit {
+    valid:bool = true
+    id:i32 = -1
+    fraction:f64 = 1.0
+    distance:f64 = 0.0
+    center:[f64;3] = [0.0;3]
+    point:[f64;3] = [0.0;3]
+    normal:[f64;3] = [0.0;3]
+}
+
+priv fn local(v:[f64;3]) -> bool {
+    for x in v { if !(std.f64.abs(x) <= 1.0e8) { return false } }
+    true
+}
+
+priv fn dot(a:[f64;3],b:[f64;3]) -> f64 {
+    a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+}
+
+priv fn add(p:[f64;3],d:[f64;3],t:f64) -> [f64;3] {
+    [p[0]+t*d[0],p[1]+t*d[1],p[2]+t*d[2]]
+}
+
+priv fn direction(v:[f64;3]) -> [f64;3] {
+    let n = std.f64.sqrt(dot(v,v))
+    if n == 0.0 { return [1.0,0.0,0.0] }
+    [v[0]/n,v[1]/n,v[2]/n]
+}
+
+priv fn geometry(s:Shape) -> bool {
+    match s {
+        Shape.Sphere {center,radius} => local(center) && radius >= 1.0e-6 && radius <= 1.0e8,
+        Shape.Plane {normal,offset} =>
+            std.f64.abs(dot(normal,normal)-1.0) <= 1.0e-8 && std.f64.abs(offset) <= 1.0e8,
+        Shape.Box {low,high} =>
+            local(low) && local(high) && low[0] < high[0] && low[1] < high[1] && low[2] < high[2]
+    }
+}
+
+// Squared distance budget for roundoff at grazing contacts. A few ulps
+// at the local metre scale avoid rejecting e.g. 1 + 0.03 against 1.03.
+priv fn slack(r:f64) -> f64 { 4.0e-15*r*std.f64.max(1.0,r) }
+
+// Solve |p + t*d| <= r. Use perpendicular distance for the discriminant
+// so a very long ray can still resolve a small target. Rationalize the
+// smaller root to keep precision for casts starting just above the surface.
+priv fn entry(p:[f64;3],d:[f64;3],r:f64) -> f64 {
+    let c = dot(p,p)-r*r
+    if c <= slack(r) { return 0.0 }
+    let b = -dot(p,d)
+    let a = dot(d,d)
+    if a == 0.0 || b <= 0.0 { return -1.0 }
+    let cross = [p[1]*d[2]-p[2]*d[1],p[2]*d[0]-p[0]*d[2],p[0]*d[1]-p[1]*d[0]]
+    let disc = a*r*r-dot(cross,cross)
+    let tolerance = a*slack(r)
+    if disc < -tolerance { return -1.0 }
+    if disc <= tolerance { return b/a }
+    c/(b+std.f64.sqrt(disc))
+}
+
+priv fn closest(p:[f64;3],lo:[f64;3],hi:[f64;3]) -> [f64;3] {
+    let q = p
+    for i in 0u64..3 { q[i] = std.f64.clamp(p[i],lo[i],hi[i]) }
+    q
+}
+
+priv fn box_hit(o:[f64;3],d:[f64;3],t:f64,lo:[f64;3],hi:[f64;3]) -> Hit {
+    let p = add(o,d,t)
+    let q = closest(p,lo,hi)
+    let delta = add(p,q,-1.0)
+    if dot(delta,delta) > 0.0 {
+        return Hit {fraction:t,center:p,point:q,normal:direction(delta)}
+    }
+    // A ray entering a face or a centre starting inside the box. Break ties
+    // by axis X, Y, Z then negative before positive.
+    let gap = 1.0e9
+    let n:[f64;3] = [0.0;3]
+    for i in 0u64..3 {
+        for sign in [-1.0f64,1.0] {
+            let g = if sign < 0.0 { p[i]-lo[i] } else { hi[i]-p[i] }
+            if g < gap {
+                gap = g
+                n = [0.0;3]
+                n[i] = sign
+            }
+        }
+    }
+    Hit {fraction:t,center:p,point:add(p,n,gap),normal:n}
+}
+
+priv fn box(o:[f64;3],d:[f64;3],target:[f64;3],r:f64,lo:[f64;3],hi:[f64;3]) -> Hit {
+    // The inflated slabs are exact for rays. For a finite sphere they
+    // supply a cheap rejection only, never a corner contact.
+    // Keep broad-phase rounding from discarding a closed endpoint
+    // before the exact distance test. Ray slabs have no padding.
+    let extent = if r == 0.0 { 0.0 } else { r+4.0e-15*std.f64.max(1.0,r) }
+    let first:f64 = 0.0
+    let last:f64 = 1.0
+    for i in 0u64..3 {
+        if d[i] == 0.0 {
+            if o[i] < lo[i]-extent || o[i] > hi[i]+extent { return Hit {fraction:-1.0} }
+        } else {
+            let a = (lo[i]-extent-o[i])/d[i]
+            let b = (hi[i]+extent-o[i])/d[i]
+            first = std.f64.max(first,std.f64.min(a,b))
+            last = std.f64.min(last,std.f64.max(a,b))
+            if first > last { return Hit {fraction:-1.0} }
+        }
+    }
+    if r == 0.0 { return box_hit(o,d,first,lo,hi) }
+    // Each time the centre passes a face plane the nearest feature may
+    // change. Between cuts the squared distance to the true box is a
+    // quadratic in just the axes outside the box (face, edge or vertex).
+    let cuts:[f64;8] = [0.0;8]
+    let count:u64 = 2
+    cuts[1] = 1.0
+    for i in 0u64..3 {
+        if d[i] == 0.0 { continue }
+        for plane in [lo[i],hi[i]] {
+            let t = (plane-o[i])/d[i]
+            if !(t > 0.0 && t < 1.0) { continue }
+            let j = count
+            while j > 0 && cuts[j-1] > t {
+                cuts[j] = cuts[j-1]
+                j -= 1
+            }
+            cuts[j] = t
+            count += 1
+        }
+    }
+    for k in 1u64..count {
+        let start = cuts[k-1]
+        let end = cuts[k]
+        if start == end { continue }
+        let p = add(o,d,start)
+        let middle = add(o,d,(start+end)*0.5)
+        let offset:[f64;3] = [0.0;3]
+        let v:[f64;3] = [0.0;3]
+        for i in 0u64..3 {
+            if middle[i] >= lo[i] && middle[i] <= hi[i] { continue }
+            let boundary = if middle[i] < lo[i] { lo[i] } else { hi[i] }
+            offset[i] = p[i]-boundary
+            v[i] = d[i]
+        }
+        let t = entry(offset,v,r)
+        if t >= 0.0 && t <= end-start {
+            return box_hit(o,d,start+t,lo,hi)
+        }
+    }
+    // A computed root can round just beyond the end of a closed segment.
+    let gap = add(target,closest(target,lo,hi),-1.0)
+    if dot(gap,gap)-r*r <= slack(r) { return box_hit(o,d,1.0,lo,hi) }
+    Hit {fraction:-1.0}
+}
+
+priv fn intersect(o:[f64;3],d:[f64;3],target:[f64;3],r:f64,s:Shape) -> Hit {
+    match s {
+        Shape.Sphere {center,radius} => {
+            let sum = r+radius
+            let t = entry(add(o,center,-1.0),d,sum)
+            if t < 0.0 { return Hit {fraction:-1.0} }
+            if t > 1.0 {
+                let v = add(target,center,-1.0)
+                if dot(v,v)-sum*sum > slack(sum) { return Hit {fraction:-1.0} }
+                t = 1.0
+            }
+            let p = if t == 1.0 { target } else { add(o,d,t) }
+            let n = direction(add(p,center,-1.0))
+            Hit {fraction:t,center:p,point:add(center,n,radius),normal:n}
+        },
+        Shape.Plane {normal,offset} => {
+            let n = direction(normal)
+            let h = offset/std.f64.sqrt(dot(normal,normal))
+            let boundary = h+r
+            let tolerance = 4.0e-15*std.f64.max(1.0,std.f64.abs(h)+r)
+            let gap = dot(n,o)-boundary
+            let limit = dot(n,target)-boundary
+            if std.f64.abs(gap) <= tolerance { gap = 0.0 }
+            if std.f64.abs(limit) <= tolerance { limit = 0.0 }
+            if gap > 0.0 && limit > 0.0 { return Hit {fraction:-1.0} }
+            let t = if gap <= 0.0 { 0.0 } else { gap/(gap-limit) }
+            let p = add(o,d,t)
+            Hit {fraction:t,center:p,point:add(p,n,h-dot(n,p)),normal:n}
+        },
+        Shape.Box {low,high} => box(o,d,target,r,low,high)
+    }
+}
+
+// Radius zero casts a finite ray, positive radii sweep a sphere. A rejected
+// request never yields a partial hit, even for an invalid disabled collider.
+pub fn cast(start:[f64;3],end:[f64;3],radius:f64,mask:u32,items:[Collider]) -> Hit {
+    if !local(start) || !local(end) ||
+        !(radius == 0.0 || (radius >= 1.0e-6 && radius <= 1.0e8)) {
+        return Hit {valid:false}
+    }
+    let d = add(end,start,-1.0)
+    let best = Hit {}
+    for c in items {
+        if c.id < 0 || !geometry(c.shape) { return Hit {valid:false} }
+        if (c.layers & mask) == 0 { continue }
+        let h = intersect(start,d,end,radius,c.shape)
+        if !(h.fraction >= 0.0 && h.fraction <= 1.0) { continue }
+        if best.id < 0 || h.fraction < best.fraction ||
+            (h.fraction == best.fraction && c.id < best.id) {
+            best = h
+            best.id = c.id
+        }
+    }
+    if best.id >= 0 { best.distance = best.fraction*std.f64.sqrt(dot(d,d)) }
+    best
+}

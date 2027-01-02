@@ -56,7 +56,7 @@ class HeadlessModules(unittest.TestCase):
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
                              ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
-                             ("symplect", "rigid"), ("strands", "strands"),
+                             ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
                              ("meshtree", "hierarchy"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
@@ -262,6 +262,20 @@ class HeadlessModules(unittest.TestCase):
         local = self.invoke("spatial")
         self.assertEqual((local["hits"], local["tested"], local["nearest_id"]), (13, 64, 2079))
         self.assertEqual(self.invoke("spatial", radius=256)["hits"], 4096)
+
+    def test_finite_physics_queries(self):
+        hit = self.invoke("queries")
+        self.assertEqual((hit["id"], hit["distance"], hit["x"], hit["px"], hit["nx"]),
+                         (10, 2.75, -1.25, -1, -1))
+        box = self.invoke("queries", mask=2, radius_mm=0)
+        self.assertEqual((box["id"], box["distance"], box["fraction"]), (20, 6, 0.6))
+        plane = self.invoke("queries", mask=4, x1=-4, y1=-3)
+        self.assertEqual((plane["id"], plane["y"], plane["py"], plane["ny"]), (30, 0.25, 0, 1))
+        miss = self.invoke("queries", mask=2, y0=2.2, y1=2.2, z0=1.2, z1=1.2)
+        self.assertEqual(miss["id"], -1)
+        for kwargs in ({"mask": 8}, {"radius_mm": -1}, {"mask": 0.5}, {"x1": math.inf}):
+            with self.assertRaises(ValueError):
+                modules.arguments("queries", kwargs)
 
     def test_sphere_and_strand_calls(self):
         start = self.invoke("symplect", steps=0)

@@ -104,6 +104,11 @@ jobs:
           python3 tools/test-lathe-agent.py
           python3 tools/test-bloodlathe.py
           python3 tools/test-modules.py
+          queries=$(mktemp -d)
+          cp native/modules/queries/*.blood "$queries/"
+          echo 'Package { name: "queries" }' > "$queries/package.blood"
+          (cd "$queries" && blood test --engine native --release --guard --seeds 0:1024)
+          (cd "$queries" && blood test --engine native --release --ubsan --seeds 0:1024)
           cc -std=c11 -Wall -Wextra -Werror tools/qa-blood-host.c $(sdl2-config --cflags --libs) -o "$RUNNER_TEMP/qa-host"
           "$RUNNER_TEMP/qa-host"
           cc -std=c11 -Wall -Wextra -Werror tools/qa-profile-host.c $(sdl2-config --cflags --libs) -o "$RUNNER_TEMP/qa-profile-host"

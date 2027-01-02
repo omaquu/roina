@@ -5,7 +5,7 @@ pub fn profiled_setup(mut work: Work) -> bool needs { Host } {
     for i in 0i32..4 {
         if Host.mesh(2+i,orb(i)) != 1 || Host.mesh(6+i,marker(i)) != 1 { return false }
     }
-    Host.mesh(10,marker(4)) == 1
+    Host.mesh(10,marker(4)) == 1 && Host.mesh(12,marker(5)) == 1
 }
 
 priv fn sphere_model(b: symplect.Ball) -> [f32;16] {
@@ -90,6 +90,10 @@ pub fn profiled_draw(mut s: Scene, width: i32, height: i32, paused: i32, view: i
         let p = s.balls[i].center
         q.add(2+style,sphere_model(s.balls[i]),s.balls[i].radius)
         q.add(6+style,transform(p[0],0.0,p[2],0.0,1.0),0.64)
+    }
+    let hit = aim(s)
+    if hit.id >= 0 && hit.distance > 0.1 {
+        q.add(12,transform(hit.center[0],0.0,hit.center[2],0.0,s.balls[0].radius),0.32)
     }
     if s.pulse > 0 {
         let p = s.balls[s.last.to_u64()].center

@@ -24,14 +24,38 @@ pub struct Scene {
     height: i32 = 0
 }
 
-pub fn game_tick(mut s: Scene, keys: [i32]) {
-    let rails = [
+priv fn rails() -> [symplect.Plane;5] {
+    [
         symplect.Plane {surface:symplect.Surface {rolling:0.012}},
         symplect.Plane {normal:[1.0,0.0,0.0],offset:-4.65},
         symplect.Plane {normal:[-1.0,0.0,0.0],offset:-4.65},
         symplect.Plane {normal:[0.0,0.0,1.0],offset:-2.67},
         symplect.Plane {normal:[0.0,0.0,-1.0],offset:-2.67}
     ]
+}
+
+// Show the first obstacle on the current straight path, with other bodies
+// frozen at their live positions. Only actual contact events change scores.
+pub fn aim(s: Scene) -> queries.Hit {
+    let v = s.balls[0].velocity
+    if v[0]*v[0]+v[2]*v[2] < 0.04 { return queries.Hit {} }
+    let p = s.balls[0].center
+    let end = [p[0]+v[0]*0.6,p[1],p[2]+v[2]*0.6]
+    let walls = rails()
+    let items = [queries.Collider {id:0,shape:queries.Shape.Plane {normal:[0.0,1.0,0.0],offset:0.0}};12]
+    for i in 1u64..9 {
+        items[i-1] = queries.Collider {id:i.to_i32(),layers:1,
+            shape:queries.Shape.Sphere {center:s.balls[i].center,radius:s.balls[i].radius}}
+    }
+    // Skip the floor, which already touches the marble.
+    for i in 1u64..5 {
+        items[i+7] = queries.Collider {id:8+i.to_i32(),layers:2,
+            shape:queries.Shape.Plane {normal:walls[i].normal,offset:walls[i].offset}}
+    }
+    queries.cast(p,end,s.balls[0].radius,3,items)
+}
+
+pub fn game_tick(mut s: Scene, keys: [i32]) {
     if s.pulse > 0 { s.pulse -= 1 }
     let x = (keys[6]-keys[5]).to_f64()
     let z = (keys[4]-keys[3]).to_f64()
@@ -39,7 +63,7 @@ pub fn game_tick(mut s: Scene, keys: [i32]) {
     s.balls[0].velocity[0] = 0.947*s.balls[0].velocity[0]+x*thrust
     s.balls[0].velocity[2] = 0.947*s.balls[0].velocity[2]+z*thrust
     let events: Vec<symplect.Contact> = []
-    if !symplect.tick(mut s.balls,rails,[0.0,-9.81,0.0],mut events) {
+    if !symplect.tick(mut s.balls,rails(),[0.0,-9.81,0.0],mut events) {
         s = Scene {}
         return
     }
@@ -87,4 +111,18 @@ test "all six lights can be hit and the two free marbles cannot score" {
         assert s.lit[i-3] == 1
     }
     assert s.score == 6
+}
+
+test "first contact guide follows live obstacles without triggering a score" {
+    let game = Scene {}
+    assert aim(game).id == -1
+    game.balls[0].velocity = [0.0,0.0,-2.0]
+    let front = aim(game)
+    assert front.id == 3 && front.center[2] > 0.60 && front.center[2] < 0.61
+    game.balls[2].center = [0.0,0.28,0.70]
+    assert aim(game).id == 2
+    game.balls[0].velocity = [0.0,0.0,5.0]
+    let wall = aim(game)
+    assert wall.id == 12 && std.f64.abs(wall.center[2]-2.39) < 1.0e-8
+    assert game.score == 0 && game.pulse == 0 && game.balls[0].center[2] == 1.42
 }
