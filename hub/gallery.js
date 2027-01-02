@@ -30,7 +30,7 @@ const labels = {
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const games = catalog.filter((game) => !game.parent);
-const featured = ["arcana", "sund", "patrol", "probe"]
+const featured = ["valley", "arcana", "sund", "patrol", "probe"]
   .map((id) => games.find((game) => game.id === id)).filter(Boolean);
 if (!featured.length && games.length) featured.push(games[0]);
 const categories = ["all", "physics", "world", "npc", "graphics", "audio"]

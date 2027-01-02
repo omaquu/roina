@@ -28,6 +28,7 @@ Check for Blood **0.0.28**. Run `new` once. The CLI creates `native/samples/slip
 | Gates, PBR and progressively detailed meshes | `--template relay` |
 | Navigation, including a walkable OBJ | `--template terrace` or `--template crossing` for planar routes |
 | NPC culling and routes | `--template patrol` |
+| Seeded river, hamlets, bridges and trees | [Valley](VALLEY.md) · `--template valley --seed 731` |
 | Seeded streaming terrain and NPCs | `--template frontier --seed 731` |
 | Physics or strand dynamics | `--template kinetic` or `--template silk` |
 | Reusable visual effects | `--template arcana` or `--template spectrum` |

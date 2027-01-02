@@ -26,6 +26,7 @@ Roina is a Blood game engine. Read [the current handoff](HANDOFF.md) and [the ar
 | --- | --- |
 | Navigation and simulation | [Crossing](docs/NAVIGATION.md), [simulation LOD](docs/SIMLOD.md), [Terrace](docs/WALKMESH.md) and [Patrol](docs/PATROL.md). Compare routes, arrivals and culled actors. |
 | Crowd steering | [Yieldway](docs/AVOIDANCE.md). Check swept pairs, stable IDs and separate floors. |
+| Procedural scenery | [Valley](docs/VALLEY.md). Compare native and offline HTML frames, test signed trips longer than the six-sector window and reset after evicting the first sector. |
 | Streaming and world cells | [Frontier recordings](docs/FRONTIER-QA.md), [partition](docs/PARTITION.md) and [Probe](docs/BLOOD-STREAMING.md). Preserve exact keys, stale-result rejection and bounded residency. |
 | Parallel jobs, spatial queries and light | [Dispatch](docs/DISPATCH.md), [Crowd](docs/SPATIAL.md) and [Lantern](docs/LIGHTING.md). Compare both input tapes before changing dispatch. |
 | Terrain and virtual textures | [Atlas](docs/ATLAS.md) and [SVT](docs/BLOOD-SVT.md). Compare streamed, preloaded and flat builds, then all Ridge Pass controls. |

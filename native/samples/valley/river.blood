@@ -1,0 +1,159 @@
+namespace roina
+
+priv fn canoe() -> Vec<f32> {
+    let v:Vec<f32> = []
+    let widths = [0.016f64,0.38,0.46,0.34,0.018]
+    let heights = [0.51f64,0.34,0.31,0.34,0.44]
+    for i in 0u64..4 {
+        let z = -1.60+i.to_f64()*0.8
+        let d = z+0.8
+        let a = widths[i]
+        let b = widths[i+1]
+        quad(mut v,[-a,0.23,z],[a,0.23,z],[b,0.23,d],[-b,0.23,d],0x773732)
+        for t in [-1.0f64,1.0] {
+            let x = a*t
+            let k = b*t
+            let top = heights[i]
+            let rim = heights[i+1]
+            quad(mut v,[x*0.62,0.0,z],[x,top,z],[k,rim,d],[k*0.62,0.0,d],0xd53622)
+            quad(mut v,[x,top,z],[x,top+0.064,z],[k,rim+0.064,d],[k,rim,d],0xffc460)
+            quad(mut v,[x,top,z],[x*0.78,top,z],[k*0.78,rim,d],[k,rim,d],0xffcc6a)
+        }
+    }
+    block(mut v,0.0,0.26,-0.87,0.32,0.076,0.11,0xf1a64c)
+    block(mut v,0.0,0.26,0.06,0.41,0.076,0.11,0xf1a64c)
+    // The pilot and a broad straw hat with a vermilion band.
+    tier(mut v,0.0,0.31,0.04,0.30,0.21,0.51,0x14546a)
+    block(mut v,0.0,0.72,0.03,0.18,0.25,0.16,0x552235)
+    tier(mut v,0.0,0.68,0.04,0.26,0.20,0.12,0xff3d1c)
+    tier(mut v,0.0,0.94,0.03,0.45,0.0,0.22,0xffbe49)
+    tier(mut v,0.0,1.04,0.03,0.225,0.214,0.06,0xe04226)
+    tier(mut v,0.0,1.10,0.03,0.212,0.0,0.16,0xffbb39)
+    block(mut v,0.0,0.62,0.18,0.89,0.047,0.032,0xf6bb62)
+    for t in [-1.0f64,1.0] {
+        block(mut v,0.26*t,0.55,0.17,0.069,0.18,0.084,0xd95123)
+        block(mut v,1.06*t,0.60,0.19,0.21,0.063,0.125,0x944032)
+    }
+    move v
+}
+
+priv fn lantern() -> Vec<f32> {
+    let v:Vec<f32> = []
+    tier(mut v,0.0,-0.38,0.0,0.17,0.37,0.31,0xff7022)
+    tier(mut v,0.0,-0.07,0.0,0.37,0.21,0.37,0xffde55)
+    tier(mut v,0.0,0.30,0.0,0.25,0.0,0.14,0xa43425)
+    for i in 0u64..26 {
+        let a = i.to_f64()*0.241660973
+        let x = std.f64.cos(a)
+        let y = std.f64.sin(a)
+        block(mut v,0.74*x,0.74*y,0.0,0.045,0.09,0.045,0xffda4e)
+    }
+    move v
+}
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    Host.mesh(0,sky_cube())==1 && Host.mesh(1,canoe())==1 && Host.mesh(2,lantern())==1
+}
+
+priv fn slot(key:i64) -> u64 { ((key%6+6)%6).to_u64() }
+
+// Startup or a reset rebuilds six slots. Continuous travel changes one
+// sector per crossing. Every job returns owned data to the graphics thread.
+priv fn riverbanks(mut s:Scene,mut q:Queue,mut work:Work) -> bool needs { Host, std.tasks.Tasks } {
+    let dirty:Vec<i64> = []
+    for i in -1i64..5 {
+        let key = s.key+i
+        if s.resident[slot(key)]!=key { dirty.push(key) }
+    }
+    if dirty.len()>0 {
+        let start = clock_if(work.enabled)
+        let batches = ordered_jobs(dirty,country)
+        work.duration = clock_if(work.enabled)-start
+        work.backend = if dirty.len()>1 && std.tasks.Tasks.width()>1 { 2 } else { 1 }
+        work.jobs = dirty.len().to_i32()
+        for i in 0u64..dirty.len() {
+            let j = slot(dirty[i])
+            work.buffered += batches[i].len().to_i32()*4
+            if Host.mesh(4+j.to_i32(),batches[i])!=1 { return false }
+            s.resident[j] = dirty[i]
+        }
+    }
+    let m = s.mm.to_f64()*0.001
+    for i in -1i64..5 {
+        let key = s.key+i
+        let z = m-i.to_f64()*32.0
+        let id = 4+slot(key).to_i32()
+        pair(mut q,id,transform(0.0,0.0,z,0.0,1.0),96.0)
+        if key>s.collected && i>=0 {
+            let p = cross_section(WORLD_SEED,key,11.50)
+            let x = p[0]+target_mm(key).to_f64()*0.001
+            let y = 1.07+0.13*std.f64.sin(s.tick.to_f64()*0.06+i.to_f64())
+            pair(mut q,2,transform(x,y,z-11.50,0.0,1.0),1.2)
+        }
+    }
+    true
+}
+
+// A second draw mirrors the original mesh below the waterline. The
+// matching vertex material adds ripple distortion only to that draw.
+priv fn pair(mut q:Queue,id:i32,model:[f32;16],radius:f64) {
+    q.add(id,model,radius)
+    let reflected = model
+    reflected[5] = -model[5]
+    reflected[13] = -model[13]
+    q.add(id,reflected,radius)
+}
+
+priv fn panel(width:i32,height:i32,score:i32,paused:i32) -> Vec<f32> {
+    let scale = std.num.max(1,std.num.min(width/395,height/260))
+    let hud = Hud { dx:2.0f32*scale.to_f32()/width.to_f32(), dy:2.0f32*scale.to_f32()/height.to_f32(),
+        vertices:Vec.with_capacity<f32>(19000) }
+    hud.rect(9,9,147,31,0x2d2332)
+    hud.rect(9,9,2,31,0xffac43)
+    hud.label(18,14,1,"EMBER RUN",0xffc672)
+    let text = if paused!=0 { "PAUSED" } else { "LIGHTS  $score" }
+    hud.label(18,26,1,text,0xfff0cc)
+    if score<8 {
+        for j in 0i32..7 {
+            hud.rect(96+7*j,25,4,8,if j<score { 0xffc14e } else { 0x695261 })
+        }
+    }
+    hud.vertices
+}
+
+pub fn profiled_draw(mut s:Scene,width:i32,height:i32,paused:i32,view:i32,mut work:Work) -> bool needs { Host,std.tasks.Tasks } {
+    let m = s.mm.to_f64()*0.001
+    let x = cross_section(WORLD_SEED,s.key,m)[0]
+    let side = s.side.to_f64()*0.001
+    let nose = if m>20.0 { cross_section(WORLD_SEED,s.key+1,m-20.0)[0] }
+        else { cross_section(WORLD_SEED,s.key,m+12.0)[0] }
+    let aspect = width.to_f64()/height.to_f64()
+    let tan_y = std.f64.max(0.54,std.f64.min(0.99,0.49/aspect))
+    // At a bend, put the chase camera over the river behind the pilot,
+    // where it fits inside the arch even when steering to the outer bank.
+    let wake = if m<7.7 { cross_section(WORLD_SEED,s.key-1,m+24.3)[0] }
+        else { cross_section(WORLD_SEED,s.key,m-7.7)[0] }
+    let camera:[f64;10] = [wake+side*0.48,3.84,7.7,x*0.60+nose*0.40,1.32,-8.5,tan_y,aspect,0.08,240.0]
+    if view==1 { camera = [x+side,1.55,-0.6,nose+side*0.71,0.55,-12.0,tan_y,aspect,0.06,240.0] }
+    if view==2 { camera = [x,19.5,9.3,x,0.0,-6.0,tan_y,aspect,0.10,240.0] }
+    let q = Queue {}
+    q.add(0,transform(camera[0],camera[1],camera[2],0.0,120.0),220.0)
+    if !riverbanks(mut s,mut q,mut work) { return false }
+    let time = (s.tick%360000).to_f64()/60.0
+    pair(mut q,1,transform(x+side,0.028+0.022*std.f64.sin(time*2.7),0.0,std.f64.atan2(nose-x,12.0),1.0),2.1)
+    let frame:[f32;48] = [0.0;48]
+    frame[19] = time.to_f32()
+    frame[20] = (x+side).to_f32()
+    frame[21] = (((s.key%8+8)%8).to_f64()*32.0+m).to_f32()
+    frame[22] = s.speed.to_f32()/180.0
+    if !submit(q,camera,mut frame) { return false }
+    let hud = if paused!=0 { -2 } else { s.score }
+    if s.hud_id!=hud || width!=s.width || height!=s.height {
+        if Host.mesh(3,panel(width,height,s.score,paused))!=1 { return false }
+        s.hud_id = hud
+        s.width = width
+        s.height = height
+    }
+    Host.draw(3,transform(0.0,0.0,0.0,0.0,1.0))
+    true
+}

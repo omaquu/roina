@@ -6,9 +6,11 @@ Create an editable Blood client in a source checkout. Each game selects its own 
 
 ## Choose a starting point
 
+**[Valley · Ember Run](VALLEY.md)** · Run `./roina new regatta --template valley --seed 731` to create a playable river journey. Sample a cross section independently with `python3 tools/modules.py call landscape '{"sector":1,"m":4}'`.
+
 **[Yieldway · Night Exchange](AVOIDANCE.md)** · Try `./roina new mysquare --template yieldway` to combine local avoidance with A* waypoints. Test head-on traffic, crossings and floor separation with the `avoidance` call.
 
-**[Frontier · Outposts](PARTITION.md)** · Copy Frontier with `./roina new valley --template frontier --seed 731` and add `partition` to its manifest modules to enable the outpost layer. The separate `frontier-partition` build demonstrates this configuration.
+**[Frontier · Outposts](PARTITION.md)** · Copy Frontier with `./roina new outpost --template frontier --seed 731` and add `partition` to its manifest modules to enable the outpost layer. The separate `frontier-partition` build demonstrates this configuration.
 
 **[Terrace · Sky Gardens](WALKMESH.md)** · Run `./roina new mygarden --template terrace` to build 3D navigation from a local OBJ. Call `walkmesh` to test slope and floor selection without a renderer.
 

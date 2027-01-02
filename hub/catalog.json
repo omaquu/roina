@@ -13,6 +13,21 @@
     ]
   },
   {
+    "id": "valley",
+    "category": "world",
+    "title": "Ember Run",
+    "fi": "Kerää lyhtyjä joella. Siemenluku määrää kylien, metsien ja siltojen paikat.",
+    "en": "Collect lanterns on a winding river. Each seed places its own villages, groves and bridges.",
+    "controlsFi": "W/S liikuttaa kanoottia, A/D ohjaa ja C vaihtaa kameraa.",
+    "controlsEn": "W/S moves the canoe, A/D steers and C changes the view.",
+    "modules": [
+      "world",
+      "landscape",
+      "jobs",
+      "hud"
+    ]
+  },
+  {
     "id": "sand",
     "category": "physics",
     "title": "Sand Hopper",
