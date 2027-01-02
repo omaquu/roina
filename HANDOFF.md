@@ -41,7 +41,7 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 Vulkan shadow sampling requires sampled D32 support. One opaque directional map is available. The indexed virtual mesh path still uses GL and WebGL.
 
-The version label identifies the current source SDK. Older standalone files embed their own adapters and require replacement.
+Verify the version beneath the logo at phone widths. The version label identifies the current source SDK. Older standalone files embed their own adapters and require replacement.
 
 The Linux Vulkan export is opt-in. It serializes frames and supports standard PBR triangles and analytical lighting. Physical devices, window resize stress and device removal still need testing.
 
@@ -90,6 +90,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-055** keeps the release badge visible at phone widths. The gallery QA compares its text with the packaged manifest and checks the navigation bounds.
 
 - **R-054** adds [mapped shadows](docs/SHADOWMAP.md) to the Linux [Vulkan export](docs/VULKAN.md). The 0.2.0-alpha hub includes 28 games and nine comparison builds.
 
