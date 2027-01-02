@@ -114,6 +114,9 @@ static struct {
     struct { GLuint vao, vbo; GLsizei count; int indexed; uintptr_t offset; } mesh[MESH_LIMIT];
     Profile profile;
 } host;
+#ifdef ROINA_VULKAN
+#include "device.h"
+#endif
 
 static int gl_ok(const char *operation) {
     GLenum error = pGetError();
@@ -136,6 +139,10 @@ static int init_timers(void) {
 }
 
 void roina_profile_begin(int32_t frame) {
+#ifdef ROINA_VULKAN
+    host.profile = (Profile){.frame=frame, .active=1};
+    return;
+#endif
     if (!host.context) return;
     Profile *p = &host.profile;
     if (p->supported && frame <= p->frame) {
@@ -260,6 +267,13 @@ static void draw_group(const int32_t *ids, size_t count) {
 }
 
 int32_t roina_draw_group(const int32_t *ids, size_t count, const float *model, size_t n) {
+#ifdef ROINA_VULKAN
+    if (!ids || !count || count > MESH_LIMIT || !model || n != 16) return 0;
+    for (size_t i=0; i<count; i++)
+        if (ids[i]<0 || ids[i]>=MESH_LIMIT || !host.mesh[ids[i]].count) return 0;
+    for (size_t i=0; i<count; i++) if (!v_draw(ids[i],model,n)) return 0;
+    return 1;
+#endif
     if (!host.context || !ids || !count || count > MESH_LIMIT || !model || n != 16) return 0;
     for (size_t i = 0; i < count; ++i)
         if (ids[i] < 0 || ids[i] >= MESH_LIMIT || !host.mesh[ids[i]].count) return 0;
@@ -341,6 +355,9 @@ void roina_close(void) {
 #endif
     roina_live_cancel();
     if (host.plane) pDeleteTextures(1, &host.plane);
+#ifdef ROINA_VULKAN
+    v_close();
+#endif
     if (host.audio) SDL_CloseAudioDevice(host.audio);
     if (host.pad) SDL_GameControllerClose(host.pad);
 #ifdef ROINA_SHADOW
@@ -370,6 +387,10 @@ int32_t roina_open(int32_t width, int32_t height, const uint8_t *vs, size_t nv,
     if (host.window || width <= 0 || height <= 0) return 0;
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) goto fail;
+#ifdef ROINA_VULKAN
+    if (!v_open(width,height)) goto fail;
+    return 1;
+#endif
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
@@ -407,6 +428,13 @@ void roina_mesh_flags(uint8_t *ready, size_t n) {
 }
 
 void roina_mesh_release(int32_t id) {
+#ifdef ROINA_VULKAN
+    if (id<0 || id>=MESH_LIMIT || !vk.device) return;
+    if (vk.recording && vk.used[id]) { vk.failed=1; return; }
+    v_release(&vk.vertices[id]);
+    host.mesh[id].count=0;
+    return;
+#endif
     if (!host.context || id < 0 || id >= MESH_LIMIT) return;
     if (!host.mesh[id].indexed && host.mesh[id].vao) pDeleteVertexArrays(1, &host.mesh[id].vao);
     if (host.mesh[id].vbo) pDeleteBuffers(1, &host.mesh[id].vbo);
@@ -530,6 +558,21 @@ int32_t roina_index_page(int32_t first, int32_t offset, const uint16_t *data, si
 #endif
 
 int32_t roina_mesh(int32_t id, const float *data, size_t n) {
+#ifdef ROINA_VULKAN
+    if (!vk.device || id<0 || id>=MESH_LIMIT || !data || !n || n%30 || n/10>INT_MAX ||
+        n>SIZE_MAX/4 || (vk.recording && vk.used[id])) return 0;
+    double then = host.profile.active ? roina_now() : 0;
+    // A failed resize may release the old allocation. Never publish its count.
+    host.mesh[id].count=0;
+    if (!v_buffer(&vk.vertices[id],n*4,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) return 0;
+    memcpy(vk.vertices[id].mapped,data,n*4);
+    host.mesh[id].count=(int)(n/10);
+    if (host.profile.active) {
+        host.profile.upload_seconds += roina_now()-then;
+        host.profile.bytes += n*4;
+    }
+    return 1;
+#endif
 #ifdef ROINA_COMPUTE
     if (mesh_reserved(id)) return 0;
 #endif
@@ -553,6 +596,12 @@ int32_t roina_mesh(int32_t id, const float *data, size_t n) {
 }
 
 int32_t roina_lights(const float *data, size_t n) {
+#ifdef ROINA_VULKAN
+    if (!vk.lights.mapped || !data || n!=128) return 0;
+    memcpy(vk.lights.mapped,data,512);
+    if (host.profile.active) host.profile.bytes+=512;
+    return 1;
+#endif
     if (!host.context || !host.lights || !data || n != 128) return 0;
     double start = host.profile.active ? roina_now() : 0;
     pBindBuffer(GL_UNIFORM_BUFFER, host.lights);
@@ -566,6 +615,10 @@ int32_t roina_lights(const float *data, size_t n) {
 }
 
 void roina_begin(const float *frame, size_t n) {
+#ifdef ROINA_VULKAN
+    if (!v_begin(frame,n)) vk.failed=1;
+    return;
+#endif
     if (!host.context || !frame || n != FRAME_FLOATS) return;
     if (host.profile.active) start_timer(&host.profile);
     int w, h;
@@ -576,6 +629,10 @@ void roina_begin(const float *frame, size_t n) {
 }
 
 void roina_draw(int32_t id, const float *model, size_t n) {
+#ifdef ROINA_VULKAN
+    if (!v_draw(id,model,n)) vk.failed=1;
+    return;
+#endif
     if (!host.context || id < 0 || id >= MESH_LIMIT || !host.mesh[id].count || !model || n != 16) return;
     pUniformMatrix4fv(host.model, 1, GL_FALSE, model);
     draw_geometry(id);
@@ -583,6 +640,10 @@ void roina_draw(int32_t id, const float *model, size_t n) {
 }
 
 void roina_present(void) {
+#ifdef ROINA_VULKAN
+    if (vk.recording && !v_finish(0)) vk.failed=1;
+    return;
+#endif
     if (host.profile.active) stop_timer(&host.profile);
     if (host.context) SDL_GL_SwapWindow(host.window);
 }
@@ -669,7 +730,12 @@ void roina_input(int32_t *keys, size_t n) {
         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
             arrows = taps = space = 0;
     }
+#ifdef ROINA_VULKAN
+    if (vk.failed) { fprintf(stderr,"Vulkan frame failed\n"); return; }
+    v_size(&w,&h);
+#else
     SDL_GL_GetDrawableSize(host.window, &w, &h);
+#endif
     const Uint8 *k = SDL_GetKeyboardState(NULL);
     keys[0] = w;
     keys[1] = h;
@@ -710,6 +776,9 @@ void roina_title(const uint8_t *text, size_t n) {
 }
 
 int32_t roina_capture(void) {
+#ifdef ROINA_VULKAN
+    return v_capture();
+#endif
     if (!host.context) return 0;
     int w, h;
     SDL_GL_GetDrawableSize(host.window, &w, &h);

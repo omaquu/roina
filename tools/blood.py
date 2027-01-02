@@ -525,7 +525,15 @@ def web_host(pack, pages=None, webgpu=False, tree=None, shadowmap=False):
 def build(name, target, test, pack=None):
     with tempfile.TemporaryDirectory(prefix="roina-") as directory:
         folder = Path(directory)
+        vulkan = target == "vulkan"
+        if vulkan:
+            if (SRC / "samples" / (name+"-vulkan")).exists():
+                raise SystemExit("Vulkan output collides with an existing sample")
+            target = "native"
         config = stage(folder, name, target)
+        if vulkan:
+            import blood_vulkan
+            blood_vulkan.stage(folder, config["modules"])
         def blood(*args):
             subprocess.run(["blood", *args], cwd=folder, check=True)
         if test:
@@ -541,7 +549,7 @@ def build(name, target, test, pack=None):
         notices = {key: SRC / f"notices/{key}.txt" for key, sources in licenses.items()
                    if sources.intersection(config["modules"])}
         if target == "native":
-            dest = ROOT / "dist-native" / name
+            dest = ROOT / "dist-native" / (name+"-vulkan" if vulkan else name)
             dest.mkdir(exist_ok=True, parents=True)
             out = dest / ("Roina.exe" if os.name == "nt" else "Roina")
             blood("build", "roina.main", "--release", "-o", str(out))
@@ -606,7 +614,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["build", "test"])
     parser.add_argument("game", help="folder under native/samples")
-    parser.add_argument("target", choices=["native", "html", "both"], nargs="?", default="both")
+    parser.add_argument("target", choices=["native", "html", "both", "vulkan"], nargs="?", default="both")
     args = parser.parse_args()
     version = subprocess.check_output(["blood", "--version"], text=True).split()
     if version[:2] != ["blood", VERSION]:
