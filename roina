@@ -139,6 +139,8 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
 
 
 def export(name, target):
+    if target == "vulkan" and sys.platform != "linux":
+        raise ValueError("Vulkan builds require Linux")
     if target == "windows" and not WINDOWS:
         raise ValueError("Build Windows packages on Windows x64 with PowerShell 7 and MSVC")
     if WINDOWS and target != "html":
@@ -150,6 +152,8 @@ def export(name, target):
     subprocess.run(cmd, cwd=ROOT, check=True)
     if target in ("html", "both"):
         print(f"dist-web/{name}.html")
+    if target == "vulkan":
+        print(f"dist-native/{name}-vulkan/")
     if target in ("native", "windows", "both"):
         print(f"dist-native/{name}/")
 
@@ -190,7 +194,7 @@ def main(argv):
     build = commands.add_parser("build", help="export HTML, a desktop package or both")
     for command in (new, test, run, build):
         command.add_argument("game", help="project name under native/samples")
-    build.add_argument("target", choices=("html", "native", "windows", "both"))
+    build.add_argument("target", choices=("html", "native", "windows", "both", "vulkan"))
     args = parser.parse_args(argv)
     if args.action == "examples":
         print(json.dumps(examples(args.query)))

@@ -11,6 +11,8 @@ This is the first source SDK and public gallery release. The examples demonstrat
 | Play in a browser | Open the gallery, select a demo, read the controls and launch it. Browser Back returns to the list. For touch devices check the [HTML input guide](TOUCH.md) and build revision. WebAssembly and WebGL 2 are required. |
 | Play offline | Download `roina-html` from a successful main export run. Each HTML file works on its own. Optional WebGPU depends on browser and adapter support. |
 | Play on desktop | Download `roina-linux-x64` or `roina-windows-x64`. Extract the complete package, including the inner Linux tarball, and launch the selected game's executable. See [runtime requirements](BLOOD.md#get-the-builds). |
+| Try Vulkan on Linux | Extract the inner tarball from `roina-vulkan-linux-x64` and run the [supported examples](VULKAN.md). The standard package stays independent of the Vulkan loader. |
+| Host a network game | Download `roina-duet-server-linux-x64` and follow [Duet](DUET-SERVER.md) or [Squad](SQUAD.md). Use matching client and server revisions. |
 | Create a game | Use a source checkout, [install the tools](BLOOD.md#build-from-source) and follow [the tutorial](AGENT-GAME.md). Keep your game source and manifest in version control. |
 | Compare performance | Download `roina-profiles` for the run, then repeat the [recordings](PROFILER.md) on the target machine. |
 

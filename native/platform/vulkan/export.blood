@@ -1,0 +1,11 @@
+namespace roina
+
+// Run the actual material module at build time so the native targets share
+// one shader generator. The packager adapts only the device interface.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out(vertex_shader())?
+        std.sys.Stdio.write_out("\n// ROINA_STAGE\n")?
+        std.sys.Stdio.write_out(fragment_shader())?
+    }
+}
