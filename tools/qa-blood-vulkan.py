@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -204,7 +205,7 @@ def shadow_masks(label, images):
     return first, moved
 
 
-def smoke():
+def smoke(swiftshader, work):
     # Exercise the distributed binaries and embedded shaders without a desktop
     # or a GL context. This includes the colour and sampled depth attachments.
     env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy", ROINA_VK_HEADLESS="1")
@@ -215,11 +216,17 @@ def smoke():
             assert {f.name.lower() for f in folder.glob("*.dll")} == {"sdl2.dll"}, folder
             assert (folder / "notices/SDL2-LICENSE.txt").is_file()
         assert (folder / "LICENSE-Blood.txt").is_file()
+        if swiftshader:
+            # Use SwiftShader's direct loader mode in a disposable copy. The
+            # Windows worker's system loader may ignore ICD environment paths.
+            copy = shutil.copytree(folder, work / game)
+            shutil.copyfile(swiftshader, copy / "vulkan-1.dll")
+            program = copy / program.name
         rgb = capture(program, "--capture", "Vulkan 1.1", env)
         print(f"{game}: Vulkan 1280x720 RGB, {len(set(rgb))} intensity levels")
         if game == "helio":
-            with tempfile.TemporaryDirectory() as work:
-                trace = run(program, "--benchmark", env, work, "Vulkan 1.1")
+            with tempfile.TemporaryDirectory() as directory:
+                trace = run(program, "--benchmark", env, directory, "Vulkan 1.1")
             rows = [json.loads(line) for line in trace.splitlines() if line.startswith("{")]
             frames = [row for row in rows if row["type"] == "frame"]
             lights = [row for row in rows if row["type"] == "sunmap"]
@@ -233,8 +240,13 @@ def smoke():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="check the four packaged Vulkan games offscreen")
-    if parser.parse_args().smoke:
-        return smoke()
+    parser.add_argument("--swiftshader", type=Path, help="Windows CI software device for disposable smoke copies")
+    args = parser.parse_args()
+    if args.swiftshader and (os.name != "nt" or not args.smoke):
+        parser.error("--swiftshader requires --smoke on Windows")
+    if args.smoke:
+        with tempfile.TemporaryDirectory() as work:
+            return smoke(args.swiftshader, Path(work))
     if os.name == "nt":
         parser.error("Use --smoke on Windows")
     env = dict(os.environ)

@@ -77,10 +77,8 @@ jobs:
           [IO.Compression.ZipFile]::ExtractToDirectory($archive, "$env:RUNNER_TEMP/shell")
           $driver = "$env:RUNNER_TEMP/shell/chrome-headless-shell-win64"
           $env:PATH = "$driver;$env:PATH"
-          $env:VK_DRIVER_FILES = (Resolve-Path "$driver/vk_swiftshader_icd.json").Path
-          $env:VK_ICD_FILENAMES = $env:VK_DRIVER_FILES
           ./native/windows.ps1 -Game all -Target vulkan
-          python tools/qa-blood-vulkan.py --smoke
+          python tools/qa-blood-vulkan.py --smoke --swiftshader "$driver/vk_swiftshader.dll"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: roina-vulkan-windows-x64

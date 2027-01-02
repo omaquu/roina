@@ -11,7 +11,7 @@
 
 ## Verified
 
-The SDK Windows command and platform-specific Vulkan linker tests passed. The shared renderer passed offscreen captures for Relay, Lantern, Squad and Helio on Linux software Vulkan. The 96-frame Linux parity comparisons passed including the moving shadow mask. The Windows workflow checks the actual Windows packages with SwiftShader.
+The SDK Windows command and platform-specific Vulkan linker tests passed. The shared renderer passed offscreen captures for Relay, Lantern, Squad and Helio on Linux software Vulkan. The 96-frame Linux parity comparisons passed including the moving shadow mask. The first Windows run built four executables but failed to select the software device through the worker’s loader. The Windows workflow now uses SwiftShader directly in disposable copies of the packaged binaries.
 
 The offscreen Helio depth pass passed Vulkan synchronization validation. The swapchain regression in [run 53298386142](https://github.com/omaquu/roina/actions/runs/53298386142) identified a missing dependency between acquire and the initial colour transition. The render pass now explicitly chains both at colour output. On Mesa, hard-shadow masks overlapped GL by more than 99.98% at both checked poses. The 96-frame draw counts matched for Relay, Lantern and Helio. The opt-in Vulkan build also includes Squad.
 
