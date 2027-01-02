@@ -1,0 +1,239 @@
+namespace meshtree
+
+// The cooker emits breadth-first ranges for R roots, 4R branches, 16R
+// leaves. Each range references the same vertex bank. A page may be
+// unavailable without changing any other node's identity or draw range.
+@derive(Copy)
+pub struct Page {
+    triangles: i32
+    digest: u32
+    sphere: [f64;4]
+    error_m: f64
+}
+
+pub struct Asset {
+    priv vertices: u64 = 0
+    priv roots: u64 = 0
+    priv bytes: u64 = 0
+    priv nodes: Vec<clusterlod.Node> = []
+    priv bounds: Vec<f64> = []
+    priv checks: Vec<u32> = []
+    priv pages: Vec<Vec<u16>> = []
+}
+
+pub struct Draw {
+    valid: bool = false
+    ids: Vec<i32> = []
+    indices: Vec<u16> = []
+    triangles: i32 = 0
+    roots: u64 = 0
+    branches: u64 = 0
+    leaves: u64 = 0
+}
+
+priv fn encloses(p:Page,c:Page) -> bool {
+    let d2 = 0.0f64
+    for i in 0u64..3 {
+        let d = p.sphere[i]-c.sphere[i]
+        d2 += d*d
+    }
+    p.error_m >= c.error_m && p.sphere[3] >= c.sphere[3]+std.f64.sqrt(d2)
+}
+
+pub fn open(directory:[Page],vertices:u64) -> Asset {
+    let count = directory.len()
+    if vertices == 0 || vertices > 49152 || count == 0 || count%21 != 0 || count > 168 { return Asset {} }
+    let roots = count/21
+    let a = Asset {
+        vertices,roots,
+        nodes:Vec.with_capacity<clusterlod.Node>(count),
+        bounds:Vec.with_capacity<f64>(4*count),
+        checks:Vec.with_capacity<u32>(count),
+        pages:Vec.with_capacity<Vec<u16>>(count)
+    }
+    let total = 0i32
+    for i in 0u64..count {
+        let page = directory[i]
+        if !(page.error_m >= 0.0 && page.error_m <= 100000000.0) ||
+            page.sphere[3] <= 0.0 || page.triangles < 1 { return Asset {} }
+        for v in page.sphere {
+            if !(std.f64.abs(v) <= 100000000.0) { return Asset {} }
+            a.bounds.push(v)
+        }
+        let parent = -1i32
+        if i >= roots {
+            let k = (i-roots)/4
+            if !encloses(directory[k],page) { return Asset {} }
+            parent = k.to_i32()
+        }
+        if i >= 5*roots {
+            if page.triangles > 256 || page.error_m != 0.0 { return Asset {} }
+            total += page.triangles
+        } else {
+            // Validate child lengths before summing even untrusted metadata.
+            let sum = 0i64
+            for j in roots+4*i..roots+4*i+4 { sum += directory[j].triangles.to_i64() }
+            if sum < page.triangles.to_i64() { return Asset {} }
+        }
+        a.checks.push(page.digest)
+        a.nodes.push(clusterlod.Node { parent,triangles:page.triangles,error_m:page.error_m,ready:false })
+        a.pages.push([])
+    }
+    if total > 16384 { return Asset {} }
+    move a
+}
+
+pub fn Asset.count(a:Asset) -> i32 { a.nodes.len().to_i32() }
+pub fn Asset.resident_bytes(a:Asset) -> u64 { a.bytes }
+pub fn Asset.resident(a:Asset,id:i32) -> bool {
+    id >= 0 && id < a.count() && a.nodes[id.to_u64()].ready
+}
+
+pub fn Asset.indices(a:Asset,id:i32) -> Vec<u16> {
+    if !a.resident(id) { return [] }
+    a.pages[id.to_u64()].view_of().to_vec()
+}
+
+pub fn Asset.offer(mut a:Asset,id:i32,bytes:[u8]) -> bool {
+    if id < 0 || id >= a.count() { return false }
+    let k = id.to_u64()
+    if bytes.len() != 6*a.nodes[k].triangles.to_u64() { return false }
+    let hash = 2166136261u32
+    for b in bytes { hash = (hash ^ b.to_u32()).wrapping_mul(16777619) }
+    if hash != a.checks[k] { return false }
+    let data = Vec.with_capacity<u16>(bytes.len()/2)
+    for i in 0u64..bytes.len()/2 {
+        let index = std.bytes.load_u16_le(bytes,2*i)
+        if index.to_u64() >= a.vertices { return false }
+        data.push(index)
+    }
+    // Publication follows validation so a stale, truncated or damaged
+    // packet cannot evict this page or modify a previously selected cut.
+    if !a.nodes[k].ready { a.bytes += bytes.len() }
+    a.pages[k] = move data
+    a.nodes[k].ready = true
+    true
+}
+
+pub fn Asset.evict(mut a:Asset,id:i32) -> bool {
+    if !a.resident(id) || id.to_u64() < a.roots { return false }
+    let k = id.to_u64()
+    a.bytes -= 2*a.pages[k].len()
+    a.pages[k] = []
+    a.nodes[k].ready = false
+    true
+}
+
+// Request all siblings for each split even when only some intersect the
+// view. The complete-residency plan is parent-first and deterministic.
+// Callers limit transfers by taking a prefix and retry on the next draw.
+pub fn Asset.requests(a:Asset,camera:[f64],height:i32,tolerance:f64,budget:i32,max_draws:i32) -> Vec<i32> {
+    if a.roots == 0 { return [] }
+    let ideal = Vec.with_capacity<clusterlod.Node>(a.nodes.len())
+    for node in a.nodes {
+        let n = node
+        n.ready = true
+        ideal.push(n)
+    }
+    let plan = clusterlod.select(ideal,a.bounds,camera,height,tolerance,budget,max_draws)
+    if !plan.valid { return [] }
+    let ids = Vec.with_capacity<i32>(a.nodes.len())
+    for i in 0u64..a.roots { if !a.nodes[i].ready { ids.push(i.to_i32()) } }
+    for p in plan.splits {
+        let first = a.roots+4*p.to_u64()
+        for i in first..first+4 { if !a.nodes[i].ready { ids.push(i.to_i32()) } }
+    }
+    move ids
+}
+
+// IDs belonging to the coarser tiers come before the finer ones in the
+// directory. Sort the *draws* by their leftmost full-detail leaf so that
+// refining one sibling group does not reorder the rest of the model.
+priv fn ordered(cut: clusterlod.Cut,roots:u64) -> Draw {
+    if !cut.valid { return Draw {} }
+    let out = Draw { valid:true,triangles:cut.triangles,ids:Vec.with_capacity<i32>(cut.ids.len()) }
+    let order:[i32;128] = [-1;128]
+    for id in cut.ids {
+        let i = id.to_u64()
+        if i < roots {
+            order[16*i] = id
+            out.roots += 1
+        } else if i < 5*roots {
+            order[4*(i-roots)] = id
+            out.branches += 1
+        } else {
+            order[i-5*roots] = id
+            out.leaves += 1
+        }
+    }
+    for id in order { if id >= 0 { out.ids.push(id) } }
+    move out
+}
+
+pub fn Asset.draw(a:Asset,camera:[f64],height:i32,tolerance:f64,budget:i32,max_draws:i32) -> Draw {
+    if a.roots == 0 { return Draw {} }
+    for i in 0u64..a.roots { if !a.nodes[i].ready { return Draw {} } }
+    let cut = clusterlod.select(a.nodes,a.bounds,camera,height,tolerance,budget,max_draws)
+    let out = ordered(cut,a.roots)
+    out.indices = Vec.with_capacity<u16>(3*out.triangles.to_u64())
+    for id in out.ids {
+        for index in a.pages[id.to_u64()] { out.indices.push(index) }
+    }
+    if out.indices.len() != 3*out.triangles.to_u64() { return Draw {} }
+    move out
+}
+
+// The device bank owns the indices after validated upload. Use this path
+// with that same immutable directory to avoid decoding or gathering them
+// again per frame. The mask can withhold safely resident comparison pages.
+pub fn device_cut(directory:[Page],ready:[bool],camera:[f64],height:i32,
+                  tolerance:f64,budget:i32,max_draws:i32) -> Draw {
+    let count = directory.len()
+    if count == 0 || count%21 != 0 || count > 168 || ready.len() != count { return Draw {} }
+    let roots = count/21
+    let nodes = [clusterlod.Node { parent:-1,triangles:1,error_m:0.0 };168]
+    let bounds:[f64;672] = [0.0;672]
+    for i in 0u64..count {
+        if i < roots {
+            if !ready[i] { return Draw {} }
+        } else { nodes[i].parent = ((i-roots)/4).to_i32() }
+        nodes[i].ready = ready[i]
+        nodes[i].triangles = directory[i].triangles
+        nodes[i].error_m = directory[i].error_m
+        for k in 0u64..4 { bounds[4*i+k] = directory[i].sphere[k] }
+    }
+    ordered(clusterlod.select(nodes[..count],bounds[..count*4],camera,height,tolerance,budget,max_draws),roots)
+}
+
+test "directory validation checks bounds, error monotonicity and leaf limits" {
+    let dir = [Page { triangles:1,digest:0,sphere:[0.0,0.0,0.0,1.0],error_m:0.0 };21]
+    assert open(dir,3).count() == 21
+    assert open(dir[..20],3).count() == 0
+    assert open(dir,0).count() == 0
+    dir[5].triangles = 257
+    assert open(dir,3).count() == 0
+    dir[5].triangles = 1
+    dir[3].sphere[2] = 0.1
+    assert open(dir,3).count() == 0
+    dir[3].sphere[2] = 0.0
+    dir[2].error_m = 0.1
+    assert open(dir,3).count() == 0
+    dir[0].error_m = 1.0
+    assert open(dir,3).count() == 21
+    dir[3].sphere[3] = std.f64.NAN
+    assert open(dir,3).count() == 0
+}
+
+test "valid checksums cannot bypass index and payload boundaries" {
+    let bytes:[u8;6] = [0,0,1,0,3,0]
+    let hash = 2166136261u32
+    for b in bytes { hash = (hash ^ b.to_u32()).wrapping_mul(16777619) }
+    let dir = [Page { triangles:1,digest:hash,sphere:[0.0,0.0,0.0,1.0],error_m:0.0 };21]
+    let invalid = open(dir,3)
+    assert !invalid.offer(0,bytes) && invalid.resident_bytes() == 0
+    let asset = open(dir,4)
+    assert !asset.offer(-1,bytes) && !asset.offer(21,bytes)
+    assert asset.offer(0,bytes) && !asset.evict(0)
+    assert !asset.offer(0,bytes[..5]) && asset.resident(0)
+    assert asset.resident_bytes() == 6 && !asset.evict(-1)
+}

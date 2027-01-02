@@ -58,7 +58,7 @@ class HeadlessModules(unittest.TestCase):
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
-                             ("clusterlod", "cut"),
+                             ("meshtree", "hierarchy"), ("clusterlod", "cut"),
                              ("clusterpages", "pool"), ("occlusion", "horizon"), ("adaptive", "adaptive")):
             spec = catalog["modules"].pop(name)
             self.assertEqual([x["default"] for x in spec["inputs"].values()], modules.arguments(name, {}))
@@ -74,7 +74,9 @@ class HeadlessModules(unittest.TestCase):
                     files.add("world_grid.blood")
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
-                if name == "clusterlod":
+                if name == "meshtree":
+                    files.update({"imported.blood", "cut.blood"})
+                if name in ("clusterlod", "meshtree"):
                     files.add("frame.blood")
                     self.assertEqual((dest / "frame.blood").read_bytes(),
                                      (blood.SRC / "engine/frame.blood").read_bytes())
@@ -108,6 +110,11 @@ class HeadlessModules(unittest.TestCase):
         for bounds in ({"seed": 2**53}, {"sector": -1000000001}, {"m": 32.1}, {"m": -1}):
             with self.assertRaises(ValueError):
                 modules.arguments("landscape", bounds)
+
+    def test_meshtree_sibling_fallback(self):
+        result = self.invoke("meshtree", damaged=5)
+        self.assertEqual((result["roots"], result["branches"], result["leaves"]), (0, 1, 12))
+        self.assertEqual(result["triangles"], 1336)
 
     def test_no_game_or_host_sources(self):
         for name, source in [("sand", "sand"), ("ocean", "sampler"), ("audio", "mixer"),

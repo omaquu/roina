@@ -31,7 +31,8 @@ def examples(query):
         if not all(term in text for term in terms):
             continue
         hits.append({**item, "modules": spec["modules"], "game_api": spec["api"],
-                     "source": "native/samples/" + blood.sample_name(name),
+                     "source": ("native/modules/meshtree/viewer" if name == "quarry-tree"
+                                else "native/samples/" + blood.sample_name(name)),
                      "template": name if name in STARTERS else None,
                      "test": ["test", name], "build": ["build", name, "both"]})
     return {"api": 1, "examples": hits}
@@ -83,9 +84,11 @@ def manifest(folder):
     return config
 
 
-def create(samples, name, title, model=None, starter=None, paged=False, lathe=None, clip=None, seed=None):
+def create(samples, name, title, model=None, starter=None, paged=False, lathe=None, clip=None, seed=None, hierarchy=False):
     if blood.sample_name(name) != name or name in blood.ATLAS:
         raise ValueError(f"Reserved build name: {name}")
+    if hierarchy and (not model or paged):
+        raise ValueError("--hierarchy needs --model and cannot be combined with --paged")
     if paged and not model:
         raise ValueError("--paged needs --model")
     if clip is not None and not lathe:
@@ -94,6 +97,8 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
     if actor is not None:
         bloodlathe.prepare(actor, clip)
     template = samples / ("shoal" if lathe else "quarry" if paged else "prism" if model else starter or "relay")
+    if hierarchy:
+        template = ROOT / "native/modules/meshtree/viewer"
     payload = blood.model_bytes(model) if model else None
     config = manifest(template)
     walk = blood.model_bytes(template / config["walk_model"]) if "walk_model" in config else None
@@ -103,7 +108,10 @@ def create(samples, name, title, model=None, starter=None, paged=False, lathe=No
         config["world_seed"] = seed
     check_title(title)
     config["title"] = title
-    if payload is not None:
+    if hierarchy:
+        config["tree_model"] = "model.obj"
+        config["tree_limit"] = 128
+    elif payload is not None:
         config["model"] = "model.obj"
         config["cluster_triangles"] = 128
     if lathe:
@@ -173,6 +181,7 @@ def main(argv):
     new.add_argument("--clip", help="animation to package (default: first)")
     source.add_argument("--model", type=Path, help="copy an OBJ and start a Prism viewer project")
     new.add_argument("--paged", action="store_true", help="use the streamed Quarry OBJ template")
+    new.add_argument("--hierarchy", action="store_true", help="use the three-level Facets OBJ viewer")
     new.add_argument("--seed", type=int, help="64-bit world seed for the frontier or valley template")
     new.add_argument("--title", help="HTML title (default: project name)")
     test = commands.add_parser("test", help="check, lint and run native Blood tests")
@@ -199,7 +208,7 @@ def main(argv):
     samples = ROOT / "native/samples"
     if args.action == "new":
         create(samples, name, name if args.title is None else args.title, args.model, args.template, args.paged,
-               args.lathe, args.clip, args.seed)
+               args.lathe, args.clip, args.seed, args.hierarchy)
         return
     manifest(samples / blood.sample_name(name))
     if args.action == "run":

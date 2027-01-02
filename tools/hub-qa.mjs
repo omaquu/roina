@@ -118,6 +118,13 @@ try {
     assert.ok(
       await p.locator('a[href="games/quarry-hiz-control.html"]').isVisible(),
     );
+    await p.fill("#search", "meshtree");
+    assert.equal(await cards.count(), 1);
+    const facets = clients.find((game) => game.id === "quarry-tree");
+    assert.ok(await p.locator('a[href="games/quarry-tree.html"]').isVisible());
+    const commands = await cards.locator(".commands").innerText();
+    assert.ok(commands.includes(facets.controlsEn));
+    assert.ok(commands.includes(facets.modules.join(", ")));
     await p.fill("#search", "ocean");
     assert.equal(await cards.first().getAttribute("data-id"), "sund");
     await p.click('#gallery a[href="games/sund.html"]');

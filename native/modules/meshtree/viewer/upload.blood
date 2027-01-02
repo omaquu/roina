@@ -1,0 +1,45 @@
+namespace roina
+
+// One immutable indexed bank in GL or WebGL. The first mesh ID plus
+// directory position identifies the same page throughout the device life.
+pub fn upload_tree(first:i32) -> bool needs { Host } {
+    let a = tree_open()
+    if a.count() <= 0 || first < 0 || first > 255-a.count() { return false }
+    let v = std.enc.base64_decode_vec(std.bytes.of_str(tree_vertices()),.Standard) ?? []
+    if v.is_empty() || v.len()%40 != 0 || v.len() > 49152*40 { return false }
+    let vertices = Vec.with_capacity<f32>(v.len()/4)
+    for i in 0u64..v.len()/4 {
+        let f = std.f32.from_bits(std.bytes.load_u32_le(v,4*i))
+        if !std.f32.is_finite(f) { return false }
+        vertices.push(f)
+    }
+    for i in 0i32..a.count() {
+        if !a.resident(i) && !a.offer(i,tree_packet(i)) { return false }
+    }
+    if Host.vertex_bank(vertices,(a.resident_bytes()/2).to_i32()) != 1 { return false }
+    for i in 0i32..a.count() {
+        if Host.indexed(first+i,a.indices(i)) != 1 { return false }
+        if i >= a.count()/21 && !a.evict(i) { return false }
+    }
+    true
+}
+
+pub fn submit_tree(first:i32,cut:meshtree.Draw,profile:i32) -> bool needs { Host } {
+    if !cut.valid || first < 0 || first > 254 || cut.ids.len() > 128 { return false }
+    let ids:[i32;128] = [0;128]
+    for i in 0u64..cut.ids.len() {
+        if cut.ids[i] < 0 || cut.ids[i] > 254-first { return false }
+        ids[i] = first+cut.ids[i]
+    }
+    if !cut.ids.is_empty() && Host.draw_group(ids[..cut.ids.len()],transform(0.0,0.0,0.0,0.0,1.0)) != 1 { return false }
+    if profile != 0 {
+        let row = "{\"type\":\"meshtree\",\"triangles\":${cut.triangles},\"ids\":["
+        for i in 0u64..cut.ids.len() {
+            if i != 0 { row.push(",") }
+            row.push("${cut.ids[i]}")
+        }
+        row.push("]}")
+        Host.trace(row)
+    }
+    true
+}

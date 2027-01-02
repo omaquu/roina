@@ -1,0 +1,113 @@
+namespace meshcook
+
+// Each batch of four adjacent child ranges is simplified as one mesh.
+// The reducer sees ownership at this new granularity, including attribute
+// splits. Exterior edges stay fixed. Interior seams may now disappear.
+priv fn parent_cut(vertices: [u8], indices: [u8], ends: [i32]) -> Cut {
+    let groups = Vec.with_capacity<i32>(ends.len()/4)
+    for i in 0u64..ends.len()/4 { groups.push(ends[4*i+3]) }
+    coarsen(vertices,indices,groups)
+}
+
+// Centres come from the union of child sphere boxes. Inflate the radius
+// to contain the entire child spheres, including geometry lost by reduction.
+// Sum the local displacement and the worst previous displacement. The
+// triangle inequality then bounds the distance back to the original mesh.
+priv fn parent_bounds(children:[f64], errors:[f64], mut cut:Cut) -> Vec<f64> {
+    let spheres = Vec.with_capacity<f64>(cut.ends.len()*4)
+    for i in 0u64..cut.ends.len() {
+        let c:[f64;3] = [0.0;3]
+        for a in 0u64..3 {
+            let lo = std.f64.INFINITY
+            let hi = -std.f64.INFINITY
+            for j in 4*i..4*i+4 {
+                let x = children[4*j+a]
+                let r = children[4*j+3]
+                lo = std.f64.min(lo,x-r)
+                hi = std.f64.max(hi,x+r)
+            }
+            c[a] = (lo+hi)*0.5
+            spheres.push(c[a])
+        }
+        let radius = 0.0f64
+        let peak = 0.0f64
+        for j in 4*i..4*i+4 {
+            let d2 = 0.0f64
+            for a in 0u64..3 {
+                let delta = children[4*j+a]-c[a]
+                d2 += delta*delta
+            }
+            radius = std.f64.max(radius,std.f64.sqrt(d2)+children[4*j+3])
+            if !errors.is_empty() { peak = std.f64.max(peak,errors[j]) }
+        }
+        spheres.push(radius*(1.0+1e-12)+1e-12)
+        cut.errors[i] = (cut.errors[i]+peak)*(1.0+1e-12)
+    }
+    move spheres
+}
+
+priv fn emit_tier(mut source:str,mut packets:str,base:u64,indices:[u8],ends:[i32],spheres:[f64],errors:[f64]) {
+    let start = 0u64
+    for i in 0u64..ends.len() {
+        let stop = 6*ends[i].to_u64()
+        let bytes = indices[start..stop]
+        let error = if errors.is_empty() { 0.0 } else { errors[i] }
+        source.push("    meshtree.Page { triangles:${bytes.len()/6},digest:${checksum(bytes)}u32,sphere:[")
+        constants(mut source,spheres[4*i..4*i+4])
+        source.push("],error_m:std.f64.from_bits(${error.to_bits()}u64) },\n")
+        packets.push("        ${base+i} => \"")
+        packets.push(std.enc.base64_str(bytes,.Standard))
+        packets.push("\"\n")
+        start = stop
+    }
+}
+
+priv fn leaf_count(triangles:u64,limit:u64) -> u64 {
+    16*((triangles+16*limit-1)/(16*limit))
+}
+
+priv fn cook_tree(data:[f32],limit:u64) -> str {
+    if limit < 1 || limit > 256 { return "" }
+    let leaves = leaf_count(data.len()/30,limit)
+    let p = partition_count(data,leaves)
+    if p.ends.is_empty() { return "" }
+    let extent:Vec<f64> = []
+    let _ = enclose(data,p.order,mut extent)
+    for i in 0u64..3 {
+        if std.f64.abs(extent[i]) > 4096.0*extent[3] { return "" }
+    }
+    let bank = weld(data,p.order)
+    let mid = parent_cut(bank.vertices,bank.indices,p.ends)
+    let mid_bounds = parent_bounds(p.spheres,[],mut mid)
+    let roots = parent_cut(bank.vertices,mid.indices,mid.ends)
+    let root_bounds = parent_bounds(mid_bounds,mid.errors,mut roots)
+    let total = roots.ends.len()+mid.ends.len()+leaves
+    let source = "namespace roina\n\npub fn tree_extent() -> [f64;4] { ["
+    constants(mut source,extent)
+    source.push("] }\npub fn tree_vertices() -> str { \"")
+    source.push(std.enc.base64_str(bank.vertices,.Standard))
+    source.push("\" }\npub fn tree_directory() -> [meshtree.Page;$total] { [\n")
+    let packets = "pub fn tree_packet(id:i32) -> Vec<u8> {\n    let encoded = match id {\n"
+    emit_tier(mut source,mut packets,0,roots.indices,roots.ends,root_bounds,roots.errors)
+    emit_tier(mut source,mut packets,roots.ends.len(),mid.indices,mid.ends,mid_bounds,mid.errors)
+    emit_tier(mut source,mut packets,roots.ends.len()+mid.ends.len(),bank.indices,p.ends,p.spheres,[])
+    source.push("] }\n")
+    source.push(packets)
+    source.push("        _ => \"\"\n    }\n    std.enc.base64_decode_vec(std.bytes.of_str(encoded),.Standard) ?? []\n}\n")
+    source.push("pub fn tree_open() -> meshtree.Asset {\n    let asset = meshtree.open(tree_directory(),${bank.vertices.len()/40})\n")
+    source.push("    for i in 0i32..${roots.ends.len()} { if !asset.offer(i,tree_packet(i)) { return meshtree.open([],0) } }\n    move asset\n}\n")
+    source
+}
+
+test "tree import keeps sibling groups complete and refuses impossible leaf counts" {
+    assert cook_tree(triangle_strip(15),256).is_empty()
+    assert cook_tree(triangle_strip(129),1).is_empty()
+    assert cook_tree(triangle_strip(16),0).is_empty()
+    assert cook_tree(triangle_strip(16),257).is_empty()
+    let small = cook_tree(triangle_strip(16),256)
+    assert !small.is_empty() && small == cook_tree(triangle_strip(16),1)
+    let data = triangle_strip(17)
+    assert cook_tree(data,1).is_empty()
+    assert !cook_tree(data,2).is_empty()
+    assert !cook_tree(triangle_strip(128),1).is_empty()
+}
