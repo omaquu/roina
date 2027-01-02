@@ -1,4 +1,4 @@
-# Roina Game SDK · 0.1.0-alpha
+# Roina Game SDK · 0.2.0-alpha
 
 [Add a gameplay rule with an agent](AGENT-GAME.md) · [First game](#first-game) · [Hook contract](#contract-for-games-and-agents) · [Build requirements](BLOOD.md#build-from-source)
 

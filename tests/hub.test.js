@@ -72,6 +72,8 @@ test("production gallery has no runtime framework or external scripts", () => {
     /\bTHREE\.|<script\b[^>]+src=["'](?:https?:)?\/\//i,
   );
   assert.ok(source.includes(pkg.version));
+  for (const asset of ["gallery.css", "gallery.js"])
+    assert.ok(read("hub/index.html").includes(asset + "?v=" + pkg.version));
 });
 
 test("agents can discover every launch target and valid starter by source and module", () => {
