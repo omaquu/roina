@@ -14,6 +14,8 @@ For an agent, the [module catalog](BLOOD.md#call-a-module-from-an-agent) describ
 
 R-034 and R-035 add [offline effect discovery](EFFECTS.md), reusable pure Blood probes and shader functions, and the Arcana and Spectrum clients. All 54 initial GameDev-AI techniques have headless calls. Spectrum samples the fields into a bounded dynamic RGBA plane on GL 3.3 and WebGL 2. Games select packs through the manifest list returned by the search. Both exports retain the MIT notice for the original three adapted modules.
 
+R-025 now streams [Facets index groups](MESH-HIERARCHY.md) on demand. A six-slot Blood cache keeps roots pinned and validates the whole incoming group on the owner thread. Native builds read model.rtree and HTML embeds those bytes. Replay stages delivery one frame later for reproducibility.
+
 R-050 adds [Squad](SQUAD.md) as an alternative network protocol with an authoritative 60 Hz simulation and 20 Hz snapshots. The socket adapter assigns seats. Blood bounds prediction and validates tags against thirteen stored samples. Duet and Squad share the fleet module. Each game selects exactly one networking device when building for multiplayer.
 
 R-049 adds [netplay](NETPLAY.md) and the [rendezvous registry](RENDEZVOUS.md). A NetDevice service supplies a connection role and at most one complete input or state frame per poll. A host runs authoritative game ticks in Blood. Guests accept valid snapshots and submit directions. The Linux room calls the same world.blood as the player host. The signaling registry stores no socket handles. Other games keep the existing host contract and the replay path bypasses networking.

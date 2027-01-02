@@ -610,6 +610,7 @@ def stage(folder, name):
         import mesh_hierarchy
         mesh = blood.model_bytes(blood.SRC / "samples/quarry/quarry.obj")
         (folder / "imported.blood").write_bytes(mesh_hierarchy.cook(mesh))
+        shutil.copyfile(blood.SRC / "modules/meshtree/stream/cache.blood", folder / "cache.blood")
         shutil.copyfile(blood.SRC / "modules/clusterlod/cut.blood", folder / "cut.blood")
     if name in ("clusterlod", "meshtree"):
         shutil.copyfile(blood.SRC / "engine/frame.blood", folder / "frame.blood")

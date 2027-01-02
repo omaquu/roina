@@ -10,6 +10,16 @@ const native = (await readFile(process.argv[3], "utf8"))
   .split("\n")
   .map(JSON.parse);
 const pages = JSON.parse(await readFile(process.argv[4], "utf8"));
+const roots = pages.length / 21;
+const size = (list) => list.reduce((sum, ids) => sum + 2 * ids.length, 0);
+const pinned = size(pages.slice(0, roots));
+const groups = Array.from({ length: 5 * roots }, (_, i) =>
+  size(pages.slice(roots + 4 * i, roots + 4 * i + 4)),
+);
+const capacity =
+  pinned +
+  Math.min(2, roots) * Math.max(...groups.slice(0, roots)) +
+  4 * Math.max(...groups.slice(roots));
 const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
 });
@@ -31,6 +41,36 @@ async function open(suffix) {
     proto.getExtension = function (name) {
       return name === "WEBGL_multi_draw" ? null : get.call(this, name);
     };
+    window.allocations = [];
+    window.uploads = [];
+    const alloc = proto.bufferData;
+    proto.bufferData = function (target, bytes, ...rest) {
+      if (target === this.ELEMENT_ARRAY_BUFFER) window.allocations.push(bytes);
+      return alloc.call(this, target, bytes, ...rest);
+    };
+    const write = proto.bufferSubData;
+    proto.bufferSubData = function (target, offset, data, ...rest) {
+      if (target === this.ELEMENT_ARRAY_BUFFER)
+        window.uploads.push([offset, data.byteLength]);
+      return write.call(this, target, offset, data, ...rest);
+    };
+    window.hold = false;
+    window.cancelled = 0;
+    window.FileReader = class extends FileReader {
+      get readyState() {
+        return window.hold ? FileReader.LOADING : super.readyState;
+      }
+      get result() {
+        const bytes = super.result;
+        if (location.search.includes("corrupt") && bytes)
+          new Uint8Array(bytes)[bytes.byteLength - 1] ^= 1;
+        return bytes;
+      }
+      abort() {
+        window.cancelled++;
+        super.abort();
+      }
+    };
     const draw = proto.drawElements;
     window.ranges = [];
     proto.drawElements = function (mode, count, type, offset) {
@@ -39,7 +79,7 @@ async function open(suffix) {
       const data = new Uint16Array(count);
       this.getBufferSubData(this.ELEMENT_ARRAY_BUFFER, offset, data);
       window.ranges.push([...data]);
-      if (window.ranges.length > 4096) throw Error("Unexpected draw count");
+      if (window.ranges.length > 8192) throw Error("Unexpected draw count");
       return draw.call(this, mode, count, type, offset);
     };
   });
@@ -57,34 +97,71 @@ async function open(suffix) {
   return page;
 }
 
-try {
-  const bench = await open("?qa&benchmark");
-  await bench.waitForFunction(() =>
-    ["complete", "error"].includes(document.body.dataset.state),
-  );
-  const web = await bench.evaluate(() => roinaProfile.rows);
-  const cuts = rows(web, "meshtree");
-  assert.equal(cuts.length, 96);
-  assert.deepEqual(cuts, rows(native, "meshtree"));
-  assert.deepEqual(rows(web, "result"), rows(native, "result"));
-  assert.equal(rows(web, "result").length, 1);
-  const counts = new Set(cuts.map((r) => r.triangles));
-  for (const n of [850, 1114, 1400])
-    assert.ok(counts.has(n), "Missing tier " + n);
-  assert.ok(cuts.some((r) => r.triangles > 1114 && r.triangles < 1400));
-  const expected = cuts.flatMap((r) => r.ids.map((id) => pages[id]));
-  const actual = await bench.evaluate(() => window.ranges);
+function verify(cuts, actual, writes) {
+  const resident = new Set();
+  const expected = [];
+  let previous = -1;
+  for (const cut of cuts) {
+    assert.equal(cut.failed, -1);
+    assert.equal(cut.pinned, pinned);
+    assert.equal(cut.capacity, capacity);
+    assert.equal(cut.uploaded, groups[cut.loaded] ?? 0);
+    if (cut.evicted >= 0) assert.ok(resident.delete(cut.evicted));
+    if (cut.loaded >= 0) {
+      assert.equal(cut.loaded, previous);
+      assert.ok(!resident.has(cut.loaded));
+      resident.add(cut.loaded);
+    }
+    previous = cut.pending;
+    assert.ok(resident.size <= 6 && cut.resident <= capacity);
+    assert.equal(
+      cut.resident,
+      pinned + [...resident].reduce((n, p) => n + groups[p], 0),
+    );
+    // The sample always fits in the frustum. Verify a disjoint, complete
+    // cut and both ancestors of every selected leaf before GL comparison.
+    let cursor = 0;
+    for (const id of cut.ids) {
+      const start =
+        id < roots
+          ? 16 * id
+          : id < 5 * roots
+            ? 4 * (id - roots)
+            : id - 5 * roots;
+      assert.equal(start, cursor);
+      cursor += id < roots ? 16 : id < 5 * roots ? 4 : 1;
+      for (let k = id; k >= roots; ) {
+        k = Math.floor((k - roots) / 4);
+        assert.ok(resident.has(k));
+      }
+      expected.push(pages[id]);
+    }
+    assert.equal(cursor, 16 * roots);
+    assert.equal(size(cut.ids.map((id) => pages[id])), 6 * cut.triangles);
+  }
   assert.equal(actual.length, expected.length);
   for (let i = 0; i < actual.length; i++)
     assert.deepEqual(actual[i], expected[i]);
-  await bench.close();
+  assert.deepEqual(
+    writes.map(([, n]) => n),
+    [
+      ...pages.slice(0, roots).map((page) => page.length * 2),
+      ...cuts.map((c) => c.uploaded).filter(Boolean),
+    ],
+  );
+  for (const [offset, bytes] of writes.slice(roots))
+    assert.ok(offset >= pinned && offset + bytes <= capacity);
+}
 
+async function live() {
   const game = await open("?qa");
-  await game.waitForFunction(() => window.ranges.length > 0);
+  await game.waitForFunction(() => window.ranges.length >= 5);
+  assert.deepEqual(await game.evaluate(() => window.ranges[0]), pages[0]);
   // Exclude the HUD to verify that the geometry itself changes.
-  const snapshot = () => game.screenshot({
-    clip: { x: 220, y: 56, width: 200, height: 250 },
-  });
+  const snapshot = () =>
+    game.screenshot({
+      clip: { x: 220, y: 56, width: 200, height: 250 },
+    });
   const initial = await snapshot();
   await game.keyboard.press("c");
   // Wait through two frames with the key released so the next edge is distinct.
@@ -104,6 +181,19 @@ try {
   assert.deepEqual(mixed, [pages[1], ...pages.slice(9)]);
   const detail = await snapshot();
   assert.ok(!detail.equals(initial) && !detail.equals(coarse));
+  // Delay the next actual read across reset and a camera-mode jump.
+  await game.evaluate(() => {
+    window.hold = true;
+  });
+  await game.keyboard.press("r");
+  await game.waitForFunction(() =>
+    window.ranges.slice(-4).every((ids) => ids.length === 850 * 3),
+  );
+  await game.keyboard.press("c");
+  await game.waitForFunction(() => window.cancelled > 0);
+  assert.ok((await snapshot()).equals(coarse));
+  await game.keyboard.press("r");
+  await game.waitForFunction(() => roina.frames >= 5);
   const loss = await game.locator("#screen").evaluate((c) => {
     const ext = c.getContext("webgl2").getExtension("WEBGL_lose_context");
     ext?.loseContext();
@@ -114,21 +204,87 @@ try {
   assert.match(await game.textContent("#status"), /context.*lost/i);
   await game.evaluate(() => {
     window.ranges.length = 0;
+    window.hold = false;
   });
   await game.click("#restart");
   await game.waitForFunction(
-    () => document.body.dataset.state === "running" && window.ranges.length > 0,
+    () =>
+      document.body.dataset.state === "running" && window.ranges.length >= 5,
   );
   assert.deepEqual(
-    await game.evaluate(() => window.ranges.slice(0, 4)),
+    await game.evaluate(() => window.ranges.slice(-4)),
     pages.slice(1, 5),
   );
-  assert.ok((await snapshot()).equals(initial), "Device restart changed geometry");
+  assert.ok(
+    (await snapshot()).equals(initial),
+    "Device restart changed geometry",
+  );
+  await game.close();
+
+  const corrupt = await open("?qa&profile&corrupt");
+  await corrupt.waitForFunction(() => roina.frames >= 8);
+  const fault = await corrupt.evaluate(() => roinaProfile.rows);
+  assert.ok(rows(fault, "meshtree").some((r) => r.failed === 0));
+  assert.ok(rows(fault, "meshtree").every((r) => r.resident === 5100));
+  assert.deepEqual(await corrupt.evaluate(() => window.uploads), [[0, 5100]]);
+  await corrupt.close();
+}
+
+async function orbit() {
+  const game = await open("?qa&profile");
+  await game.keyboard.down("w");
+  await game.keyboard.down("d");
+  await game.waitForFunction(() => roina.frames >= 130);
+  const trip = await game.evaluate(() => ({
+    cuts: roinaProfile.rows.filter((r) => r.type === "meshtree"),
+    actual: window.ranges,
+    writes: window.uploads,
+  }));
+  verify(trip.cuts, trip.actual, trip.writes);
+  const evictions = trip.cuts.filter((r) => r.evicted >= 0).length;
+  assert.ok(evictions > 0 && capacity < size(pages));
+  console.log(
+    "Orbit verified",
+    evictions,
+    "replacements within",
+    capacity,
+    "of",
+    size(pages),
+    "bytes.",
+  );
+  await game.close();
+}
+
+try {
+  const bench = await open("?qa&benchmark");
+  await bench.waitForFunction(() =>
+    ["complete", "error"].includes(document.body.dataset.state),
+  );
+  const web = await bench.evaluate(() => roinaProfile.rows);
+  const cuts = rows(web, "meshtree");
+  assert.equal(cuts.length, 96);
+  assert.deepEqual(cuts, rows(native, "meshtree"));
+  assert.deepEqual(rows(web, "result"), rows(native, "result"));
+  assert.equal(rows(web, "result").length, 1);
+  assert.deepEqual(await bench.evaluate(() => window.allocations), [capacity]);
+  const actual = await bench.evaluate(() => window.ranges);
+  verify(cuts, actual, await bench.evaluate(() => window.uploads));
+  await bench.close();
+  if (roots === 1) {
+    const counts = new Set(cuts.map((r) => r.triangles));
+    for (const n of [850, 1114, 1400])
+      assert.ok(counts.has(n), "Missing tier " + n);
+    assert.ok(cuts.some((r) => r.triangles > 1114 && r.triangles < 1400));
+    await live();
+  } else {
+    await orbit();
+  }
   assert.deepEqual(errors, []);
   console.log(
-    "96 matching selections and",
-    actual.reduce((sum, ids) => sum + ids.length, 0),
-    "WebGL indices. Withheld leaf and device restart passed.",
+    roots,
+    "roots, 96 matching selections and",
+    size(actual) / 2,
+    "WebGL indices.",
   );
 } finally {
   await browser.close();
