@@ -37,6 +37,9 @@ extern service Host {
     fn mesh_release(id: i32) -> () = "roina_mesh_release"
     // Optional std140 lighting block. Exactly 32 vec4 values at binding one.
     fn lights(data: [f32]) -> i32 = "roina_lights"
+    // Optional directional depth texture. The supplied models are tightly packed mat4s.
+    fn shadow_open(edge:i32, vertex:[u8], fragment:[u8]) -> i32 = "roina_shadow_open"
+    fn shadow_pass(params:[f32], ids:[i32], models:[f32]) -> i32 = "roina_shadow_pass"
     fn begin(frame: [f32]) -> () = "roina_begin"
     fn draw(id: i32, model: [f32]) -> () = "roina_draw"
     fn present() -> () = "roina_present"

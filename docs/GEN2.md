@@ -18,6 +18,8 @@ R-025 now streams [Facets index groups](MESH-HIERARCHY.md) on demand. A six-slot
 
 R-052 adds [City](CITY.md). The simulation reconstructs roads from signed world keys, maintaining 25 active blocks. Only the owner can apply edits. Desktop persistence grants Fs at the process root and HTML uses local storage. Both store the same 536-byte versioned journal and bypass it during replay.
 
+R-051 adds an optional [directional shadow pass](SHADOWMAP.md) and clear coat. The Blood game supplies a separate caster queue and light volume. The GL or WebGL owner renders triangle depth into the sampled map. Other lighting clients keep the analytical shader.
+
 R-050 adds [Squad](SQUAD.md) as an alternative network protocol with an authoritative 60 Hz simulation and 20 Hz snapshots. The socket adapter assigns seats. Blood bounds prediction and validates tags against thirteen stored samples. Duet and Squad share the fleet module. Each game selects exactly one networking device when building for multiplayer.
 
 R-049 adds [netplay](NETPLAY.md) and the [rendezvous registry](RENDEZVOUS.md). A NetDevice service supplies a connection role and at most one complete input or state frame per poll. A host runs authoritative game ticks in Blood. Guests accept valid snapshots and submit directions. The Linux room calls the same world.blood as the player host. The signaling registry stores no socket handles. Other games keep the existing host contract and the replay path bypasses networking.

@@ -15,7 +15,7 @@ import blood
 import bloodlathe
 
 
-STARTERS = ("relay", "duet", "squad", "arcana", "spectrum", "kinetic", "silk", "crowd", "lantern",
+STARTERS = ("relay", "duet", "squad", "arcana", "spectrum", "kinetic", "silk", "crowd", "lantern", "helio",
             "frontier", "valley", "city", "patrol", "crossing", "terrace", "yieldway", "sund", "sand", "echo")
 
 

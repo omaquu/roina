@@ -1,0 +1,83 @@
+namespace shadowmap
+
+// Orthographic light cube in metres. OpenGL clip coordinates on all axes,
+// with nearer casters at smaller depth. Use a horizontal basis at the
+// zenith too, with no division by the sun's horizontal component.
+pub fn projection(center:[f64;3],toward:[f64;3],extent:f64,mut matrix:[f32]) -> bool {
+    if matrix.len()!=16 || !(extent>=0.1 && extent<=10000.0) { return false }
+    let norm = 0.0
+    for i in 0u64..3 {
+        if !(std.f64.abs(center[i])<=10000.0 && std.f64.abs(toward[i])<=10000.0) { return false }
+        norm += toward[i]*toward[i]
+    }
+    if norm<1.0e-12 { return false }
+    let length = std.f64.sqrt(norm)
+    let x = toward[0]/length
+    let y = toward[1]/length
+    let z = toward[2]/length
+    let sign = if y>=0.0 { 1.0f64 } else { -1.0f64 }
+    let a = 1.0/(sign+y)
+    let right = [1.0-sign*x*x*a, -sign*x, -sign*x*z*a]
+    let up = [x*z*a, z, z*z*a-sign]
+    let back = [x,y,z]
+    for i in 0u64..3 {
+        matrix[4*i] = (right[i]/extent).to_f32()
+        matrix[4*i+1] = (up[i]/extent).to_f32()
+        matrix[4*i+2] = (-back[i]/extent).to_f32()
+        matrix[4*i+3] = 0.0
+    }
+    for row in 0u64..3 {
+        let offset = 0.0
+        for i in 0u64..3 { offset -= matrix[4*i+row].to_f64()*center[i] }
+        matrix[12+row] = offset.to_f32()
+    }
+    matrix[15] = 1.0
+    true
+}
+
+pub fn clip(matrix:[f32;16],point:[f64;3]) -> [f64;3] {
+    let v:[f64;3] = [0.0;3]
+    for row in 0u64..3 {
+        v[row] = matrix[12+row].to_f64()
+        for i in 0u64..3 { v[row] += point[i]*matrix[4*i+row].to_f64() }
+    }
+    v
+}
+
+test "all sun octants preserve distances and put nearer objects first" {
+    let m:[f32;16] = [0.0;16]
+    let c:[f64;3] = [-8.0,12.0,7.0]
+    for x in -2i32..3 {
+        for y in -2i32..3 {
+            for z in -2i32..3 {
+                if x==0 && y==0 && z==0 { continue }
+                let sun = [x.to_f64(),y.to_f64(),z.to_f64()]
+                assert projection(c,sun,4.0,mut m)
+                let p = clip(m,[c[0]+sun[0],c[1]+sun[1],c[2]+sun[2]])
+                assert std.f64.abs(p[0])+std.f64.abs(p[1])<0.00001
+                assert std.f64.abs(p[2]+std.f64.sqrt((x*x+y*y+z*z).to_f64())/4.0)<0.00001
+                for a in 0u64..3 {
+                    for b in 0u64..3 {
+                        let dot = 0.0
+                        for i in 0u64..3 { dot += m[4*i+a].to_f64()*m[4*i+b].to_f64() }
+                        let expected = if a==b { 0.0625f64 } else { 0.0f64 }
+                        assert std.f64.abs(dot-expected)<0.00001
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "invalid sun volume leaves matrix intact" {
+    let m:[f32;16] = [4.0;16]
+    let c:[f64;3] = [0.0;3]
+    let up:[f64;3] = [0.0,1.0,0.0]
+    assert !projection(c,c,2.0,mut m)
+    assert !projection(c,up,0.099,mut m)
+    assert !projection(c,up,10001.0,mut m)
+    assert !projection(c,up,2.0,mut m[0..15])
+    assert !projection([std.f64.INFINITY,0.0,0.0],up,2.0,mut m)
+    assert !projection(c,[0.0,std.f64.NAN,0.0],2.0,mut m)
+    for k in m { assert k==4.0 }
+}
