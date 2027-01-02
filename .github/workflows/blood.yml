@@ -189,6 +189,7 @@ jobs:
           node tools/qa-blood-crowd.mjs
           cp "$RUNNER_TEMP/lantern.ppm" dist-native/lantern/roina.ppm
           node tools/qa-blood-lighting.mjs
+          node tools/qa-blood-touch.mjs
           node tools/qa-water.mjs
           node tools/qa-blood-svt.mjs
           node tools/qa-blood-atlas.mjs

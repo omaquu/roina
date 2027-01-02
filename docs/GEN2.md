@@ -72,3 +72,7 @@ The bilingual [gallery](../hub/) is a static launcher. Its [catalog](../hub/cata
 The [builder](../tools/hub-build.mjs) compiles each selected client, copies the exact standalone HTML, writes SHA-256 digests and captures the running exports in Chromium. A local preview can reuse freshly compiled files with `npm run build:exports`. Release builds compile from source. Relative paths and the embedded catalog support local files and a project subpath. No game loads the launcher. Node and Playwright are build dependencies only.
 
 The former Three.js application lives in [history](https://github.com/omaquu/roina/tree/048c0b82af4dd9609f0b84a7a84786e8e5258c32). The six portable [Blood packages](../engine/) retain their checked WASM snapshots, hashes and native tests. JavaScript reference implementations under [tests/abi](../tests/abi/) are test fixtures and stay out of distribution. See [release and recovery](RELEASE.md).
+
+## R-046 · Touch input
+
+The 16-word host snapshot packs touch actions into word 13 above the 16 gamepad bits. Zero is the unchanged desktop path. The browser owns physical contacts and its drawing-buffer dimensions. Blood combines the sources before fixed ticks and edge detection. See the [touch contract and device checks](TOUCH.md).

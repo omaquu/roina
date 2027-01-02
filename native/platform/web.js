@@ -137,9 +137,19 @@ export function createHost(canvas, onTrace, freshCanvas) {
   for (const code of letters) controls.add(code);
   // Preserve action taps that start and end between two animation frames.
   const pressed = new Set();
+  const deck = document.getElementById("touch");
+  const pointers = new Map();
+  let touchHeld = 0, touchTaps = 0;
+  let highDetail = false;
+  function clearTouch() {
+    for (const button of pointers.values()) button.classList.remove("down");
+    pointers.clear();
+    touchHeld = touchTaps = 0;
+  }
   function releaseKeys() {
     held.clear();
     pressed.clear();
+    clearTouch();
   }
   let memory,
     data,
@@ -386,9 +396,15 @@ export function createHost(canvas, onTrace, freshCanvas) {
     return data;
   }
   function resize() {
-    const scale = Math.min(2, window.devicePixelRatio || 1);
-    const width = Math.max(1, Math.round(canvas.clientWidth * scale));
-    const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    let scale = Math.min(2, window.devicePixelRatio || 1);
+    if (deck && !deck.hidden) {
+      // Limit fill rate on phones without changing the CSS layout.
+      scale = Math.min(scale, highDetail ? 2 : 1,
+        Math.sqrt((highDetail ? 2073600 : 921600) / Math.max(1, w * h)));
+    }
+    const width = Math.max(1, Math.round(w * scale));
+    const height = Math.max(1, Math.round(h * scale));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
   }
@@ -519,9 +535,65 @@ export function createHost(canvas, onTrace, freshCanvas) {
       gl.deleteShader(shader);
     }
   }
+  function listenTouch(options) {
+    if (!deck || deck.hidden) return;
+    const quality = deck.querySelector("#quality");
+    const applyQuality = () => {
+      quality.textContent = highDetail ? "HD" : "ECO";
+      quality.setAttribute("aria-pressed", String(highDetail));
+    };
+    applyQuality();
+    quality.addEventListener("click", () => {
+      highDetail = !highDetail;
+      applyQuality();
+    }, options);
+    // Capture each contact separately. A short tap survives until the
+    // next input poll. Two fingers may hold the same action independently.
+    const bit = (button) => 1 << Number(button.dataset.action);
+    function end(event) {
+      const button = pointers.get(event.pointerId);
+      if (!button) return;
+      pointers.delete(event.pointerId);
+      touchHeld = 0;
+      for (const heldButton of pointers.values()) touchHeld |= bit(heldButton);
+      if (!(touchHeld & bit(button))) {
+        button.classList.remove("down");
+        if (event.type !== "pointerup") touchTaps &= ~bit(button);
+      }
+    }
+    for (const button of deck.querySelectorAll("[data-action]")) {
+      button.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        button.setPointerCapture(event.pointerId);
+        pointers.set(event.pointerId, button);
+        touchHeld |= bit(button);
+        touchTaps |= bit(button);
+        button.classList.add("down");
+        unlockAudio(event);
+      }, options);
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+        button.addEventListener(type, end, options);
+      button.addEventListener("pointerup", unlockAudio, options);
+      button.addEventListener("click", (event) => {
+        // Keyboard and accessibility activation have no pointer sequence.
+        if (event.detail === 0) touchTaps |= bit(button);
+      }, options);
+    }
+    // Escape may close the game before touchend. Suppress the synthetic
+    // click on whatever button the exit menu puts under that finger.
+    deck.addEventListener("touchstart", (event) => {
+      if (event.target.closest("[data-action]")) event.preventDefault();
+    }, { ...options, passive: false });
+    deck.addEventListener("contextmenu", (e) => e.preventDefault(), options);
+    window.matchMedia("(orientation: portrait)").addEventListener("change", clearTouch, options);
+    window.addEventListener("pagehide", releaseKeys, options);
+    document.addEventListener("visibilitychange", releaseKeys, options);
+  }
   function listen() {
     events = new AbortController();
     const options = { signal: events.signal };
+    listenTouch(options);
     canvas.addEventListener("click", unlockAudio, options);
     window.addEventListener(
       "keydown",
@@ -624,7 +696,7 @@ export function createHost(canvas, onTrace, freshCanvas) {
           depth: true,
           antialias: false,
         });
-        if (!gl) throw Error("WebGL 2 unavailable");
+        if (!gl) throw Error("WebGL 2 unavailable. Open this game in a browser with WebGL 2 and hardware acceleration enabled.");
         lost = false;
         program = gl.createProgram();
         if (!program) throw Error("Program allocation failed");
@@ -963,6 +1035,8 @@ export function createHost(canvas, onTrace, freshCanvas) {
       }
       if (n >= 16) {
         readPad(keys);
+        keys[13] |= (touchHeld | touchTaps) << 16;
+        touchTaps = 0;
         keys[14] = keys[15] = 0;
         for (let i = 0; i < letters.length; i++) {
           if (held.has(letters[i])) keys[14] |= 1 << i;
