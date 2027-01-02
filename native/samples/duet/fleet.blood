@@ -1,0 +1,110 @@
+namespace roina
+
+// All points in this file are X, Z, height. Each facet has its own
+// upward normal so the armour catches light as the craft turns.
+priv fn facet(mut m:Vec<f32>,a:[f64;3],b:[f64;3],c:[f64;3],ink:u32,slot:f32) {
+    let u = (b[2]-a[2])*(c[1]-a[1])-(b[1]-a[1])*(c[2]-a[2])
+    let v = (b[1]-a[1])*(c[0]-a[0])-(b[0]-a[0])*(c[1]-a[1])
+    let w = (b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0])
+    let sign = if v < 0.0 { -1.0f64 } else { 1.0 }
+    let scale = sign/std.f64.sqrt(u*u+v*v+w*w)
+    for p in [a,b,c] {
+        m.push(p[0].to_f32())
+        m.push(p[2].to_f32())
+        m.push(p[1].to_f32())
+        m.push((u*scale).to_f32())
+        m.push((v*scale).to_f32())
+        m.push((w*scale).to_f32())
+        for shift in [16u32,8u32,0u32] {
+            let value = ((ink>>shift)&255).to_f32()/255.0f32
+            m.push(value*value)
+        }
+        m.push(slot)
+    }
+}
+
+priv fn ship(tint:u32) -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(5200)
+    let hull = 0xd5ecffu32
+    let navy = 0x25335eu32
+    for side in [-1.0f64,1.0f64] {
+        let nose:[f64;3] = [0.0,-56.0,6.0]
+        let shoulder:[f64;3] = [side*18.0,7.0,9.0]
+        let rear:[f64;3] = [side*12.0,32.0,8.0]
+        let spine:[f64;3] = [0.0,14.0,17.0]
+        let tip:[f64;3] = [side*51.0,39.0,2.0]
+        let wing:[f64;3] = [side*33.0,12.0,8.0]
+        let joint:[f64;3] = [side*14.0,-16.0,5.0]
+        facet(mut m,joint,tip,wing,tint,2.0)
+        facet(mut m,joint,wing,shoulder,hull,0.0)
+        facet(mut m,wing,shoulder,tip,hull,0.0)
+        facet(mut m,shoulder,rear,tip,navy,1.0)
+        facet(mut m,nose,joint,shoulder,tint,2.0)
+        facet(mut m,nose,shoulder,spine,hull,0.0)
+        facet(mut m,spine,shoulder,rear,tint,2.0)
+        facet(mut m,spine,rear,[0.0,35.0,10.0],navy,1.0)
+        facet(mut m,[0.0,-32.0,15.0],[side*10.0,3.0,17.0],[0.0,13.0,22.0],0x143469,1.0)
+        facet(mut m,[0.0,-32.0,15.0],[side*10.0,3.0,17.0],[0.0,-6.0,22.0],tint,1.0)
+        stroke(mut m,side*27.0,14.0,side*44.0,32.0,10.0,4.0,tint)
+        stroke(mut m,side*18.0,17.0,side*18.0,35.0,11.0,14.0,navy)
+        stroke(mut m,side*18.0,18.0,side*18.0,30.0,12.0,8.0,hull)
+        stroke(mut m,side*18.0,34.0,side*18.0,39.0,13.0,14.0,tint)
+        stroke(mut m,side*18.0,35.0,side*18.0,38.0,14.0,8.0,IVORY)
+    }
+    arc(mut m,0.0,20.0,18.0,5.0,5.0,0.0,CYCLE,4,IVORY)
+    move m
+}
+
+priv fn plume(tint:u32) -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(160)
+    for x in [-18.0f64,18.0f64] {
+        paint(mut m,x-6.0,0.0,0.0,tint)
+        paint(mut m,x+6.0,0.0,0.0,tint)
+        paint(mut m,x,48.0,0.0,0x231e50)
+        paint(mut m,x-3.0,0.0,0.5,IVORY)
+        paint(mut m,x+3.0,0.0,0.5,IVORY)
+        paint(mut m,x,21.0,0.5,tint)
+    }
+    move m
+}
+
+priv fn gate(tint:u32) -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(18000)
+    let dark = if tint == ICE { 0x125e82u32 } else { 0x9b443du32 }
+    halo(mut m,0.0,0.0,0.0,86.0,dark,0x141636,48)
+    arc(mut m,0.0,0.0,1.0,58.0,3.0,0.0,CYCLE,64,tint)
+    arc(mut m,0.0,0.0,1.0,47.0,2.0,0.0,CYCLE,64,dark)
+    for i in 0i32..4 {
+        let a = CYCLE*i.to_f64()/4.0
+        arc(mut m,0.0,0.0,1.0,72.0,7.0,a-0.44,a+0.44,12,tint)
+        arc(mut m,0.0,0.0,1.0,72.0,7.0,a+0.53,a+0.6,2,IVORY)
+    }
+    move m
+}
+
+priv fn core(tint:u32) -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(540)
+    let sides = if tint == ICE { 4i32 } else { 6 }
+    arc(mut m,0.0,0.0,0.0,30.0,30.0,0.0,CYCLE,sides,tint)
+    arc(mut m,0.0,0.0,1.0,17.0,17.0,0.0,CYCLE,sides,IVORY)
+    move m
+}
+
+priv fn path_dot(tint:u32) -> Vec<f32> {
+    let m = Vec.with_capacity<f32>(150)
+    arc(mut m,0.0,0.0,0.0,4.5,4.5,0.0,CYCLE,4,tint)
+    move m
+}
+
+pub fn profiled_setup(mut work:Work) -> bool needs { Host } {
+    if Host.mesh(0,stars()) != 1 || Host.mesh(1,chart()) != 1 || Host.mesh(2,giant()) != 1 { return false }
+    if Host.mesh(14,moon()) != 1 { return false }
+    for i in 0i32..2 {
+        let c = if i==0 { ICE } else { FIRE }
+        let base = i*5+3
+        if Host.mesh(base,ship(c)) != 1 || Host.mesh(base+1,plume(c)) != 1 ||
+            Host.mesh(base+2,gate(c)) != 1 || Host.mesh(base+3,core(c)) != 1 ||
+            Host.mesh(base+4,path_dot(c)) != 1 { return false }
+    }
+    true
+}

@@ -9,3 +9,4 @@ checks/
 /dist-native/
 /dist-web/
 tools/__pycache__/
+/dist-server/

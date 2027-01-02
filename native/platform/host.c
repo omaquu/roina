@@ -1,5 +1,8 @@
 // One SDL2 window and one GL core context (3.3 baseline), owned by Blood's main thread.
 // No borrowed slice survives a call. No GL import library or generated loader.
+#ifdef ROINA_NETWORK
+#include "netplay.h"
+#endif
 #define SDL_MAIN_HANDLED
 #include "SDL.h"
 #include "SDL_opengl.h"
@@ -330,6 +333,9 @@ static int pipeline(const uint8_t *vs, size_t nv, const uint8_t *fs, size_t nf) 
 void roina_live_cancel(void);
 
 void roina_close(void) {
+#ifdef ROINA_NETWORK
+    roina_net_close();
+#endif
     roina_live_cancel();
     if (host.plane) pDeleteTextures(1, &host.plane);
     if (host.audio) SDL_CloseAudioDevice(host.audio);

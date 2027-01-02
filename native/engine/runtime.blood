@@ -130,6 +130,7 @@ priv fn draw_frame(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host
         recorded_input(app.profile.frame,mut keys)
         elapsed = 1.0/60.0
     }
+    // NETPLAY_READ
     let reset = keys[8] != 0 && (app.previous & 2) == 0
     if reset { Host.live_cancel() }
     let clear = reset ||
@@ -141,6 +142,7 @@ priv fn draw_frame(mut app: Runtime, dt: f64, snapshot: i32) -> i32 needs { Host
     sample.tick_time = clock_if(enabled)-tick_start
     sample.ticks = app.ticks
     sample.steps = if reset { 0u64 } else { app.ticks-previous }
+    // NETPLAY_WRITE
     sound_submit(mut app.scene,pcm,clear)
     let work = Work { enabled: enabled }
     let draw_start = clock_if(enabled)

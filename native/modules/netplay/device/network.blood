@@ -1,0 +1,36 @@
+namespace roina
+
+// This adapter is staged only for games that select netplay. Borrowed
+// slices live for one call. The device never writes the scene.
+extern service NetDevice {
+    fn poll(mut packet:[i32]) -> i32 = "roina_net_poll"
+    fn send(packet:[i32]) -> i32 = "roina_net_send"
+}
+
+pub fn network_read(mut app:Runtime,mut keys:[i32;10]) needs { NetDevice } {
+    let packet:[i32;8] = [0;8]
+    let role = NetDevice.poll(mut packet)
+    netplay.connect(mut app.scene.link,role)
+    if app.scene.link.role == 0 { return }
+    // A client cannot pause or restart a shared simulation.
+    app.paused = 0
+    keys[7] = 0
+    keys[8] = 0
+    app.scene.link.pending |= netplay.actions(keys)
+    let _accepted = netplay.receive(mut app.scene.link,packet)
+}
+
+pub fn network_write(mut link:netplay.Link) needs { NetDevice } {
+    if link.role == 0 { return }
+    link.sent = netplay.next(link.sent)
+    let words = if link.role == 1 { link.data } else { netplay.input_packet(link.sent,link.pending) }
+    link.pending = 0
+    let _delivered = NetDevice.send(words)
+}
+
+@export("roina_net_inspect")
+pub fn network_readback(app:Runtime,index:i32) -> i32 {
+    if index == 8 { return app.scene.link.role }
+    if index < 0 || index >= 8 { return -1 }
+    app.scene.link.data[index.to_u64()]
+}
