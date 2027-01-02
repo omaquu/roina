@@ -14,7 +14,7 @@ Use the [Facets hierarchy](docs/MESH-HIERARCHY.md) with a bounded GPU index cach
 
 ## Verified
 
-Squad and its SDK clone each passed 18 Blood tests. The Linux room test checked rewind, stale generations, replacement and 64 active connections including the packaged client. Two offline-file Chromium clients joined, tagged and disconnected. Duet passed the dedicated and direct browser checks.
+Squad and its SDK clone each passed 18 Blood tests. The Linux room test checked rewind, stale generations, replacement and 64 active connections including the packaged client. Two offline-file Chromium clients joined, tagged and disconnected. A new browser connection resets session state even if the same seat is reassigned between polls. Duet passed the dedicated and direct browser checks.
 
 Duet and a cloned project passed Blood check, lint and 24 tests each. The native TCP loopback suite verified partial reads and writes. The [live room test](tools/qa-blood-room.py) paired TCP and WebSocket clients, verified shared scoring and stale input, ran the packaged Linux player and checked seat replacement. The [browser checks](tools/qa-blood-netplay.mjs) drive a desktop and a mobile layout. The [room registry](docs/RENDEZVOUS.md) passed 64 simultaneous pairings and one-use and timeout cases.
 

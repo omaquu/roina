@@ -83,7 +83,7 @@ const netDevice = (() => {
     el("connect").textContent = "Join Squad server";
     el("url").value = "ws://127.0.0.1:8797";
   }
-  let active;
+  let active, lastPolled;
   function reset(message = "") {
     const s = active;
     active = null;
@@ -422,6 +422,11 @@ const netDevice = (() => {
       roina_net_poll(ptr, n) {
         const dst = words(ptr, n, rxWords);
         if (!dst) return 0;
+        // Preserve the fresh snapshot but let Blood reset the old session
+        // when a replacement connection reused its seat between frames.
+        const switched = lastPolled && lastPolled !== active;
+        lastPolled = active;
+        if (switched) return 0;
         if (active?.pending) {
           dst.set(new Int32Array(active.pending));
           active.pending = null;
