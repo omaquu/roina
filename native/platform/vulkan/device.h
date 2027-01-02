@@ -179,8 +179,22 @@ static int v_pipeline(void) {
     VkAttachmentReference depth={1,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sub = { .pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS,
         .colorAttachmentCount=1, .pColorAttachments=&color, .pDepthStencilAttachment=&depth };
+    // Chain the acquire semaphore wait to the automatic first layout
+    // transition. The implicit external dependency starts at TOP_OF_PIPE,
+    // before our COLOR_ATTACHMENT_OUTPUT wait, and can race presentation.
+    VkSubpassDependency acquire = {
+        .srcSubpass=VK_SUBPASS_EXTERNAL, .dstSubpass=0,
+        .srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        .dstStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                      VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                      VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+        .dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                       VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                       VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+    };
     VkRenderPassCreateInfo render = { .sType=VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-        .attachmentCount=2, .pAttachments=attachments, .subpassCount=1, .pSubpasses=&sub };
+        .attachmentCount=2, .pAttachments=attachments, .subpassCount=1, .pSubpasses=&sub,
+        .dependencyCount=1, .pDependencies=&acquire };
     VCHECK(vkCreateRenderPass(vk.device,&render,NULL,&vk.pass));
 
     VkDescriptorSetLayoutBinding bindings[] = {
