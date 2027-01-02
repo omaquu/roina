@@ -1,0 +1,17 @@
+namespace roina
+
+extern service CityStore {
+    fn read(path:[u8],mut bytes:[u8]) -> i32 = "roina_city_read"
+    fn write(path:[u8],bytes:[u8]) -> i32 = "roina_city_write"
+}
+
+pub fn city_load(mut m:city.Marks,seed:u64) -> i32 needs { CityStore } {
+    let bytes = Vec.filled<u8>(city.BYTES,0)
+    let status = CityStore.read(city_file(),mut bytes)
+    if status==1 && !city.decode(mut m,seed,bytes) { return -1 }
+    status
+}
+
+pub fn city_save(m:city.Marks,seed:u64) -> bool needs { CityStore } {
+    CityStore.write(city_file(),city.encode(m,seed))==1
+}

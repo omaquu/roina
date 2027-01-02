@@ -6,6 +6,8 @@ Create an editable Blood client in a source checkout. Each game selects its own 
 
 ## Choose a starting point
 
+**[City · Night Courier](CITY.md)** · Run `./roina new delivery --template city --seed 41` for two-axis street generation and local junction saves. Use `city` for generation and the optional `citysave` device to persist edits.
+
 **[Valley · Ember Run](VALLEY.md)** · Run `./roina new regatta --template valley --seed 731` to create a playable river journey. Sample a cross section independently with `python3 tools/modules.py call landscape '{"sector":1,"m":4}'`.
 
 **[Yieldway · Night Exchange](AVOIDANCE.md)** · Try `./roina new mysquare --template yieldway` to combine local avoidance with A* waypoints. Test head-on traffic, crossings and floor separation with the `avoidance` call.

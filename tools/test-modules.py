@@ -54,7 +54,7 @@ class HeadlessModules(unittest.TestCase):
         # Simulation and spatial queries have their own source isolation checks.
         for name, kernel in (("bloodlathe", "rig"), ("dispatch", "dispatch_plan"),
                              ("navmesh", "navmesh"), ("walkmesh", "walkmesh"), ("simlod", "simlod"),
-                             ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"),
+                             ("routes", "routes"), ("hiz", "pyramid"), ("landscape", "corridor"), ("city", "district"),
                              ("lighting", "radiance"), ("spatial", "grid"), ("population", "field"),
                              ("rendezvous", "rooms"), ("netplay", "link"), ("squad", "session64"), ("queries", "cast"), ("symplect", "rigid"), ("strands", "strands"),
                              ("svt", "layout"), ("world", "world_grid"), ("partition", "cells"),
@@ -70,7 +70,7 @@ class HeadlessModules(unittest.TestCase):
                     files.add("navgraph.blood")
                     self.assertEqual((dest / "navgraph.blood").read_bytes(),
                                      (blood.SRC / "modules/navmesh/navgraph.blood").read_bytes())
-                if name == "partition":
+                if name in ("city", "partition"):
                     files.add("world_grid.blood")
                 if name == "population":
                     files.update({"grid.blood", "world_grid.blood"})
@@ -98,6 +98,16 @@ class HeadlessModules(unittest.TestCase):
             self.assertTrue((blood.ROOT / spec["source"]).is_file())
             defaults = [entry["default"] for entry in spec["inputs"].values()]
             self.assertEqual(defaults, modules.arguments(name, {}))
+
+    def test_city_shared_roads(self):
+        north = self.invoke("city", x=-7, z=-1, corner=2)
+        south = self.invoke("city", x=-7)
+        self.assertEqual(int(north["roads"]) & 2, (int(south["roads"]) & 1) << 1)
+        self.assertEqual(int(south["roads"]) & 12, 12)
+        self.assertLess(north["radius_m"], 4)
+        for args in ({"corner": 4}, {"x": -1000000001}, {"z": 1.5}, {"seed": -1}):
+            with self.assertRaises(ValueError):
+                modules.arguments("city", args)
 
     def test_landscape_seams_and_districts(self):
         town = self.invoke("landscape", sector=0, m=32)

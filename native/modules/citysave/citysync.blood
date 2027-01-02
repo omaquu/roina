@@ -1,0 +1,26 @@
+namespace roina
+
+@repr(C)
+pub struct CitySave {
+    lights:city.Marks = city.empty()
+    dirty:bool = false
+    status:i32 = 0
+}
+
+pub fn toggle_beacon(mut s:CitySave,k:world.Key) -> bool {
+    if !city.toggle(mut s.lights,k) { return false }
+    s.dirty = true
+    true
+}
+
+// One load per launch, one commit per changed frame. A denied or
+// invalid read locks out writes until reset to protect the old file.
+pub fn city_sync(mut s:CitySave) needs { CityStore } {
+    if s.status==0 {
+        s.status = if city_load(mut s.lights,WORLD_SEED)<0 { -1 } else { 1 }
+    }
+    if s.dirty {
+        if s.status>0 && !city_save(s.lights,WORLD_SEED) { s.status = -1 }
+        s.dirty = false
+    }
+}

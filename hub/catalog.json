@@ -28,6 +28,22 @@
     ]
   },
   {
+    "id": "city",
+    "category": "world",
+    "title": "City · Night Courier",
+    "fi": "Sytytä viisi majakkaa yökaupungissa. Tiet jatkuvat uusiin kortteleihin, ja peli muistaa merkitsemäsi risteykset.",
+    "en": "Light five beacons in a procedural night city. Explore new streets and revisit the junctions saved on this device.",
+    "controlsFi": "Aja nuolilla tai WASD:llä. Pysähdy risteykseen ja pidä vasenta ja oikeaa yhtä aikaa pohjassa. C vaihtaa kameraa.",
+    "controlsEn": "Drive with arrows or WASD. Stop at a junction and hold left and right together to toggle a beacon. C changes camera.",
+    "modules": [
+      "world",
+      "city",
+      "citysave",
+      "jobs",
+      "hud"
+    ]
+  },
+  {
     "id": "sand",
     "category": "physics",
     "title": "Sand Hopper",

@@ -1,0 +1,195 @@
+namespace roina
+
+// Material 0 matte, 1 windows, 2 van, 3 asphalt, 4 HUD, 5 neon, 6 beacon.
+// Blocks are centred on the junction. Omit their hidden bottom faces.
+priv fn face(mut v:Vec<f32>,a:[f64;3],b:[f64;3],c:[f64;3],d:[f64;3],rgb:u32,kind:i32) {
+    let u = [b[0]-a[0],b[1]-a[1],b[2]-a[2]]
+    let w = [d[0]-a[0],d[1]-a[1],d[2]-a[2]]
+    let n = [(u[1]*w[2]-u[2]*w[1]).to_f32(),(u[2]*w[0]-u[0]*w[2]).to_f32(),(u[0]*w[1]-u[1]*w[0]).to_f32()]
+    let r = (rgb>>16).to_f32()/255.0
+    let g = ((rgb>>8)&255).to_f32()/255.0
+    let blue = (rgb&255).to_f32()/255.0
+    for p in [a,b,c,c,d,a] {
+        for x in p { v.push(x.to_f32()) }
+        for y in n { v.push(y) }
+        v.push(r)
+        v.push(g)
+        v.push(blue)
+        v.push(kind.to_f32())
+    }
+}
+
+priv fn plane(mut v:Vec<f32>,x:f64,y:f64,z:f64,rx:f64,rz:f64,c:u32,kind:i32) {
+    face(mut v,[x-rx,y,z-rz],[x-rx,y,z+rz],[x+rx,y,z+rz],[x+rx,y,z-rz],c,kind)
+}
+
+priv fn box(mut v:Vec<f32>,x:f64,y:f64,z:f64,rx:f64,h:f64,rz:f64,c:u32,kind:i32) {
+    let a = [x-rx,y,z-rz]
+    let b = [x+rx,y,z-rz]
+    let d = [x-rx,y,z+rz]
+    let e = [x+rx,y,z+rz]
+    let t = y+h
+    let A = [x-rx,t,z-rz]
+    let B = [x+rx,t,z-rz]
+    let D = [x-rx,t,z+rz]
+    let E = [x+rx,t,z+rz]
+    face(mut v,a,A,B,b,c,kind)
+    face(mut v,b,B,E,e,c,kind)
+    face(mut v,e,E,D,d,c,kind)
+    face(mut v,d,D,A,a,c,kind)
+    face(mut v,A,D,E,B,c,kind)
+}
+
+priv fn tree(mut v:Vec<f32>,x:f64,z:f64,h:f64,c:u32) {
+    plane(mut v,x+0.22,0.22,z+0.24,0.97,1.05,0x143644,0)
+    box(mut v,x,0.18,z,0.17,h*0.52,0.17,0x493146,0)
+    for i in 0i32..6 {
+        let a = i.to_f64()*1.04719755
+        let b = a+1.04719755
+        let p = [h*0.31*std.f64.cos(a),h*0.31*std.f64.sin(a)]
+        let q = [h*0.31*std.f64.cos(b),h*0.31*std.f64.sin(b)]
+        let l = [x+p[0],0.65*h,z+p[1]]
+        let r = [x+q[0],0.65*h,z+q[1]]
+        let base = [x,0.23*h,z]
+        let top = [x,h,z]
+        face(mut v,l,r,top,top,c,0)
+        face(mut v,r,l,base,base,c,0)
+    }
+}
+
+priv fn parcel(mut v:Vec<f32>,k:world.Key,i:u64) {
+    let p = city.lot(WORLD_SEED,k,i) ?? city.Lot {kind:0,floors:0,tint:0,radius:3.0}
+    let sx = if i%2==0 { -1.0 } else { 1.0 }
+    let sz = if i<2 { -1.0 } else { 1.0 }
+    let x = sx*10.4
+    let z = sz*10.4
+    let sign:[u32;5] = [0xff815b,0x55efea,0xffcb69,0xff6a99,0xb194ff]
+    let ink = sign[p.tint]
+    let tile = if p.kind==0 { 0x265969u32 } else { 0x526088u32 }
+    box(mut v,x,0.0,z,5.55,0.18,5.55,tile,0)
+    if p.kind==0 {
+        // A pocket park with a stepped reflecting pool and a row of trees.
+        box(mut v,x,0.18,z,2.4,0.22,2.4,0x839bb7,0)
+        plane(mut v,x,0.41,z,2.14,2.14,0x32a5cb,0)
+        box(mut v,x,0.41,z,0.42,1.45,0.42,ink,5)
+        box(mut v,x,1.86,z,0.96,0.12,0.96,0xa0e6ea,0)
+        box(mut v,x,1.98,z,0.24,0.75,0.24,ink,5)
+        for side in [-1.0f64,1.0] {
+            for j in -2i32..3 {
+                plane(mut v,x+j.to_f64()*0.84,0.19,z+3.46*side,0.36,0.62,0x528098,0)
+                plane(mut v,x+3.46*side,0.19,z+j.to_f64()*0.84,0.62,0.36,0x528098,0)
+            }
+            tree(mut v,x+3.45*side,z-3.54,4.2,0x299e9e)
+            tree(mut v,x+3.45*side,z+3.54,5.2,0x4ab497)
+        }
+    } else {
+        let facade:[u32;5] = [0x645675,0x384971,0x945765,0x624f8c,0x3f6282]
+        let h = p.floors.to_f64()*2.2
+        let r = p.radius
+        plane(mut v,x+0.35,0.20,z+0.37,r+0.7,r+0.7,0x222849,0)
+        box(mut v,x,0.21,z,r,h,r,facade[p.tint],1)
+        box(mut v,x,h+0.21,z,r+0.14,0.25,r+0.14,0x9396bd,0)
+        plane(mut v,x,h+0.47,z,r-0.18,r-0.18,0x4b5477,0)
+        if p.kind==2 {
+            // Alternating street awnings, with a bright edge above the door.
+            for j in -2i32..3 {
+                box(mut v,x+j.to_f64()*1.16,1.84,z-(r+0.62)*sz,0.58,0.20,0.67,
+                    if j%2==0 { ink } else { 0xffe6bc },5)
+            }
+            box(mut v,x,2.68,z,1.08,0.75,1.08,ink,5)
+            box(mut v,x+1.94,2.68,z+1.51,0.44,0.28,0.72,0x9494b3,0)
+            for lane in -1i32..1 {
+                plane(mut v,x-1.96,2.70,z+1.57*lane.to_f64()+0.68,0.61,0.72,0x243b62,0)
+            }
+        } else {
+            box(mut v,x+0.8,h+0.47,z,1.19,0.84,1.44,0x7584a6,0)
+            box(mut v,x-1.6,h+0.47,z-0.81,0.55,0.48,0.61,0xafafc3,0)
+            box(mut v,x-sx*(r+0.06),0.45,z+0.85,0.115,1.7,0.72,ink,5)
+            if p.kind==3 {
+                box(mut v,x,h-0.32,z,r+0.035,0.18,r+0.035,ink,5)
+                for side in [-1.0f64,1.0] {
+                    box(mut v,x+(r-0.25)*side,h+0.47,z,0.10,0.065,r-0.23,ink,5)
+                    box(mut v,x,h+0.47,z+(r-0.25)*side,r-0.36,0.065,0.10,ink,5)
+                }
+                box(mut v,x+0.8,h+1.31,z,0.09,2.4,0.09,0x8980a7,0)
+                box(mut v,x+0.8,h+3.71,z,0.18,0.25,0.18,0xff4664,5)
+            }
+        }
+        tree(mut v,5.92*sx,14.01*sz,3.8,0x27917f)
+    }
+    // Lamp positions coincide with the shader's radial pools of light.
+    let a = 5.19*sx
+    let b = 5.19*sz
+    box(mut v,a,0.18,b,0.08,2.95,0.08,0x6a7292,0)
+    box(mut v,a,3.13,b,0.21,0.50,0.21,0xffd692,5)
+    box(mut v,a,3.63,b,0.25,0.12,0.25,0x354474,0)
+}
+
+pub fn build_block(k:world.Key) -> Vec<f32> {
+    let v = Vec.with_capacity<f32>(34000)
+    let mask = city.roads(WORLD_SEED,k)
+    plane(mut v,0.0,0.0,0.0,16.0,16.0,0x474e73,0)
+    let asphalt = 0x202c49u32
+    plane(mut v,0.0,0.025,0.0,4.5,4.5,asphalt,3)
+    for t in [-1.0f64,1.0] {
+        if (mask & (if t<0.0 { city.NORTH } else { city.SOUTH }))!=0 {
+            plane(mut v,0.0,0.025,t*10.25,4.5,5.75,asphalt,3)
+        } else {
+            box(mut v,0.0,0.0,t*10.4,4.71,0.18,5.45,0x335365,0)
+            for x in -1i32..2 { tree(mut v,2.9*x.to_f64(),t*8.8,4.8,0x27867e) }
+        }
+        if (mask & (if t<0.0 { city.WEST } else { city.EAST }))!=0 {
+            plane(mut v,t*10.25,0.025,0.0,5.75,4.5,asphalt,3)
+        }
+    }
+    for i in 0u64..4 { parcel(mut v,k,i) }
+    move v
+}
+
+pub fn courier_van() -> Vec<f32> {
+    let v:Vec<f32> = []
+    plane(mut v,0.0,0.055,0.0,1.39,2.32,0x0b1630,2)
+    box(mut v,0.0,0.38,0.0,1.15,0.83,2.12,0xff8c28,2)
+    box(mut v,0.0,1.21,-0.23,1.06,0.75,1.52,0x194263,2)
+    box(mut v,0.0,1.96,-0.09,1.09,0.15,1.51,0xffb538,2)
+    box(mut v,0.0,2.11,-0.30,0.67,0.09,0.69,0xfff8ca,2)
+    box(mut v,0.0,1.21,1.11,1.12,0.84,0.85,0xff9827,2)
+    for t in [-1.0f64,1.0] {
+        box(mut v,t*0.77,0.83,-2.14,0.28,0.26,0.06,0xeaffff,2)
+        box(mut v,t*0.79,0.79,2.14,0.26,0.27,0.06,0xff2444,2)
+        for z in [-1.43f64,1.43] {
+            box(mut v,t*1.10,0.08,z,0.19,0.75,0.41,0x18223d,2)
+        }
+    }
+    move v
+}
+
+pub fn beacon() -> Vec<f32> {
+    let v:Vec<f32> = []
+    for i in 0i32..32 {
+        let a = i.to_f64()*0.19634954
+        let b = a+0.16
+        let x = std.f64.cos(a)
+        let z = std.f64.sin(a)
+        let u = std.f64.cos(b)
+        let w = std.f64.sin(b)
+        face(mut v,[x*3.4,0.08,z*3.4],[u*3.4,0.08,w*3.4],[u*3.8,0.08,w*3.8],[x*3.8,0.08,z*3.8],0x41ffd3,6)
+    }
+    box(mut v,-3.96,0.08,-3.96,0.14,3.3,0.14,0x46dfeb,6)
+    box(mut v,-3.96,3.38,-3.96,0.44,0.9,0.44,0x82ffcb,6)
+    move v
+}
+
+test "all generated vertices fit the block culling sphere and complete triangles" {
+    for x in -5i64..6 {
+        let v = build_block(world.Key{x,z: -x})
+        assert v.len()>0 && v.len()%30==0
+        for i in 0u64..v.len()/10 {
+            let at = i*10
+            let a = v[at]
+            let b = v[at+1]
+            let c = v[at+2]
+            assert a*a+b*b+c*c<=31.0*31.0
+        }
+    }
+}

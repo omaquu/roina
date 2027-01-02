@@ -197,7 +197,7 @@ jobs:
           python3 tools/qa-terrain.py
           BLOOD_THREADS=1 python3 tools/blood.py test sand
           BLOOD_THREADS=1 python3 tools/blood.py test probe
-          for game in sund duet squad probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz; do
+          for game in sund duet squad probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley city frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz; do
             python3 tools/blood.py test "$game"
             python3 tools/blood.py build "$game" both
             dist-native/"$game"/Roina --self-test
@@ -219,6 +219,8 @@ jobs:
           xvfb-run -a python3 tools/qa-profile.py
           # Redirect only the game's stdout. Keep Xvfb and SDL diagnostics in the job log.
           xvfb-run -a sh -c 'dist-native/relay/Roina --benchmark > checks/relay.jsonl'
+          xvfb-run -a sh -c 'dist-native/city/Roina --benchmark > checks/city.jsonl'
+          xvfb-run -a python3 tools/qa-blood-city.py
           xvfb-run -a sh -c 'dist-native/valley/Roina --benchmark > checks/valley.jsonl'
           xvfb-run -a sh -c 'dist-native/prism/Roina --benchmark > checks/prism.jsonl'
           xvfb-run -a sh -c 'dist-native/arcana/Roina --benchmark > checks/arcana.jsonl'
@@ -247,7 +249,7 @@ jobs:
           xvfb-run -a python3 tools/qa-blood-gpu-hiz.py
           xvfb-run -a sh -c 'MESA_GL_VERSION_OVERRIDE=3.3 ROINA_GPU=1 dist-native/prism/Roina --benchmark > checks/fallback.jsonl'
           grep -q '"type":"asset"' checks/fallback.jsonl
-          tar -C dist-native -czf roina-linux-x64.tar.gz sund duet squad probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz
+          tar -C dist-native -czf roina-linux-x64.tar.gz sund duet squad probe sand echo atlas atlas-ridge relay prism quarry quarry-tree arcana spectrum kinetic silk shoal probe-adaptive crowd lantern valley city frontier frontier-adaptive frontier-partition patrol patrol-control crossing crossing-full terrace yieldway quarry-hiz quarry-hiz-control quarry-many quarry-many-control atlas-ridge-hiz
       - name: Exercise the built files in offline Chromium
         run: |
           npm ci
@@ -263,6 +265,7 @@ jobs:
           node tools/qa-blood-dynamics.mjs
           node tools/qa-blood-dispatch.mjs
           python3 tools/qa-blood-dispatch.py --compare
+          node tools/qa-blood-city.mjs
           node tools/qa-blood-valley.mjs
           node tools/qa-blood-frontier.mjs
           python3 tools/qa-blood-frontier.py --compare
@@ -303,6 +306,8 @@ jobs:
             checks/terrace.png
             checks/partition.png
             checks/yieldway.png
+            checks/city-mobile.png
+            checks/city.jsonl
             checks/valley-web.png
             checks/valley.jsonl
             checks/patrol.png

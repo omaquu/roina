@@ -474,6 +474,20 @@ MODULES = {
         "outputs": {"page_id": "Flat feedback ID", "x": "Tile column", "y": "Tile row",
                     "pages": "Total page count", "last_mip": "Root level", "bytes": "Padded RGBA8 bytes"},
     },
+    "city": {
+        "source": "native/modules/city/district.blood",
+        "description": "Generate a seeded 32 m city junction and one corner lot without loading neighbours.",
+        "inputs": {
+            "seed": number(1079, 0, 2**53-1, "Exact integer world seed", "integer"),
+            "x": number(0, -10**9, 10**9, "Signed block east", "integer"),
+            "z": number(0, -10**9, 10**9, "Signed block south", "integer"),
+            "corner": number(0, 0, 3, "0 NW, 1 NE, 2 SW, 3 SE", "integer"),
+        },
+        "outputs": {"roads": "Exit bits 1 north, 2 south, 4 west, 8 east",
+                    "district": "Primary kind in the surrounding 3 by 3 district",
+                    "kind": "0 grove, 1 apartment, 2 market, 3 tower", "floors": "Floor count",
+                    "tint": "Palette index 0 through 4", "radius_m": "Building half extent in metres"},
+    },
     "landscape": {
         "source": "native/modules/landscape/corridor.blood",
         "description": "Sample a seeded river cross section, its neighbouring road and the enclosing district.",
@@ -601,7 +615,7 @@ def stage(folder, name):
         shutil.copyfile(blood.SRC / "modules/navmesh/navgraph.blood", folder / "navgraph.blood")
     if name == "avoidance":
         shutil.copyfile(blood.SRC / "modules/spatial/grid.blood", folder / "grid.blood")
-    if name == "partition":
+    if name in ("city", "partition"):
         shutil.copyfile(blood.SRC / "modules/world/world_grid.blood", folder / "world_grid.blood")
     if name == "population":
         for src in ("world/world_grid.blood", "spatial/grid.blood"):

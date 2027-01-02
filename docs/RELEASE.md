@@ -27,7 +27,7 @@ GitHub Actions retains the export artifacts for 14 days. Sign in to GitHub to do
 
 CI checks Windows x64 startup in self-test mode, Linux x64 software graphics, offline HTML and the individual regression recordings. Software graphics can establish output parity. It cannot establish physical GPU throughput, power use, input or audio latency. Check a real controller, headphones, resize, context recovery, a clean install and both rendering paths on target hardware before shipping a game.
 
-[GPU occlusion](MULTI-HIZ.md) needs caller-supplied opaque rectangles. Indexed geometry can fall back to a coarse cut. General scene depth, streamed vertices, unrestricted LOD trees, persistent world saves and stable cross-version APIs remain open. No Steam deployment or redistributable installer is included. Review asset rights and [notices](../native/notices/) per package.
+[GPU occlusion](MULTI-HIZ.md) needs caller-supplied opaque rectangles. Indexed geometry can fall back to a coarse cut. General scene depth, streamed vertices, unrestricted LOD trees, general world saves beyond City junctions and stable cross-version APIs remain open. No Steam deployment or redistributable installer is included. Review asset rights and [notices](../native/notices/) per package.
 
 ## Migration and rollback
 

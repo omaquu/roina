@@ -1,6 +1,6 @@
 # Roina · Blood engine handoff
 
-**2027-01-02 · R-025 · [Streamed model indices](docs/MESH-HIERARCHY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
+**2027-01-02 · R-052 · [Procedural city and local saves](docs/CITY.md)** · Start with [AGENTS.md](AGENTS.md), the [game tutorial](docs/AGENT-GAME.md) and [release procedure](docs/RELEASE.md). Continue new engineering work from develop. Main publishes the gallery.
 
 ## Next task: R-051 — add directional shadows and material layers
 
@@ -10,6 +10,8 @@
 - Compare recorded frames and verify that Lantern and the existing PBR games still work without the extra pass.
 
 ## Verified
+
+Night Courier passed 26 Blood tests including MemFs. The Linux disk test persisted a beacon and reloaded the packaged player. Chromium matched all 96 native replay rows, traversed 24 strips and checked touch editing, reload and malformed storage.
 
 Facets passed the Blood, Linux and offline Chromium checks. For the one-root and eight-root models, the GL and WebGL readbacks each matched 301,080 and 288,024 indices over 96 frames. The eight-root example reserved 8,736 of 21,336 index bytes.
 
@@ -29,6 +31,8 @@ The alpha uses Blood 0.0.28. All 31 standalone exports built from source and ren
 
 ## Limitations
 
+City persists up to 64 beacons per project and seed. It has no cloud sync or generic NPC save format. A storage failure leaves current edits in memory.
+
 Facets still traverses three levels on the CPU and keeps all vertices resident. HTML retains an embedded source payload in addition to the GPU cache.
 
 Squad covers one private Linux host. The 64-seat test uses mostly synthetic inputs. Real internet jitter, mobile devices and 64 simultaneous renderers still need measurement.
@@ -45,6 +49,8 @@ Touch controls are part of new HTML builds. The original published alpha predate
 
 ## Rollback
 
+Disable citysave and use the pure city.Marks API for a session-only game. Keep player save files intact when rolling back.
+
 Disable tree_stream in the Facets manifest and rebuild both exports to return to resident indices.
 
 Stop the Linux match, clear ROINA_SERVER and reopen Squad offline. To remove the protocol revert R-050 together with its fleet extraction.
@@ -60,6 +66,8 @@ Choose Frontier for the earlier free-roaming world. Omit landscape from the game
 Append `?touch=0` to an HTML export to opt out. A project can run its standalone export without the gallery. Use the [release recovery steps](docs/RELEASE.md#migration-and-rollback) for public changes. Keep current games and authored sources safe. Omit the GPU options to use CPU selection or run the comparison clients.
 
 ## History
+
+- **R-052** adds [Night Courier](docs/CITY.md) and a versioned save journal.
 
 - **R-025** streams the [Facets hierarchy](docs/MESH-HIERARCHY.md) from [#39](https://github.com/omaquu/roina/pull/39).
 
